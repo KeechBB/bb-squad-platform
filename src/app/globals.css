@@ -1760,11 +1760,7 @@ html:has(.public-rating-page) {
 .nick-patch-mark[data-patch-id^="creator-immortal-"] .nick-patch-mark-art,
 .nick-patch-mark[data-patch-id^="creator-immortal-"]:hover .nick-patch-mark-art,
 .nick-patch-mark[data-patch-id^="creator-immortal-"]:focus-visible .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id^="creator-immortal-"].is-active .nick-patch-mark-art,
-.profile-patch-tile[data-patch-id^="creator-immortal-"] .profile-patch-tile-art,
-.profile-patch-tile[data-patch-id^="creator-immortal-"]:hover .profile-patch-tile-art,
-.profile-patch-tile[data-patch-id^="creator-immortal-"]:focus-visible .profile-patch-tile-art,
-.profile-patch-tile[data-patch-id^="creator-immortal-"].is-selected .profile-patch-tile-art {
+.nick-patch-mark[data-patch-id^="creator-immortal-"].is-active .nick-patch-mark-art {
   animation: none !important;
   opacity: 1 !important;
   filter:
@@ -1774,6 +1770,18 @@ html:has(.public-rating-page) {
 }
 .profile-patch-tile[data-patch-id^="creator-immortal-"] {
   background: radial-gradient(circle at 50% 30%, rgba(28, 18, 42, 0.95), rgba(8, 6, 14, 0.98));
+}
+.profile-patch-tile[data-patch-id^="creator-immortal-"] .profile-patch-tile-art {
+  left: 2%;
+  right: 2%;
+  top: 2%;
+  bottom: 24%;
+  animation: none !important;
+  opacity: 1 !important;
+  filter:
+    drop-shadow(0 0 1px rgba(255, 255, 255, 0.18))
+    drop-shadow(0 0 5px rgba(255, 255, 255, 0.07))
+    drop-shadow(0 1px 8px rgba(245, 248, 255, 0.05)) !important;
 }
 .profile-patch-tile[data-patch-id^="creator-immortal-"]:hover .profile-patch-tile-art,
 .profile-patch-tile[data-patch-id^="creator-immortal-"]:focus-visible .profile-patch-tile-art,

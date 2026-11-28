@@ -240,7 +240,7 @@ export function profilePatchUrl(
         : id.startsWith("bd-faction-")
           ? "?v=bd9"
           : id.startsWith("creator-immortal-")
-            ? "?v=imm2"
+            ? "?v=imm3"
             : "";
   return `/bp-assets/${opt.file}${bust}`;
 }
