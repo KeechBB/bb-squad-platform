@@ -347,11 +347,13 @@ export async function exchangeCurrency(opts: {
       action: "fx_exchange",
       message: `${personLabel(actor || { steamId: opts.steamId })} обменял ${spentBbc.toLocaleString("ru-RU")} BBC → ${gotBd.toLocaleString("ru-RU")} ${BD_MARK} (курс ${supply.rate})`,
       actorId: opts.userId,
+      actorNick: personLabel(actor || { steamId: opts.steamId }),
       meta: {
         direction: opts.direction,
         rate: supply.rate,
         spentBbc,
         gotBd,
+        steamId: opts.steamId,
       },
     });
     livePublishSite({
@@ -401,11 +403,13 @@ export async function exchangeCurrency(opts: {
     action: "fx_exchange",
     message: `${personLabel(actor || { steamId: opts.steamId })} обменял ${spentBd.toLocaleString("ru-RU")} ${BD_MARK} → ${gotBbc.toLocaleString("ru-RU")} BBC (курс ${supply.rate})`,
     actorId: opts.userId,
+    actorNick: personLabel(actor || { steamId: opts.steamId }),
     meta: {
       direction: opts.direction,
       rate: supply.rate,
       spentBd,
       gotBbc,
+      steamId: opts.steamId,
     },
   });
   livePublishSite({

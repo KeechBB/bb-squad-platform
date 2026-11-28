@@ -17,6 +17,7 @@ import { AdminFactionLogPanel } from "@/components/AdminFactionLogPanel";
 import { AdminLoadPanel } from "@/components/AdminLoadPanel";
 import { AdminMailPanel } from "@/components/AdminMailPanel";
 import { AdminMarketLogPanel } from "@/components/AdminMarketLogPanel";
+import { AdminFxLogPanel } from "@/components/AdminFxLogPanel";
 import { AdminCasesLogPanel } from "@/components/AdminCasesLogPanel";
 import { AdminTransfersPanel } from "@/components/AdminTransfersPanel";
 import { AdminModLogPanel } from "@/components/AdminModLogPanel";
@@ -56,6 +57,7 @@ type Tab =
   | "load"
   | "mail"
   | "market"
+  | "fx"
   | "cases"
   | "transfers"
   | "modlog"
@@ -87,6 +89,7 @@ const TAB_LEAD: Record<Tab, string> = {
   mail: "Письмо в почту профиля: от разработчика, администрации, отдела кадров или со своей подписью.",
   market:
     "Лог торговой площадки: покупки и продажи нашивок, фонов и шрифтов — время, ник, цена BBC.",
+  fx: "Лог обмена валюты: кто менял BBC ↔ B$, когда, сколько и по какому курсу.",
   cases:
     "Лог кейсов Сада: открытия, списания BBC/$, дроп и оценка продажи с площадки.",
   transfers:
@@ -130,6 +133,7 @@ const LOG_TABS: Tab[] = [
   "updates",
   "tournaments",
   "market",
+  "fx",
 ];
 const MANAGE_TABS: Tab[] = ["load", "visits", "mail", "reserve", "clanvip"];
 
@@ -165,6 +169,7 @@ function readTab(
     t === "factions" ||
     t === "load" ||
     t === "market" ||
+    t === "fx" ||
     t === "cases" ||
     t === "modlog" ||
     t === "vips" ||
@@ -386,6 +391,7 @@ export function AdminShell({
         { kind: "tab", tab: "updates", label: "Лог обновлений" },
         { kind: "tab", tab: "tournaments", label: "Лог турниров" },
         { kind: "tab", tab: "market", label: "Лог магазина" },
+        { kind: "tab", tab: "fx", label: "Лог обмена валюты" },
       ]
     : [];
 
@@ -448,6 +454,8 @@ export function AdminShell({
     content = <AdminFactionLogPanel />;
   } else if (!publicLimited && tab === "market") {
     content = <AdminMarketLogPanel />;
+  } else if (!publicLimited && tab === "fx") {
+    content = <AdminFxLogPanel />;
   } else if (!publicLimited && tab === "cases") {
     content = <AdminCasesLogPanel />;
   } else if (!publicLimited && tab === "updates") {
