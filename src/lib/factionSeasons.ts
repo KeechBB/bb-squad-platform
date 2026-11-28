@@ -160,6 +160,51 @@ export function mskTodayYmd(now = new Date()): string {
   return mskYmd(now);
 }
 
+/** Календарная разница дней (to − from) по YYYY-MM-DD. */
+export function calendarDaysBetweenYmd(fromYmd: string, toYmd: string): number {
+  const [fy, fm, fd] = fromYmd.split("-").map((x) => Number(x) || 0);
+  const [ty, tm, td] = toYmd.split("-").map((x) => Number(x) || 0);
+  if (!fy || !fm || !fd || !ty || !tm || !td) return 0;
+  const a = Date.UTC(fy, fm - 1, fd);
+  const b = Date.UTC(ty, tm - 1, td);
+  return Math.round((b - a) / 86_400_000);
+}
+
+/**
+ * Сколько полных дней осталось до endsOn (МСК), не считая сегодня.
+ * Если сезон уже кончился — 0.
+ */
+export function remainingDaysToYmd(endsOn: string, now = new Date()): number {
+  const today = mskYmd(now);
+  if (!endsOn || endsOn <= today) return 0;
+  return Math.max(0, calendarDaysBetweenYmd(today, endsOn));
+}
+
+/**
+ * Прогноз стоимости: текущая + ср./день × дни до конца сезона.
+ * (гринд дальше идёт тем же темпом, что avgPerDay).
+ */
+export function forecastValueAtSeasonEnd(opts: {
+  playerValue: number;
+  avgPerDay: number;
+  seasonEndsOn: string;
+  now?: Date;
+}): number {
+  const left = remainingDaysToYmd(opts.seasonEndsOn, opts.now);
+  const add = Math.max(0, Math.round(Number(opts.avgPerDay) || 0)) * left;
+  return Math.max(
+    0,
+    Math.round(Number(opts.playerValue) || 0) + add,
+  );
+}
+
+/** Текущий + будущие сезоны для выбора «прогноз на конец…». */
+export function listForecastSeasons(now = new Date()): SeasonDef[] {
+  const today = mskYmd(now);
+  const open = FACTION_SEASONS.filter((s) => s.endsOn >= today);
+  return open.length ? open : [...FACTION_SEASONS].slice(-1);
+}
+
 /** День межсезонных трансферов = последний день сезона (МСК), если аукцион включён. */
 export function isSeasonTransferDay(
   season: SeasonDef | null,

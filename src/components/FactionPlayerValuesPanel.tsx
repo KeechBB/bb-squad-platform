@@ -2,6 +2,15 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { BdAmount } from "@/components/BdMark";
+import {
+  forecastValueAtSeasonEnd,
+  formatYmdRu,
+  getCurrentSeason,
+  listForecastSeasons,
+  remainingDaysToYmd,
+  tierLabelForValue,
+  type SeasonDef,
+} from "@/lib/factionSeasons";
 
 const PAGE_SIZE = 50;
 
@@ -16,6 +25,10 @@ type ValueRow = {
   avgPerDay: number;
   daysInFaction: number;
   hasContract: boolean;
+  inReserve?: boolean;
+  onAuction?: boolean;
+  onTransfer?: boolean;
+  onMarket?: boolean;
   salaryPct: number;
   factionId?: string;
   factionName?: string;
@@ -48,8 +61,10 @@ type SortKey =
   | "nick"
   | "joined"
   | "value"
+  | "forecast"
   | "avg"
   | "contract"
+  | "reserve"
   | "salary"
   | "faction";
 type SortDir = "asc" | "desc";
@@ -111,11 +126,25 @@ export function FactionPlayerValuesPanel({ slug }: { slug: string }) {
   const [detailLoading, setDetailLoading] = useState(false);
   const [nickFilter, setNickFilter] = useState("");
   const [factionFilter, setFactionFilter] = useState("");
+  const forecastSeasons = useMemo(() => listForecastSeasons(), []);
+  const [forecastSeasonId, setForecastSeasonId] = useState(() => {
+    const cur = getCurrentSeason();
+    const list = listForecastSeasons();
+    return cur?.id || list[0]?.id || "S1";
+  });
   const [page, setPage] = useState(0);
   const [sort, setSort] = useState<{ key: SortKey; dir: SortDir }>({
     key: "value",
     dir: "desc",
   });
+
+  const forecastSeason: SeasonDef | null = useMemo(
+    () => forecastSeasons.find((s) => s.id === forecastSeasonId) || null,
+    [forecastSeasons, forecastSeasonId],
+  );
+  const forecastDaysLeft = forecastSeason
+    ? remainingDaysToYmd(forecastSeason.endsOn)
+    : 0;
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -155,7 +184,7 @@ export function FactionPlayerValuesPanel({ slug }: { slug: string }) {
 
   useEffect(() => {
     setPage(0);
-  }, [nickFilter, factionFilter, sort]);
+  }, [nickFilter, factionFilter, sort, forecastSeasonId]);
 
   const nickKey = nickFilter.trim().toLowerCase();
 
@@ -167,8 +196,19 @@ export function FactionPlayerValuesPanel({ slug }: { slug: string }) {
     if (nickKey) {
       filtered = filtered.filter((r) => r.nick.toLowerCase().includes(nickKey));
     }
+    const endsOn = forecastSeason?.endsOn || "";
+    const withForecast = filtered.map((r) => ({
+      ...r,
+      forecastValue: endsOn
+        ? forecastValueAtSeasonEnd({
+            playerValue: r.playerValue,
+            avgPerDay: r.avgPerDay,
+            seasonEndsOn: endsOn,
+          })
+        : r.playerValue,
+    }));
     const dir = sort.dir === "asc" ? 1 : -1;
-    filtered.sort((a, b) => {
+    withForecast.sort((a, b) => {
       let c = 0;
       if (sort.key === "nick") c = cmpStr(a.nick, b.nick);
       else if (sort.key === "faction")
@@ -176,15 +216,18 @@ export function FactionPlayerValuesPanel({ slug }: { slug: string }) {
       else if (sort.key === "joined")
         c = new Date(a.joinedAt).getTime() - new Date(b.joinedAt).getTime();
       else if (sort.key === "value") c = a.playerValue - b.playerValue;
+      else if (sort.key === "forecast") c = a.forecastValue - b.forecastValue;
       else if (sort.key === "avg") c = a.avgPerDay - b.avgPerDay;
       else if (sort.key === "contract")
         c = Number(a.hasContract) - Number(b.hasContract);
+      else if (sort.key === "reserve")
+        c = Number(Boolean(a.inReserve)) - Number(Boolean(b.inReserve));
       else if (sort.key === "salary") c = a.salaryPct - b.salaryPct;
       else c = a.order - b.order;
       return c * dir || cmpStr(a.nick, b.nick) || cmpStr(a.userId, b.userId);
     });
-    return filtered;
-  }, [rows, nickKey, factionFilter, sort]);
+    return withForecast;
+  }, [rows, nickKey, factionFilter, sort, forecastSeason]);
 
   const pageCount = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
   const pageSafe = Math.min(page, pageCount - 1);
@@ -199,7 +242,11 @@ export function FactionPlayerValuesPanel({ slug }: { slug: string }) {
         return { key, dir: prev.dir === "asc" ? "desc" : "asc" };
       }
       const descDefault =
-        key === "value" || key === "avg" || key === "salary" || key === "order";
+        key === "value" ||
+        key === "forecast" ||
+        key === "avg" ||
+        key === "salary" ||
+        key === "order";
       return { key, dir: descDefault ? "desc" : "asc" };
     });
   }
@@ -235,7 +282,9 @@ export function FactionPlayerValuesPanel({ slug }: { slug: string }) {
         <h3 className="xfer-title">Стоимость игроков</h3>
         <p className="muted xfer-sub">
           Все фракции · формула: <strong>{base.toLocaleString("ru-RU")}</strong> +
-          весь гринд в казну. Кликни строку — заработок по дням.
+          весь гринд в казну. Прогноз на конец сезона = стоимость + ср./день ×
+          оставшиеся дни. Кликни строку — заработок по дням. На аукционе /
+          трансфере — строка голубым.
         </p>
       </div>
       {err ? <p className="xfer-err">{err}</p> : null}
@@ -273,6 +322,26 @@ export function FactionPlayerValuesPanel({ slug }: { slug: string }) {
             {factions.map((f) => (
               <option key={f.id} value={f.id}>
                 {f.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="xfer-nick-filter">
+          <label
+            className="xfer-nick-filter-label"
+            htmlFor="faction-values-season"
+          >
+            Прогноз к концу
+          </label>
+          <select
+            id="faction-values-season"
+            className="xfer-nick-filter-input faction-values-season-select"
+            value={forecastSeasonId}
+            onChange={(e) => setForecastSeasonId(e.target.value)}
+          >
+            {forecastSeasons.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.titleRu} · {formatYmdRu(s.endsOn)}
               </option>
             ))}
           </select>
@@ -329,6 +398,16 @@ export function FactionPlayerValuesPanel({ slug }: { slug: string }) {
                 onClick={() => toggleSort("value")}
               />
               <SortTh
+                label={
+                  forecastSeason
+                    ? `Прогноз · ${forecastSeason.titleRu}`
+                    : "Прогноз"
+                }
+                active={sort.key === "forecast"}
+                dir={sort.dir}
+                onClick={() => toggleSort("forecast")}
+              />
+              <SortTh
                 label="Ср. / день"
                 active={sort.key === "avg"}
                 dir={sort.dir}
@@ -341,6 +420,12 @@ export function FactionPlayerValuesPanel({ slug }: { slug: string }) {
                 onClick={() => toggleSort("contract")}
               />
               <SortTh
+                label="Резерв"
+                active={sort.key === "reserve"}
+                dir={sort.dir}
+                onClick={() => toggleSort("reserve")}
+              />
+              <SortTh
                 label="ЗП %"
                 active={sort.key === "salary"}
                 dir={sort.dir}
@@ -349,10 +434,19 @@ export function FactionPlayerValuesPanel({ slug }: { slug: string }) {
             </tr>
           </thead>
           <tbody>
-            {pageRows.map((r, i) => (
+            {pageRows.map((r, i) => {
+              const forecastTier = tierLabelForValue(r.forecastValue);
+              return (
               <tr
                 key={`${r.factionId || "f"}-${r.userId}`}
-                className="xfer-row-click"
+                className={`xfer-row-click${r.onMarket ? " is-market" : ""}`}
+                title={
+                  r.onAuction
+                    ? "На аукционе"
+                    : r.onTransfer
+                      ? "На трансфере"
+                      : undefined
+                }
                 onClick={() => void openDetail(r.userId)}
               >
                 <td className="faction-mgmt-roster-num">
@@ -360,6 +454,12 @@ export function FactionPlayerValuesPanel({ slug }: { slug: string }) {
                 </td>
                 <td>
                   <strong className="xfer-nick">{r.nick}</strong>
+                  {r.onAuction ? (
+                    <span className="xfer-pill is-market-mark"> аукцион</span>
+                  ) : null}
+                  {r.onTransfer ? (
+                    <span className="xfer-pill is-market-mark"> трансфер</span>
+                  ) : null}
                 </td>
                 <td>
                   <strong style={{ color: r.factionColor || undefined }}>
@@ -370,11 +470,34 @@ export function FactionPlayerValuesPanel({ slug }: { slug: string }) {
                 <td>
                   <BdAmount n={r.playerValue} />
                 </td>
+                <td
+                  className="faction-values-forecast"
+                  title={
+                    forecastSeason
+                      ? `Сейчас ${r.playerValue.toLocaleString("ru-RU")} + ${r.avgPerDay.toLocaleString("ru-RU")}/день × ${forecastDaysLeft} дн. до ${formatYmdRu(forecastSeason.endsOn)}`
+                      : undefined
+                  }
+                >
+                  <BdAmount n={r.forecastValue} />
+                  {forecastTier ? (
+                    <span className="muted faction-values-forecast-tier">
+                      {" "}
+                      {forecastTier}
+                    </span>
+                  ) : null}
+                </td>
                 <td className="is-plus">
                   <BdAmount n={r.avgPerDay} />
                 </td>
                 <td>
                   {r.hasContract ? (
+                    <span className="xfer-pill is-buy">да</span>
+                  ) : (
+                    <span className="muted">нет</span>
+                  )}
+                </td>
+                <td>
+                  {r.inReserve ? (
                     <span className="xfer-pill is-buy">да</span>
                   ) : (
                     <span className="muted">нет</span>
@@ -388,10 +511,11 @@ export function FactionPlayerValuesPanel({ slug }: { slug: string }) {
                   )}
                 </td>
               </tr>
-            ))}
+              );
+            })}
             {!pageRows.length ? (
               <tr>
-                <td colSpan={8} className="muted">
+                <td colSpan={10} className="muted">
                   {nickKey || factionFilter
                     ? "Нет игроков по фильтру."
                     : "Состав пуст."}

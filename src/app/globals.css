@@ -29887,6 +29887,13 @@ body:has(.faction-mgmt-denied-page) .site-footer {
 .faction-values-filters .xfer-nick-filter {
   margin: 0;
 }
+.faction-values-season-select {
+  min-width: 11rem;
+}
+.faction-values-forecast-tier {
+  font-size: 0.78em;
+  white-space: nowrap;
+}
 .faction-values-faction-select {
   min-width: 11rem;
   cursor: pointer;
