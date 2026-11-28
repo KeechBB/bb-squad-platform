@@ -916,8 +916,9 @@ def process_slot(
         elif sum_opp > sum_bb:
             status, meeting = "lose", "0–2"
         else:
-            status, meeting = "win", "2–0"  # ask captain later; never draw
-            print("WARN equal ticket sum — marked win pending captain", flush=True)
+            # Равная сумма тикетов = ничья (UI: status draw → «ничья»)
+            status, meeting = "draw", "1–1"
+            print("equal ticket sum — status draw", flush=True)
     else:
         status, meeting = "upcoming", "—"
         print(f"  {mid}: {closed_rounds} closed round(s) — write partial, wait for R2", flush=True)
