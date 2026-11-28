@@ -20216,6 +20216,30 @@ body:has(.profile-page) {
 .admin-load-spark-bad polyline {
   stroke: #e74c3c;
 }
+.admin-load-gamestate {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.admin-load-gamestate h3 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+.admin-load-gs-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 10px;
+}
+.admin-load-gs-grid .admin-load-kpi strong {
+  font-size: 1.05rem;
+}
+.admin-load-gs-over {
+  color: #e74c3c;
+  font-weight: 700;
+}
+.admin-load-gs-table {
+  font-size: 0.88rem;
+}
 
 /* ——— BB Replay viewer ——— */
 .replay-index {

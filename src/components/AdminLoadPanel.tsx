@@ -19,11 +19,40 @@ type Sample = {
 
 type Range = "minutes" | "hours" | "days";
 
+type GamestateServer = {
+  server: string;
+  active: boolean;
+  incident: boolean;
+  lastErrorAt: number | null;
+  lastBunchSize: number | null;
+  lastLayer: string | null;
+  errorsInWindow: number;
+  limitBytes: number;
+};
+
+type GamestateEvent = {
+  t: number;
+  server: string;
+  count: number;
+  bunchSize: number;
+  layer: string | null;
+  limitBytes: number;
+};
+
+type GamestateBunch = {
+  updatedAt: number;
+  limitKb: number;
+  servers: GamestateServer[];
+  events: GamestateEvent[];
+  note?: string;
+};
+
 type Payload = {
   range: Range;
   now: Sample | null;
   series: Sample[];
   sampleCount: number;
+  gamestateBunch?: GamestateBunch | null;
 };
 
 function tone(pct: number, kind: "cpu" | "ram" | "disk") {
@@ -96,6 +125,22 @@ function fmtTime(t: number, range: Range) {
   });
 }
 
+function fmtWhen(sec: number | null | undefined) {
+  if (!sec) return "—";
+  return new Date(sec * 1000).toLocaleString("ru-RU", {
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+}
+
+function fmtKb(bytes: number | null | undefined) {
+  if (!bytes) return "—";
+  return `${(bytes / 1024).toFixed(1)} КБ`;
+}
+
 export function AdminLoadPanel() {
   const [range, setRange] = useState<Range>("hours");
   const [data, setData] = useState<Payload | null>(null);
@@ -142,8 +187,9 @@ export function AdminLoadPanel() {
         <div>
           <h2>Нагрузка сервера</h2>
           <p className="muted" style={{ margin: "4px 0 0" }}>
-            CPU · RAM · NVMe (/). Сэмпл каждую минуту + сейчас при открытии.
-            Зелёный — норма, жёлтый — внимание, красный — высокая нагрузка.
+            CPU · RAM · NVMe (/) · GameState 64 КБ. Сэмпл каждую минуту + сейчас
+            при открытии. Зелёный — норма, жёлтый — внимание, красный —
+            высокая нагрузка / переполнение пакета.
           </p>
         </div>
         <div className="admin-load-filters" role="tablist">
@@ -249,6 +295,102 @@ export function AdminLoadPanel() {
             )}`
           : null}
       </p>
+
+      <section className="admin-load-gamestate">
+        <h3>GameState · лимит 64 КБ</h3>
+        <p className="muted" style={{ margin: "4px 0 10px" }}>
+          Если снимок матча больше 64 КБ — заходящие зависают на загрузке (звуки
+          есть). Алерт в BB-Squad Alert; карту меняй вручную. Авто-EndMatch
+          выключен.
+        </p>
+        {!data?.gamestateBunch ? (
+          <p className="muted">Пока нет данных вотчера (ждите до минуты).</p>
+        ) : (
+          <>
+            <div className="admin-load-gs-grid">
+              {(data.gamestateBunch.servers || []).map((s) => {
+                const toneClass = s.active
+                  ? "bad"
+                  : s.incident
+                    ? "warn"
+                    : "ok";
+                return (
+                  <div
+                    key={s.server}
+                    className={`admin-load-kpi admin-load-${toneClass}`}
+                  >
+                    <span className="admin-load-kpi-label">{s.server}</span>
+                    <strong>
+                      {s.active
+                        ? "СЕЙЧАС >64 КБ"
+                        : s.incident
+                          ? "недавно было"
+                          : "ок"}
+                    </strong>
+                    <span className="muted">
+                      {fmtKb(s.lastBunchSize)}
+                      {s.lastLayer ? ` · ${s.lastLayer}` : ""}
+                    </span>
+                    <span className="muted">
+                      {s.lastErrorAt
+                        ? `посл. ${fmtWhen(s.lastErrorAt)}`
+                        : "ошибок не было"}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+            {(data.gamestateBunch.events || []).length ? (
+              <div className="xfer-table-wrap" style={{ marginTop: 12 }}>
+                <table className="xfer-table admin-load-gs-table">
+                  <thead>
+                    <tr>
+                      <th>Когда</th>
+                      <th>Сервер</th>
+                      <th>Пакет</th>
+                      <th>Слой</th>
+                      <th>Ошибок</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[...(data.gamestateBunch.events || [])]
+                      .slice()
+                      .reverse()
+                      .slice(0, 25)
+                      .map((e, i) => (
+                        <tr key={`${e.t}-${e.server}-${i}`}>
+                          <td className="muted">{fmtWhen(e.t)}</td>
+                          <td>
+                            <strong>{e.server}</strong>
+                          </td>
+                          <td
+                            className={
+                              e.bunchSize > (e.limitBytes || 65536)
+                                ? "admin-load-gs-over"
+                                : undefined
+                            }
+                          >
+                            {fmtKb(e.bunchSize)} / 64 КБ
+                          </td>
+                          <td className="muted">{e.layer || "—"}</td>
+                          <td>{e.count}</td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="muted">Событий переполнения пока нет.</p>
+            )}
+            <p className="muted" style={{ marginTop: 8, fontSize: "0.82rem" }}>
+              обновлено {fmtWhen(data.gamestateBunch.updatedAt)}
+              {data.gamestateBunch.note
+                ? ` · ${data.gamestateBunch.note}`
+                : ""}
+            </p>
+          </>
+        )}
+      </section>
     </section>
   );
 }

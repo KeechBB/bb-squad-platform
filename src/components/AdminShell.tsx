@@ -24,6 +24,7 @@ import { AdminPublicVipsPanel } from "@/components/AdminPublicVipsPanel";
 import { AdminPublicCamerasPanel } from "@/components/AdminPublicCamerasPanel";
 import { AdminServerBansPanel } from "@/components/AdminServerBansPanel";
 import { AdminPb1AnalyticsPanel } from "@/components/AdminPb1AnalyticsPanel";
+import { AdminClanVipPanel } from "@/components/AdminClanVipPanel";
 import type { AppRole } from "@/lib/roles";
 
 type Props = {
@@ -61,7 +62,8 @@ type Tab =
   | "vips"
   | "cameras"
   | "serverbans"
-  | "analytics";
+  | "analytics"
+  | "clanvip";
 
 type MenuItem =
   | { kind: "tab"; tab: Tab; label: string }
@@ -81,7 +83,7 @@ const TAB_LEAD: Record<Tab, string> = {
     "Логи обновлений сайта: дата, Beta-версия и что добавили для игроков.",
   factions:
     "Лог фракций: кто кого добавил или исключил. При исключении — обязательная причина.",
-  load: "Нагрузка plaza: CPU, RAM, NVMe. Фильтры Минуты / Часы / Дни.",
+  load: "Нагрузка plaza: CPU, RAM, NVMe + GameState 64 КБ (зависание загрузки). Фильтры Минуты / Часы / Дни.",
   mail: "Письмо в почту профиля: от разработчика, администрации, отдела кадров или со своей подписью.",
   market:
     "Лог торговой площадки: покупки и продажи нашивок, фонов и шрифтов — время, ник, цена BBC.",
@@ -99,6 +101,8 @@ const TAB_LEAD: Record<Tab, string> = {
     "Баны серверов из Bans.cfg: список, поиск, выдача со сроком и снятие бана.",
   analytics:
     "Аналитика PB1: онлайн по часам, уникальные и новые Steam ID, средний подъём сервера.",
+  clanvip:
+    "Вип для кланов: кому главе/заму можно выдавать QueuePriority с сайта. Вкл/выкл по каждому клану.",
 };
 
 const PUBLIC_TABS: Tab[] = [
@@ -127,7 +131,7 @@ const LOG_TABS: Tab[] = [
   "tournaments",
   "market",
 ];
-const MANAGE_TABS: Tab[] = ["load", "visits", "mail", "reserve"];
+const MANAGE_TABS: Tab[] = ["load", "visits", "mail", "reserve", "clanvip"];
 
 function readTab(
   allowVisits: boolean,
@@ -166,7 +170,8 @@ function readTab(
     t === "vips" ||
     t === "cameras" ||
     t === "serverbans" ||
-    t === "analytics"
+    t === "analytics" ||
+    t === "clanvip"
   )
     return t;
   if (t === "tiers") return "factions";
@@ -395,6 +400,9 @@ export function AdminShell({
     ...(showReserve
       ? ([{ kind: "tab", tab: "reserve", label: "Резерв" }] as MenuItem[])
       : []),
+    ...(!publicLimited
+      ? ([{ kind: "tab", tab: "clanvip", label: "Вип для кланов" }] as MenuItem[])
+      : []),
   ];
 
   const activeGroup: "servers" | "logs" | "manage" | null = SERVER_TABS.includes(tab)
@@ -462,6 +470,8 @@ export function AdminShell({
     content = <AdminTransfersPanel />;
   } else if (tab === "load") {
     content = <AdminLoadPanel />;
+  } else if (!publicLimited && tab === "clanvip") {
+    content = <AdminClanVipPanel />;
   }
 
   const pageClass =

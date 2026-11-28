@@ -1,6 +1,14 @@
+## v. 1.3.29 — 28.11.2026 · Админка · мониторинг GameState 64 КБ
+
+В **Нагрузка** — блок GameState (лимит 64 КБ): статус PB1/TR и журнал переполнений. Авто-EndMatch выключен; алерты в BB-Squad Alert остаются.
+
+Beta v1.3.29
+
+---
+
 ## v. 1.3.28 — 28.11.2026 · PB1 · голосование только AAS
 
-В LayerVoting / LayerRotation паблика — **только AAS** (все RAAS убраны). Skorpo без AAS выпал из пула. Авто-EndMatch при >64 КБ остаётся.
+В LayerVoting / LayerRotation паблика — **только AAS** (все RAAS убраны). Skorpo без AAS выпал из пула.
 
 Beta v1.3.28
 

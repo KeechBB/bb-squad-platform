@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireAdminOrPublicStaff } from "@/lib/requireAdmin";
+import { readGamestateBunchStatus } from "@/lib/gamestateBunch";
 import {
   querySysLoad,
   takeSysLoadSample,
@@ -31,8 +32,14 @@ export async function GET(req: Request) {
     }
   }
 
-  const data = await querySysLoad(range);
-  return NextResponse.json(data, {
-    headers: { "Cache-Control": "private, no-store" },
-  });
+  const [data, gamestateBunch] = await Promise.all([
+    querySysLoad(range),
+    readGamestateBunchStatus(),
+  ]);
+  return NextResponse.json(
+    { ...data, gamestateBunch },
+    {
+      headers: { "Cache-Control": "private, no-store" },
+    },
+  );
 }
