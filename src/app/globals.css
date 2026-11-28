@@ -1527,13 +1527,11 @@ html:has(.public-rating-page) {
   background-position: center;
   background-size: contain;
   background-repeat: no-repeat;
-  /* Только тонкий контур — без цветного ореола/фона */
-  filter:
-    drop-shadow(0 0 0.7px rgba(255, 255, 255, 0.72))
-    drop-shadow(0 0 1px rgba(0, 0, 0, 0.85));
+  /* Без свечения/контура — только цвет скина */
+  filter: none;
   opacity: 1;
   animation: none;
-  transition: filter 0.15s ease, transform 0.15s ease, opacity 0.15s ease;
+  transition: transform 0.15s ease;
 }
 .nick-patch-mark:hover,
 .nick-patch-mark:focus-visible,
@@ -1552,9 +1550,7 @@ html:has(.public-rating-page) {
 .public-rating-bp-patch-test.is-active .public-rating-bp-patch-test-art {
   animation: none;
   transform: scaleX(-1) scale(1.08);
-  filter:
-    drop-shadow(0 0 0.8px rgba(255, 255, 255, 0.85))
-    drop-shadow(0 0 1.1px rgba(0, 0, 0, 0.9));
+  filter: none;
   opacity: 1;
 }
 @keyframes bp-nick-patch-glow {
@@ -2049,14 +2045,17 @@ html:has(.public-rating-page) {
   display: none !important;
 }
 
-/* ── Universal nick-patch look (2026-11-28): no glow / no aura / thin contour only ── */
+/* ── Universal nick-patch: zero glow/aura/contour — raw skin only (beats per-id !important) ── */
 .nick-patch-mark,
+.nick-patch-mark[data-patch-id],
 .public-rating-bp-patch-test {
   filter: none !important;
   background: transparent !important;
 }
 .nick-patch-mark::before,
 .nick-patch-mark::after,
+.nick-patch-mark[data-patch-id]::before,
+.nick-patch-mark[data-patch-id]::after,
 .public-rating-bp-patch-test::before,
 .public-rating-bp-patch-test::after {
   content: none !important;
@@ -2066,39 +2065,44 @@ html:has(.public-rating-page) {
   animation: none !important;
   opacity: 0 !important;
 }
-.nick-patch-mark-art,
-.public-rating-bp-patch-test-art,
+.nick-patch-mark .nick-patch-mark-art,
+.nick-patch-mark[data-patch-id] .nick-patch-mark-art,
 .nick-patch-mark:hover .nick-patch-mark-art,
 .nick-patch-mark:focus-visible .nick-patch-mark-art,
 .nick-patch-mark.is-active .nick-patch-mark-art,
+.nick-patch-mark[data-patch-id]:hover .nick-patch-mark-art,
+.nick-patch-mark[data-patch-id]:focus-visible .nick-patch-mark-art,
+.nick-patch-mark[data-patch-id].is-active .nick-patch-mark-art,
+.public-rating-bp-patch-test .public-rating-bp-patch-test-art,
 .public-rating-bp-patch-test:hover .public-rating-bp-patch-test-art,
 .public-rating-bp-patch-test:focus-visible .public-rating-bp-patch-test-art,
 .public-rating-bp-patch-test.is-active .public-rating-bp-patch-test-art,
 .home-dock-col .nick-patch-mark.home-nick-patch .nick-patch-mark-art,
+.home-dock-col .nick-patch-mark.home-nick-patch[data-patch-id] .nick-patch-mark-art,
 .home-dock-col .nick-patch-mark.home-nick-patch:hover .nick-patch-mark-art,
 .home-dock-col .nick-patch-mark.home-nick-patch.is-active .nick-patch-mark-art,
-.profile-patch-tile-art,
+.profile-patch-tile .profile-patch-tile-art,
+.profile-patch-tile[data-patch-id] .profile-patch-tile-art,
 .profile-patch-tile:hover .profile-patch-tile-art,
 .profile-patch-tile:focus-visible .profile-patch-tile-art,
-.profile-patch-tile.is-selected .profile-patch-tile-art {
+.profile-patch-tile.is-selected .profile-patch-tile-art,
+.profile-patch-tile[data-patch-id]:hover .profile-patch-tile-art,
+.profile-patch-tile[data-patch-id]:focus-visible .profile-patch-tile-art,
+.profile-patch-tile[data-patch-id].is-selected .profile-patch-tile-art {
   animation: none !important;
   opacity: 1 !important;
-  filter:
-    drop-shadow(0 0 0.7px rgba(255, 255, 255, 0.72))
-    drop-shadow(0 0 1px rgba(0, 0, 0, 0.85)) !important;
+  filter: none !important;
+  transition: transform 0.15s ease !important;
 }
 .home-event-day-gun,
+.home-event-day-card[data-reward] .home-event-day-gun,
 .home-event-day-card[data-reward="saiga"] .home-event-day-gun,
 .home-event-day-card[data-reward="scar"] .home-event-day-gun {
-  filter:
-    drop-shadow(0 0 0.7px rgba(255, 255, 255, 0.72))
-    drop-shadow(0 0 1px rgba(0, 0, 0, 0.85)) !important;
+  filter: none !important;
 }
 .market-patch-art img,
 .market-case-inspect-art img.is-patch {
-  filter:
-    drop-shadow(0 0 0.7px rgba(255, 255, 255, 0.72))
-    drop-shadow(0 0 1px rgba(0, 0, 0, 0.85));
+  filter: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

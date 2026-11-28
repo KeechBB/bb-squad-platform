@@ -1376,10 +1376,8 @@ body.has-profile-bg .shell:has(.profile-page) {
   background-position: center top;
   background-size: contain;
   background-repeat: no-repeat;
-  /* Только тонкий контур — без цветного ореола */
-  filter:
-    drop-shadow(0 0 0.7px rgba(255, 255, 255, 0.72))
-    drop-shadow(0 0 1px rgba(0, 0, 0, 0.85));
+  /* Без свечения — только цвет скина */
+  filter: none;
   animation: none;
 }
 /* B$ faction tiles: faint white smoke rim, no color glow */
@@ -1660,23 +1658,28 @@ body.has-profile-bg .shell:has(.profile-page) {
   filter: none;
 }
 
-/* Universal profile tiles: thin contour only, kill per-id glow/aura */
+/* Universal profile tiles: zero glow — raw skin only (beats per-id !important) */
 .profile-patch-tile::before,
-.profile-patch-tile::after {
+.profile-patch-tile::after,
+.profile-patch-tile[data-patch-id]::before,
+.profile-patch-tile[data-patch-id]::after {
   content: none !important;
   display: none !important;
   background: none !important;
   filter: none !important;
   animation: none !important;
 }
-.profile-patch-tile-art,
+.profile-patch-tile .profile-patch-tile-art,
+.profile-patch-tile[data-patch-id] .profile-patch-tile-art,
 .profile-patch-tile:hover .profile-patch-tile-art,
 .profile-patch-tile:focus-visible .profile-patch-tile-art,
-.profile-patch-tile.is-selected .profile-patch-tile-art {
+.profile-patch-tile.is-selected .profile-patch-tile-art,
+.profile-patch-tile[data-patch-id]:hover .profile-patch-tile-art,
+.profile-patch-tile[data-patch-id]:focus-visible .profile-patch-tile-art,
+.profile-patch-tile[data-patch-id].is-selected .profile-patch-tile-art {
   animation: none !important;
-  filter:
-    drop-shadow(0 0 0.7px rgba(255, 255, 255, 0.72))
-    drop-shadow(0 0 1px rgba(0, 0, 0, 0.85)) !important;
+  filter: none !important;
+  transition: transform 0.15s ease !important;
 }
 .profile-nick-style-tile {
   display: flex;
