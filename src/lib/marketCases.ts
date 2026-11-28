@@ -28,6 +28,7 @@ import {
   getFactionPayCtx,
   getPersonalBdBalance,
 } from "@/lib/marketFactionPay";
+import { SITE_CREATOR_STEAM_ID } from "@/lib/profileBg";
 import { personLabel, writeActionLog } from "@/lib/actionLog";
 import { prisma } from "@/lib/prisma";
 import type { ProfilePatchId } from "@/lib/profilePatches";
@@ -192,21 +193,14 @@ export const CASE_ORG_STREAMER_STEAM_IDS = new Set([
   "76561199421997729", // Shmeliys
 ]);
 
-/** Кейсы: только ClanMember [BB]; стримерам орг. — нет (заглушка WIP). */
+/** Кейсы: пока WIP для всех, кроме Keech (SITE_CREATOR). */
 export async function canAccessMarketCases(
   steamId: string | null | undefined
 ): Promise<boolean> {
   const sid = String(steamId || "").trim();
   if (!sid) return false;
   if (CASE_ORG_STREAMER_STEAM_IDS.has(sid)) return false;
-  const row = await prisma.clanMember.findFirst({
-    where: {
-      user: { steamId: sid },
-      clan: { tag: "BB", isExternal: false },
-    },
-    select: { id: true },
-  });
-  return Boolean(row);
+  return sid === SITE_CREATOR_STEAM_ID;
 }
 
 type RawItem = {
