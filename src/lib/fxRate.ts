@@ -14,6 +14,7 @@ import {
 } from "@/lib/marketFactionPay";
 import { personLabel, writeActionLog } from "@/lib/actionLog";
 import { BD_MARK } from "@/lib/blueberryDollar";
+import { livePublishSite } from "@/lib/liveBus";
 
 /** Паритет масс → столько BBC за 1 $. */
 export const FX_BASE_RATE = 40;
@@ -84,7 +85,7 @@ export async function ensureFxSnapshot(force = false): Promise<FxMoneySupply> {
   const stale =
     !last ||
     Date.now() - last.createdAt.getTime() >= FX_SNAPSHOT_MIN_MS ||
-    Math.abs(last.rate - supply.rate) >= 0.5;
+    Math.abs(last.rate - supply.rate) >= 0.05;
   if (force || stale) {
     await prisma.fxRateSnapshot.create({
       data: {
@@ -238,6 +239,13 @@ export async function exchangeCurrency(opts: {
         gotBd,
       },
     });
+    livePublishSite({
+      kind: "fx_rate",
+      rate: after.rate,
+      bbcSupply: after.bbcSupply,
+      bdSupply: after.bdSupply,
+      t: Date.now(),
+    });
     return {
       ok: true,
       direction: opts.direction,
@@ -284,6 +292,13 @@ export async function exchangeCurrency(opts: {
       spentBd,
       gotBbc,
     },
+  });
+  livePublishSite({
+    kind: "fx_rate",
+    rate: after.rate,
+    bbcSupply: after.bbcSupply,
+    bdSupply: after.bdSupply,
+    t: Date.now(),
   });
   return {
     ok: true,

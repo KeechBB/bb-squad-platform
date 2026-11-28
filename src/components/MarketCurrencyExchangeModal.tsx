@@ -144,14 +144,17 @@ export function MarketCurrencyExchangeModal({
   );
   const [amountStr, setAmountStr] = useState("100");
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setErr(null);
+  const load = useCallback(async (opts?: { silent?: boolean }) => {
+    const silent = Boolean(opts?.silent);
+    if (!silent) {
+      setLoading(true);
+      setErr(null);
+    }
     try {
       const res = await fetch("/api/bb-coins/exchange", { cache: "no-store" });
       const data = await res.json();
       if (!res.ok || !data.ok) {
-        setErr("Не удалось загрузить курс");
+        if (!silent) setErr("Не удалось загрузить курс");
         return;
       }
       setRate(Number(data.rate) || 40);
@@ -161,16 +164,32 @@ export function MarketCurrencyExchangeModal({
       setBbcBalance(Number(data.bbcBalance) || 0);
       setBdBalance(Number(data.bdBalance) || 0);
       setHistory(Array.isArray(data.history) ? data.history : []);
+      if (silent) setErr(null);
     } catch {
-      setErr("Сеть недоступна");
+      if (!silent) setErr("Сеть недоступна");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     if (!open) return;
     void load();
+    const tick = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      void load({ silent: true });
+    }, 4000);
+    const onFocus = () => void load({ silent: true });
+    const onVis = () => {
+      if (document.visibilityState === "visible") void load({ silent: true });
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      window.clearInterval(tick);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVis);
+    };
   }, [open, load]);
 
   const amount = Math.trunc(Number(String(amountStr).replace(/\s/g, "")) || 0);
@@ -261,7 +280,7 @@ export function MarketCurrencyExchangeModal({
           <>
             <div className="market-fx-rate-head">
               <div>
-                <span className="muted">Курс сейчас</span>
+                <span className="muted">Курс сейчас · live</span>
                 <strong className="market-fx-rate-now">
                   1 $ = {formatRate(rate)} BBC
                 </strong>
