@@ -1527,17 +1527,13 @@ html:has(.public-rating-page) {
   background-position: center;
   background-size: contain;
   background-repeat: no-repeat;
+  /* Только тонкий контур — без цветного ореола/фона */
   filter:
-    drop-shadow(0 0 3px rgba(255, 215, 88, 0.88))
-    drop-shadow(0 0 8px rgba(255, 139, 20, 0.48));
-  opacity: 0.92;
-  animation: bp-nick-patch-glow 3.6s ease-in-out infinite;
+    drop-shadow(0 0 0.7px rgba(255, 255, 255, 0.72))
+    drop-shadow(0 0 1px rgba(0, 0, 0, 0.85));
+  opacity: 1;
+  animation: none;
   transition: filter 0.15s ease, transform 0.15s ease, opacity 0.15s ease;
-}
-/* Золотой дефолт не на Halloween нож/АК */
-.nick-patch-mark[data-patch-id="hw2-knife-hook"] .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="hw2-ak-pumpkin"] .nick-patch-mark-art {
-  animation: hw2-knife-pale-glow 3.4s ease-in-out infinite;
 }
 .nick-patch-mark:hover,
 .nick-patch-mark:focus-visible,
@@ -1557,9 +1553,8 @@ html:has(.public-rating-page) {
   animation: none;
   transform: scaleX(-1) scale(1.08);
   filter:
-    drop-shadow(0 0 8px rgba(245, 215, 110, 0.95))
-    drop-shadow(0 0 16px rgba(167, 139, 250, 0.75))
-    brightness(1.28);
+    drop-shadow(0 0 0.8px rgba(255, 255, 255, 0.85))
+    drop-shadow(0 0 1.1px rgba(0, 0, 0, 0.9));
   opacity: 1;
 }
 @keyframes bp-nick-patch-glow {
@@ -2052,6 +2047,58 @@ html:has(.public-rating-page) {
 .nick-patch-mark[data-patch-id^="bd-faction-"]::before {
   content: none !important;
   display: none !important;
+}
+
+/* ── Universal nick-patch look (2026-11-28): no glow / no aura / thin contour only ── */
+.nick-patch-mark,
+.public-rating-bp-patch-test {
+  filter: none !important;
+  background: transparent !important;
+}
+.nick-patch-mark::before,
+.nick-patch-mark::after,
+.public-rating-bp-patch-test::before,
+.public-rating-bp-patch-test::after {
+  content: none !important;
+  display: none !important;
+  background: none !important;
+  filter: none !important;
+  animation: none !important;
+  opacity: 0 !important;
+}
+.nick-patch-mark-art,
+.public-rating-bp-patch-test-art,
+.nick-patch-mark:hover .nick-patch-mark-art,
+.nick-patch-mark:focus-visible .nick-patch-mark-art,
+.nick-patch-mark.is-active .nick-patch-mark-art,
+.public-rating-bp-patch-test:hover .public-rating-bp-patch-test-art,
+.public-rating-bp-patch-test:focus-visible .public-rating-bp-patch-test-art,
+.public-rating-bp-patch-test.is-active .public-rating-bp-patch-test-art,
+.home-dock-col .nick-patch-mark.home-nick-patch .nick-patch-mark-art,
+.home-dock-col .nick-patch-mark.home-nick-patch:hover .nick-patch-mark-art,
+.home-dock-col .nick-patch-mark.home-nick-patch.is-active .nick-patch-mark-art,
+.profile-patch-tile-art,
+.profile-patch-tile:hover .profile-patch-tile-art,
+.profile-patch-tile:focus-visible .profile-patch-tile-art,
+.profile-patch-tile.is-selected .profile-patch-tile-art {
+  animation: none !important;
+  opacity: 1 !important;
+  filter:
+    drop-shadow(0 0 0.7px rgba(255, 255, 255, 0.72))
+    drop-shadow(0 0 1px rgba(0, 0, 0, 0.85)) !important;
+}
+.home-event-day-gun,
+.home-event-day-card[data-reward="saiga"] .home-event-day-gun,
+.home-event-day-card[data-reward="scar"] .home-event-day-gun {
+  filter:
+    drop-shadow(0 0 0.7px rgba(255, 255, 255, 0.72))
+    drop-shadow(0 0 1px rgba(0, 0, 0, 0.85)) !important;
+}
+.market-patch-art img,
+.market-case-inspect-art img.is-patch {
+  filter:
+    drop-shadow(0 0 0.7px rgba(255, 255, 255, 0.72))
+    drop-shadow(0 0 1px rgba(0, 0, 0, 0.85));
 }
 
 @media (prefers-reduced-motion: reduce) {
