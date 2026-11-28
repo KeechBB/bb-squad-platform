@@ -1369,16 +1369,21 @@ body.has-profile-bg .shell:has(.profile-page) {
   bottom: 26%;
   width: auto;
   height: auto;
-  background-size: contain;
-  background-repeat: no-repeat;
-  background-position: center;
+  object-fit: contain;
+  object-position: center top;
   transform: scaleX(-1);
-  background-position: center top;
-  background-size: contain;
-  background-repeat: no-repeat;
-  /* Без свечения — только цвет скина */
+  /* Как в рейтинге паблика: idle flat, hover подсветка */
   filter: none;
   animation: none;
+  pointer-events: none;
+}
+.profile-patch-tile:hover .profile-patch-tile-art,
+.profile-patch-tile:focus-visible .profile-patch-tile-art,
+.profile-patch-tile.is-selected .profile-patch-tile-art {
+  transform: scaleX(-1) scale(1.06);
+  filter:
+    drop-shadow(0 0 3px rgba(255, 236, 180, 0.9))
+    drop-shadow(0 0 10px rgba(255, 170, 50, 0.55)) !important;
 }
 /* B$ faction tiles: faint white smoke rim, no color glow */
 .profile-patch-tile[data-patch-id^="bd-faction-"] {
@@ -1571,7 +1576,7 @@ body.has-profile-bg .shell:has(.profile-page) {
   filter: none;
 }
 
-/* Universal profile tiles: raw skin only */
+/* Universal profile tiles: idle flat like public rating */
 .profile-patch-tile::before,
 .profile-patch-tile::after,
 .profile-patch-tile[data-patch-id]::before,
@@ -1580,7 +1585,10 @@ body.has-profile-bg .shell:has(.profile-page) {
   display: none !important;
 }
 .profile-patch-tile .profile-patch-tile-art,
-.profile-patch-tile[data-patch-id] .profile-patch-tile-art,
+.profile-patch-tile[data-patch-id] .profile-patch-tile-art {
+  animation: none !important;
+  filter: none !important;
+}
 .profile-patch-tile:hover .profile-patch-tile-art,
 .profile-patch-tile:focus-visible .profile-patch-tile-art,
 .profile-patch-tile.is-selected .profile-patch-tile-art,
@@ -1588,7 +1596,9 @@ body.has-profile-bg .shell:has(.profile-page) {
 .profile-patch-tile[data-patch-id]:focus-visible .profile-patch-tile-art,
 .profile-patch-tile[data-patch-id].is-selected .profile-patch-tile-art {
   animation: none !important;
-  filter: none !important;
+  filter:
+    drop-shadow(0 0 3px rgba(255, 236, 180, 0.9))
+    drop-shadow(0 0 10px rgba(255, 170, 50, 0.55)) !important;
 }
 
 .profile-nick-style-tile {

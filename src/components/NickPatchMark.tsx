@@ -4,6 +4,7 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 import {
   normalizeProfilePatch,
+  profilePatchLabel,
   profilePatchTip,
   profilePatchUrl,
   type ProfilePatchId,
@@ -14,9 +15,23 @@ type Props = {
   className?: string;
 };
 
-type Tip = { text: string; x: number; y: number };
+type Tip = { title: string; subtitle: string; x: number; y: number };
 
-/** Нашивка у ника в таблицах рейтинга. */
+function splitPatchName(id: ProfilePatchId): { title: string; subtitle: string } {
+  const label = profilePatchLabel(id);
+  const tip = profilePatchTip(id);
+  const [head, ...rest] = label.split(" · ");
+  const title = (head || label).trim();
+  const fromLabel = rest.join(" · ").trim();
+  // subtitle: source from label, else short tip without repeating title
+  let subtitle = fromLabel;
+  if (!subtitle && tip && tip !== label && tip !== title) {
+    subtitle = tip.replace(title, "").replace(/^[\s·]+/, "").trim();
+  }
+  return { title, subtitle };
+}
+
+/** Нашивка у ника — тот же flat cutout, что в рейтинге паблика. */
 export function NickPatchMark({ patchId, className }: Props) {
   const id = normalizeProfilePatch(patchId);
   const url = profilePatchUrl(id);
@@ -24,12 +39,12 @@ export function NickPatchMark({ patchId, className }: Props) {
   const [active, setActive] = useState(false);
 
   if (!id || !url) return null;
-  const tipText = profilePatchTip(id);
+  const { title, subtitle } = splitPatchName(id);
   const bdFaction = id.startsWith("bd-faction-");
 
   function show(el: HTMLElement) {
     const r = el.getBoundingClientRect();
-    setTip({ text: tipText, x: r.left + r.width / 2, y: r.top });
+    setTip({ title, subtitle, x: r.left + r.width / 2, y: r.top });
     setActive(true);
   }
 
@@ -47,14 +62,14 @@ export function NickPatchMark({ patchId, className }: Props) {
         }${className ? ` ${className}` : ""}`}
         data-patch-id={id}
         data-flat="2"
-        aria-label={tipText}
+        aria-label={subtitle ? `${title} · ${subtitle}` : title}
         onMouseEnter={(e) => show(e.currentTarget)}
         onMouseLeave={hide}
         onFocus={(e) => show(e.currentTarget)}
         onBlur={hide}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* img instead of CSS background — no filter inheritance / old cached bg glow */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           className="nick-patch-mark-art"
           src={url}
@@ -64,7 +79,6 @@ export function NickPatchMark({ patchId, className }: Props) {
             filter: "none",
             animation: "none",
             opacity: 1,
-            imageRendering: "auto",
             WebkitFilter: "none",
           }}
         />
@@ -72,11 +86,14 @@ export function NickPatchMark({ patchId, className }: Props) {
       {tip && typeof document !== "undefined"
         ? createPortal(
             <div
-              className="profile-medal-tip"
+              className="profile-medal-tip nick-patch-tip"
               style={{ left: tip.x, top: tip.y }}
               role="tooltip"
             >
-              {tip.text}
+              <strong className="nick-patch-tip-title">{tip.title}</strong>
+              {tip.subtitle ? (
+                <span className="nick-patch-tip-sub">{tip.subtitle}</span>
+              ) : null}
             </div>,
             document.body
           )

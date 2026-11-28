@@ -430,9 +430,12 @@ export function ProfileBgPicker({
                           title={opt.tip}
                           onClick={() => setPatchPick(opt.id)}
                         >
-                          <span
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
                             className="profile-patch-tile-art"
-                            style={{ backgroundImage: `url(${url})` }}
+                            src={url || undefined}
+                            alt=""
+                            draggable={false}
                             aria-hidden
                           />
                           <span className="profile-bg-tile-label">

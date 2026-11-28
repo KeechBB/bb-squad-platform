@@ -1,10 +1,7 @@
 import type { BpReward, BpRewardKind } from "@/lib/battlePass";
 import { BP_L5_PROFILE_BG_ID, profileBgUrl } from "@/lib/profileBg";
-import {
-  BP_L15_PATCH_ID,
-  profilePatchTip,
-  profilePatchUrl,
-} from "@/lib/profilePatches";
+import { NickPatchMark } from "@/components/NickPatchMark";
+import { BP_L15_PATCH_ID } from "@/lib/profilePatches";
 
 export type BpPreviewPlayer = {
   nick: string;
@@ -153,8 +150,6 @@ function RatingPatchMock({
   reward: BpReward;
   compact?: boolean;
 }) {
-  const url = reward.image ?? profilePatchUrl(BP_L15_PATCH_ID);
-  const tip = reward.hover || profilePatchTip(BP_L15_PATCH_ID);
   return (
     <div className={`bp-mock-rating bp-mock-patch${compact ? " is-compact" : ""}`}>
       {!compact ? (
@@ -162,20 +157,10 @@ function RatingPatchMock({
       ) : null}
       <div className="bp-mock-rating-row bp-mock-patch-row">
         <span className="bp-mock-rating-nick">{player.nick}</span>
-        {url ? (
-          <span
-            className="nick-patch-mark bp-mock-patch-mark"
-            data-patch-id={BP_L15_PATCH_ID}
-            title={tip}
-            aria-label={tip}
-          >
-            <span
-              className="nick-patch-mark-art"
-              style={{ backgroundImage: `url(${url})` }}
-              aria-hidden
-            />
-          </span>
-        ) : null}
+        <NickPatchMark
+          patchId={BP_L15_PATCH_ID}
+          className="bp-mock-patch-mark"
+        />
       </div>
       {!compact ? (
         <p className="bp-mock-rating-hint">

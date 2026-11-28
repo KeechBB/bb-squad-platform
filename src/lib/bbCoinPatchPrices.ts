@@ -125,7 +125,7 @@ export function marketPatchMeta(id: MarketPatchId) {
     id,
     title: PATCH_MARKET_TITLE[id],
     source: PATCH_MARKET_SOURCE[id],
-    image: profilePatchUrl(id) || (opt ? `/bp-assets/${opt.file}` : ""),
+    image: profilePatchUrl(id) || (opt ? `/bp-assets/nick-flat/${opt.file}?v=flat2` : ""),
     buy: patchBuyPriceBbc(id),
     sell: patchSellPriceBbc(id),
     buyBase: patchBuyPriceBbc(id),

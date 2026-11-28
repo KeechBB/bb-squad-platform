@@ -1543,6 +1543,7 @@ html:has(.public-rating-page) {
 .public-rating-bp-patch-test.is-active {
   outline: none;
   transform: translateY(-2px);
+  z-index: 6;
 }
 .nick-patch-mark:hover .nick-patch-mark-art,
 .nick-patch-mark:focus-visible .nick-patch-mark-art,
@@ -1551,9 +1552,30 @@ html:has(.public-rating-page) {
 .public-rating-bp-patch-test:focus-visible .public-rating-bp-patch-test-art,
 .public-rating-bp-patch-test.is-active .public-rating-bp-patch-test-art {
   animation: none;
-  transform: scaleX(-1) scale(1.08);
-  filter: none;
+  transform: scaleX(-1) scale(1.14);
+  filter:
+    drop-shadow(0 0 3px rgba(255, 236, 180, 0.9))
+    drop-shadow(0 0 10px rgba(255, 170, 50, 0.55)) !important;
   opacity: 1;
+}
+.nick-patch-tip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 140px;
+}
+.nick-patch-tip-title {
+  display: block;
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: #ffe9a8;
+}
+.nick-patch-tip-sub {
+  display: block;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: rgba(245, 230, 190, 0.82);
 }
 /* Per-id nick-patch: sizes/facing only — NO glow/filter/animation */
 .nick-patch-mark[data-patch-id="hw2-knife-hook"],
@@ -1820,13 +1842,11 @@ html:has(.public-rating-page) {
   filter: none !important;
   background: transparent !important;
 }
-.nick-patch-mark.nick-patch-flat .nick-patch-mark-art,
-.nick-patch-mark.nick-patch-flat:hover .nick-patch-mark-art,
-.nick-patch-mark.nick-patch-flat:focus-visible .nick-patch-mark-art,
-.nick-patch-mark.nick-patch-flat.is-active .nick-patch-mark-art {
-  filter: none !important;
+/* Idle: always flat. Hover glow is set above / below — not here. */
+.nick-patch-mark.nick-patch-flat .nick-patch-mark-art {
   animation: none !important;
   opacity: 1 !important;
+  filter: none !important;
 }
 .nick-patch-mark::before,
 .nick-patch-mark::after,
@@ -1843,32 +1863,47 @@ html:has(.public-rating-page) {
 }
 .nick-patch-mark .nick-patch-mark-art,
 .nick-patch-mark[data-patch-id] .nick-patch-mark-art,
+.public-rating-bp-patch-test .public-rating-bp-patch-test-art,
+.home-dock-col .nick-patch-mark.home-nick-patch .nick-patch-mark-art,
+.home-dock-col .nick-patch-mark.home-nick-patch[data-patch-id] .nick-patch-mark-art,
+.profile-patch-tile .profile-patch-tile-art,
+.profile-patch-tile[data-patch-id] .profile-patch-tile-art {
+  animation: none !important;
+  opacity: 1 !important;
+  filter: none !important;
+  transition: transform 0.15s ease, filter 0.15s ease !important;
+}
+/* Hover highlight (after flat idle rules) */
 .nick-patch-mark:hover .nick-patch-mark-art,
 .nick-patch-mark:focus-visible .nick-patch-mark-art,
 .nick-patch-mark.is-active .nick-patch-mark-art,
 .nick-patch-mark[data-patch-id]:hover .nick-patch-mark-art,
 .nick-patch-mark[data-patch-id]:focus-visible .nick-patch-mark-art,
 .nick-patch-mark[data-patch-id].is-active .nick-patch-mark-art,
-.public-rating-bp-patch-test .public-rating-bp-patch-test-art,
-.public-rating-bp-patch-test:hover .public-rating-bp-patch-test-art,
-.public-rating-bp-patch-test:focus-visible .public-rating-bp-patch-test-art,
-.public-rating-bp-patch-test.is-active .public-rating-bp-patch-test-art,
-.home-dock-col .nick-patch-mark.home-nick-patch .nick-patch-mark-art,
-.home-dock-col .nick-patch-mark.home-nick-patch[data-patch-id] .nick-patch-mark-art,
+.nick-patch-mark.nick-patch-flat:hover .nick-patch-mark-art,
+.nick-patch-mark.nick-patch-flat:focus-visible .nick-patch-mark-art,
+.nick-patch-mark.nick-patch-flat.is-active .nick-patch-mark-art,
 .home-dock-col .nick-patch-mark.home-nick-patch:hover .nick-patch-mark-art,
 .home-dock-col .nick-patch-mark.home-nick-patch.is-active .nick-patch-mark-art,
-.profile-patch-tile .profile-patch-tile-art,
-.profile-patch-tile[data-patch-id] .profile-patch-tile-art,
 .profile-patch-tile:hover .profile-patch-tile-art,
 .profile-patch-tile:focus-visible .profile-patch-tile-art,
-.profile-patch-tile.is-selected .profile-patch-tile-art,
-.profile-patch-tile[data-patch-id]:hover .profile-patch-tile-art,
-.profile-patch-tile[data-patch-id]:focus-visible .profile-patch-tile-art,
-.profile-patch-tile[data-patch-id].is-selected .profile-patch-tile-art {
+.profile-patch-tile.is-selected .profile-patch-tile-art {
   animation: none !important;
   opacity: 1 !important;
-  filter: none !important;
-  transition: transform 0.15s ease !important;
+  filter:
+    drop-shadow(0 0 3px rgba(255, 236, 180, 0.9))
+    drop-shadow(0 0 10px rgba(255, 170, 50, 0.55)) !important;
+}
+.nick-patch-mark[data-patch-id="bp-l15-keech"]:hover .nick-patch-mark-art,
+.nick-patch-mark[data-patch-id="bp-l15-keech"]:focus-visible .nick-patch-mark-art,
+.nick-patch-mark[data-patch-id="bp-l15-keech"].is-active .nick-patch-mark-art,
+.nick-patch-mark[data-patch-id="creator-orange-phantom"]:hover .nick-patch-mark-art,
+.nick-patch-mark[data-patch-id="creator-orange-phantom"]:focus-visible .nick-patch-mark-art,
+.nick-patch-mark[data-patch-id="creator-orange-phantom"].is-active .nick-patch-mark-art,
+.nick-patch-mark[data-patch-id="public-100-vehicles-t62"]:hover .nick-patch-mark-art,
+.nick-patch-mark[data-patch-id="public-100-vehicles-t62"]:focus-visible .nick-patch-mark-art,
+.nick-patch-mark[data-patch-id="public-100-vehicles-t62"].is-active .nick-patch-mark-art {
+  transform: scale(1.14) !important;
 }
 .home-event-day-gun,
 .home-event-day-card[data-reward] .home-event-day-gun,
@@ -1876,9 +1911,21 @@ html:has(.public-rating-page) {
 .home-event-day-card[data-reward="scar"] .home-event-day-gun {
   filter: none !important;
 }
+.home-event-day-card:hover .home-event-day-gun {
+  filter:
+    drop-shadow(0 0 3px rgba(255, 236, 180, 0.85))
+    drop-shadow(0 0 10px rgba(255, 170, 50, 0.45)) !important;
+  transform: scaleX(-1) scale(1.06);
+}
 .market-patch-art img,
 .market-case-inspect-art img.is-patch {
   filter: none !important;
+}
+.market-patch-card:hover .market-patch-art img,
+.market-case-inspect-art img.is-patch:hover {
+  filter:
+    drop-shadow(0 0 3px rgba(255, 236, 180, 0.85))
+    drop-shadow(0 0 10px rgba(255, 170, 50, 0.45)) !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
