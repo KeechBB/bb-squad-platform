@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Ops alert: Squad dropped the GameState bunch (over 64 KB).
+"""Ops alert + auto-heal: Squad dropped the GameState bunch (over 64 KB).
 
 That drop is why clients sit on an infinite map load. One Telegram message
-per incident, into the same chat as deploy alerts. Repeats while the error
-is still firing stay quiet. A new incident is the error coming back after
-10 minutes without it. The first sight of a log skips history.
+per incident. On PB1 we also end the match so people can join again — the
+64 KB Unreal limit cannot be raised; skipping the bloated round is the fix.
 """
 from __future__ import annotations
 
 import json
 import re
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -23,9 +23,14 @@ import bb_alerts  # noqa: E402
 LOG_ROOT = Path("/var/www/bb-squad-logs")
 STATE_PATH = HERE / "_tmp_gamestate_bunch_state.json"
 QUIET_SEC = 600
+# Не долбить EndMatch каждые 30 сек, если следующая карта тоже сразу жирная.
+HEAL_COOLDOWN_SEC = 900
+# Автолечение только паблика (PB1). TR — только алерт.
+AUTO_HEAL_SERVERS = frozenset({"PB1"})
 NEEDLE = "exceeding max allowed size"
 LAYER_RE = re.compile(r"Gameplay_Layers/([A-Za-z0-9_]+)")
 SIZE_RE = re.compile(r"BunchSize=(\d+)")
+RCON = HERE / "panelka_rcon.py"
 
 
 def logs() -> list[tuple[str, Path]]:
@@ -68,8 +73,6 @@ def read_new(path: Path, offset: int) -> tuple[int, str]:
         return size, ""
     with path.open("rb") as handle:
         handle.seek(offset)
-        # Cap a catch-up read so a rotated multi-megabyte file cannot
-        # replay the old incident into one alert storm.
         blob = handle.read(min(size - offset, 2_000_000))
     return offset + len(blob), blob.decode("utf-8", "replace")
 
@@ -91,7 +94,60 @@ def scan_text(text: str) -> tuple[int, int, str]:
     return count, biggest, layer
 
 
-def alert(server: str, count: int, biggest: int, layer: str) -> None:
+def rcon_cmd(server: str, action: str, layer: str = "_") -> dict:
+    if not RCON.is_file():
+        return {"ok": False, "error": "panelka_rcon.py missing"}
+    try:
+        proc = subprocess.run(
+            [sys.executable, str(RCON), "cmd", server, action, layer, "_"],
+            cwd=str(HERE.parent),
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+    raw = (proc.stdout or "").strip().splitlines()
+    # agent sync noise may precede JSON
+    for line in reversed(raw):
+        line = line.strip()
+        if line.startswith("{"):
+            try:
+                data = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(data, dict):
+                return data
+    err = (proc.stderr or proc.stdout or "rcon failed").strip()
+    return {"ok": False, "error": err[-500:]}
+
+
+def heal_pb1(layer: str) -> dict:
+    """Сбросить жирный матч → следующая карта из ротации (заход снова работает)."""
+    msg = (
+        "Авто: снимок матча >64КБ — заход зависает. "
+        "Завершаем раунд, следующая карта."
+    )
+    if layer:
+        msg = f"{msg} Было: {layer}."
+    broadcast = rcon_cmd("PB1", "say", msg[:160] if len(msg) > 160 else msg)
+    ended = rcon_cmd("PB1", "end", "_")
+    return {
+        "broadcast": broadcast,
+        "end": ended,
+        "ok": bool(ended.get("ok")),
+    }
+
+
+def alert(
+    server: str,
+    count: int,
+    biggest: int,
+    layer: str,
+    healed: bool | None = None,
+    heal_detail: str = "",
+) -> None:
     kb = f"{biggest / 1024:.1f}" if biggest else "?"
     lines = [
         "Состояние матча не влезло в пакет. Клиент не снимает экран загрузки.",
@@ -100,13 +156,26 @@ def alert(server: str, count: int, biggest: int, layer: str) -> None:
     ]
     if layer:
         lines.append(f"карта: {layer}")
+    if healed is True:
+        lines.append("авто: матч завершён → следующая карта")
+    elif healed is False:
+        lines.append(f"авто EndMatch не вышел: {heal_detail or 'ошибка'}")
+    details = {
+        "действие": (
+            "авто EndMatch на PB1"
+            if server in AUTO_HEAL_SERVERS
+            else "следи / смени карту вручную"
+        )
+    }
+    if heal_detail:
+        details["heal"] = heal_detail
     bb_alerts.send(
         kind="сервер",
         title="Игроки зависли на загрузке карты",
         level="crit",
         server=server,
         lines=lines,
-        details={"действие": "если загрузка снова не идёт — перезагрузка сервера"},
+        details=details,
         force=True,
     )
 
@@ -123,6 +192,7 @@ def watch() -> int:
                 "offset": size,
                 "incident": False,
                 "last_error": 0,
+                "last_heal": 0,
             }
             print(f"seed {server} offset={size}", flush=True)
             continue
@@ -131,13 +201,32 @@ def watch() -> int:
         slot["offset"] = new_offset
         count, biggest, layer = scan_text(text)
         last_error = float(slot.get("last_error") or 0)
+        last_heal = float(slot.get("last_heal") or 0)
         incident = bool(slot.get("incident"))
         if count:
             fresh = (not incident) or (now - last_error) > QUIET_SEC
             slot["last_error"] = now
             slot["incident"] = True
             if fresh:
-                alert(server, count, biggest, layer)
+                healed: bool | None = None
+                heal_detail = ""
+                if server in AUTO_HEAL_SERVERS:
+                    if (now - last_heal) < HEAL_COOLDOWN_SEC:
+                        heal_detail = (
+                            f"cooldown {int(HEAL_COOLDOWN_SEC - (now - last_heal))}s"
+                        )
+                        healed = False
+                        print(f"heal-skip {server} {heal_detail}", flush=True)
+                    else:
+                        result = heal_pb1(layer)
+                        slot["last_heal"] = now
+                        healed = bool(result.get("ok"))
+                        heal_detail = json.dumps(result, ensure_ascii=False)[:400]
+                        print(
+                            f"heal {server} ok={healed} layer={layer}",
+                            flush=True,
+                        )
+                alert(server, count, biggest, layer, healed, heal_detail)
                 print(f"alert {server} n={count} size={biggest} {layer}", flush=True)
             else:
                 print(f"quiet {server} n={count} still in incident", flush=True)
@@ -178,6 +267,11 @@ def main() -> int:
         ok = sys.argv[2] == "ok" if len(sys.argv) > 2 else False
         detail = sys.argv[3] if len(sys.argv) > 3 else ""
         return announce_restart(ok, detail)
+    if len(sys.argv) > 1 and sys.argv[1] == "--heal-now":
+        layer = sys.argv[2] if len(sys.argv) > 2 else ""
+        result = heal_pb1(layer)
+        print(json.dumps(result, ensure_ascii=False))
+        return 0 if result.get("ok") else 1
     return watch()
 
 
