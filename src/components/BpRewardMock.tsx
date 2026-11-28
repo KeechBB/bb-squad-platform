@@ -1,7 +1,5 @@
 import type { BpReward, BpRewardKind } from "@/lib/battlePass";
 import { BP_L5_PROFILE_BG_ID, profileBgUrl } from "@/lib/profileBg";
-import { NickPatchMark } from "@/components/NickPatchMark";
-import { BP_L15_PATCH_ID } from "@/lib/profilePatches";
 
 export type BpPreviewPlayer = {
   nick: string;
@@ -140,7 +138,7 @@ function RatingNickMock({
   );
 }
 
-/** L15: нашивка у ника, как в рейтингах. */
+/** L15: нашивка только в рейтинге паблика. */
 function RatingPatchMock({
   player,
   reward,
@@ -153,18 +151,17 @@ function RatingPatchMock({
   return (
     <div className={`bp-mock-rating bp-mock-patch${compact ? " is-compact" : ""}`}>
       {!compact ? (
-        <p className="bp-mock-rating-label">рейтинг · нашивка</p>
+        <p className="bp-mock-rating-label">рейтинг паблика · нашивка</p>
       ) : null}
       <div className="bp-mock-rating-row bp-mock-patch-row">
         <span className="bp-mock-rating-nick">{player.nick}</span>
-        <NickPatchMark
-          patchId={BP_L15_PATCH_ID}
-          className="bp-mock-patch-mark"
-        />
+        <span className="bp-mock-patch-label" aria-hidden>
+          {reward.short || "нашивка"}
+        </span>
       </div>
       {!compact ? (
         <p className="bp-mock-rating-hint">
-          Видна в паблике, КВ и тренировках — ставится в кастомизации профиля
+          Показывается только в рейтинге паблика — ставится в кастомизации профиля
         </p>
       ) : null}
     </div>

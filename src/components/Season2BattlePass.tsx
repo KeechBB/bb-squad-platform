@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import type { BpLevel, BpPlayerProgress, BpReward } from "@/lib/battlePass";
 import { CanvasScaleStage } from "@/components/CanvasScaleStage";
-import { NickPatchMark } from "@/components/NickPatchMark";
 import {
   BP_S2_HERO_ART,
   BP_S2_IDLE_ART,
@@ -263,7 +262,6 @@ export function Season2BattlePass({
                       </span>
                       <span className="bp-s2-board-player">
                         <span className="bp-board-nick is-empty">—</span>
-                        <span className="bp-s2-board-patch" aria-hidden />
                       </span>
                       <span className="bp-board-lvl">
                         Ур. <b className="bp-board-lvl-num">—</b>
@@ -323,12 +321,6 @@ export function Season2BattlePass({
                           {row.nick}
                         </span>
                       </Link>
-                      <span className="bp-s2-board-patch">
-                        <NickPatchMark
-                          patchId={row.nickPatch}
-                          className="bp-s2-board-patch-mark"
-                        />
-                      </span>
                     </span>
                     <span className="bp-board-lvl">
                       Ур.{" "}
