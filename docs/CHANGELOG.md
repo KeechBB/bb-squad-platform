@@ -1,3 +1,11 @@
+## v. 1.3.27 — 28.11.2026 · PB1 · Yehorivka/Manicouagan/Gorodok → AAS
+
+В голосовании паблика тяжёлые **RAAS** (те, что сегодня рвали GameState >64 КБ) заменены на **AAS**. Авто-EndMatch при переполнении остаётся страховкой. Алерт в BB-Squad Alert.
+
+Beta v1.3.27
+
+---
+
 ## v. 1.3.26 — 28.11.2026 · Алерты GameState в BB-Squad Alert
 
 Зависание загрузки (GameState >64 КБ) и авто-сброс матча на PB1 — в бот **BB-Squad Alert** (крит + отдельное ✅ когда EndMatch ушёл).
