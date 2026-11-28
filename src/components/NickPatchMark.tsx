@@ -75,12 +75,8 @@ export function NickPatchMark({ patchId, className }: Props) {
           src={url}
           alt=""
           draggable={false}
-          style={{
-            filter: "none",
-            animation: "none",
-            opacity: 1,
-            WebkitFilter: "none",
-          }}
+          /* filter/animation only via CSS: idle flat, hover glow */
+          style={{ opacity: 1 }}
         />
       </button>
       {tip && typeof document !== "undefined"
