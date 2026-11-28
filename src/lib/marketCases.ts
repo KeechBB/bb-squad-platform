@@ -277,9 +277,19 @@ type RawItem = {
   sellCurrency: MarketCurrency;
 };
 
+/** Скины только Жатвы v2 — не в общий пул v1 / Первого Плода. */
+const CASE_V2_ONLY_PATCH_IDS = new Set<string>([
+  ...FACTION_SAD_V2_RARE_PATCH_IDS,
+  ...FACTION_SAD_V2_IMMORTAL_PATCH_IDS,
+]);
+
 async function loadCasePool(currency: MarketCurrency): Promise<RawItem[]> {
   const out: RawItem[] = [];
   for (const id of MARKET_PATCH_ORDER) {
+    // Жатва v2 — отдельный фиксированный пул, сюда не мешаем.
+    if (CASE_V2_ONLY_PATCH_IDS.has(id) || id.startsWith("creator-immortal-")) {
+      continue;
+    }
     // РПГ — только BD-кейс; остальные sell-only (СВД/РГ-6) — в оба.
     if (id === CASE_RPG_PATCH_ID && currency !== "BD") continue;
     const price = await resolveListingPrice("patch", id);
