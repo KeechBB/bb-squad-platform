@@ -1835,6 +1835,18 @@ model CaseJackpotPool {
   updatedAt DateTime @default(now()) @updatedAt
 }
 
+/// Снимок курса Черничный доллар ↔ BBC (автономная экономика).
+model FxRateSnapshot {
+  id         String   @id @default(cuid())
+  /// BBC за 1 $ (Черничный доллар)
+  rate       Float
+  bbcSupply  Int
+  bdSupply   Int
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+}
+
 /// Незавершённый прокрут кейса: списано, лут ещё не зачислен. Refresh/abort → откат.
 model CaseSpinPending {
   id           String   @id @default(cuid())

@@ -1,0 +1,347 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+type HistoryPoint = {
+  at: string;
+  rate: number;
+  bbcSupply: number;
+  bdSupply: number;
+};
+
+type Props = {
+  open: boolean;
+  onClose: () => void;
+  onExchanged: (opts: {
+    bbcBalance: number;
+    bdBalance: number;
+    msg: string;
+  }) => void;
+};
+
+function formatRate(n: number): string {
+  return n.toLocaleString("ru-RU", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  });
+}
+
+function FxRateChart({ history }: { history: HistoryPoint[] }) {
+  const w = 520;
+  const h = 160;
+  const pad = { t: 16, r: 12, b: 28, l: 44 };
+  const pts = history.length ? history : [{ at: new Date().toISOString(), rate: 40, bbcSupply: 0, bdSupply: 0 }];
+  const rates = pts.map((p) => p.rate);
+  const minR = Math.min(...rates);
+  const maxR = Math.max(...rates);
+  const span = Math.max(0.01, maxR - minR);
+  const innerW = w - pad.l - pad.r;
+  const innerH = h - pad.t - pad.b;
+
+  const coords = pts.map((p, i) => {
+    const x =
+      pad.l +
+      (pts.length === 1 ? innerW / 2 : (i / (pts.length - 1)) * innerW);
+    const y = pad.t + (1 - (p.rate - minR) / span) * innerH;
+    return { x, y, ...p };
+  });
+
+  const line = coords
+    .map((c, i) => `${i === 0 ? "M" : "L"}${c.x.toFixed(1)},${c.y.toFixed(1)}`)
+    .join(" ");
+  const area =
+    line +
+    ` L${coords[coords.length - 1].x.toFixed(1)},${(pad.t + innerH).toFixed(1)}` +
+    ` L${coords[0].x.toFixed(1)},${(pad.t + innerH).toFixed(1)} Z`;
+
+  const yTicks = [minR, minR + span / 2, maxR];
+
+  return (
+    <svg
+      className="market-fx-chart"
+      viewBox={`0 0 ${w} ${h}`}
+      role="img"
+      aria-label="График курса Черничного доллара к BBC"
+    >
+      <defs>
+        <linearGradient id="fxFill" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="rgba(125, 211, 252, 0.35)" />
+          <stop offset="100%" stopColor="rgba(125, 211, 252, 0)" />
+        </linearGradient>
+      </defs>
+      {yTicks.map((t, i) => {
+        const y = pad.t + (1 - (t - minR) / span) * innerH;
+        return (
+          <g key={i}>
+            <line
+              x1={pad.l}
+              x2={w - pad.r}
+              y1={y}
+              y2={y}
+              stroke="rgba(148, 163, 184, 0.25)"
+              strokeWidth="1"
+            />
+            <text
+              x={pad.l - 6}
+              y={y + 3}
+              textAnchor="end"
+              fill="#94a3b8"
+              fontSize="10"
+            >
+              {formatRate(t)}
+            </text>
+          </g>
+        );
+      })}
+      <path d={area} fill="url(#fxFill)" />
+      <path
+        d={line}
+        fill="none"
+        stroke="#7dd3fc"
+        strokeWidth="2.2"
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      />
+      {coords.length ? (
+        <circle
+          cx={coords[coords.length - 1].x}
+          cy={coords[coords.length - 1].y}
+          r="3.5"
+          fill="#e0f2fe"
+          stroke="#38bdf8"
+          strokeWidth="1.5"
+        />
+      ) : null}
+      <text
+        x={pad.l}
+        y={h - 8}
+        fill="#64748b"
+        fontSize="10"
+      >
+        история курса · BBC за 1 $
+      </text>
+    </svg>
+  );
+}
+
+export function MarketCurrencyExchangeModal({
+  open,
+  onClose,
+  onExchanged,
+}: Props) {
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [rate, setRate] = useState(40);
+  const [baseRate, setBaseRate] = useState(40);
+  const [bbcSupply, setBbcSupply] = useState(0);
+  const [bdSupply, setBdSupply] = useState(0);
+  const [bbcBalance, setBbcBalance] = useState(0);
+  const [bdBalance, setBdBalance] = useState(0);
+  const [history, setHistory] = useState<HistoryPoint[]>([]);
+  const [direction, setDirection] = useState<"bbc_to_bd" | "bd_to_bbc">(
+    "bbc_to_bd"
+  );
+  const [amountStr, setAmountStr] = useState("100");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setErr(null);
+    try {
+      const res = await fetch("/api/bb-coins/exchange", { cache: "no-store" });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setErr("Не удалось загрузить курс");
+        return;
+      }
+      setRate(Number(data.rate) || 40);
+      setBaseRate(Number(data.baseRate) || 40);
+      setBbcSupply(Number(data.bbcSupply) || 0);
+      setBdSupply(Number(data.bdSupply) || 0);
+      setBbcBalance(Number(data.bbcBalance) || 0);
+      setBdBalance(Number(data.bdBalance) || 0);
+      setHistory(Array.isArray(data.history) ? data.history : []);
+    } catch {
+      setErr("Сеть недоступна");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    void load();
+  }, [open, load]);
+
+  const amount = Math.trunc(Number(String(amountStr).replace(/\s/g, "")) || 0);
+
+  const quote = useMemo(() => {
+    if (amount < 1 || rate <= 0) return null;
+    if (direction === "bbc_to_bd") {
+      const cost = Math.ceil(amount * rate);
+      return { fromLabel: `${cost.toLocaleString("ru-RU")} BBC`, toLabel: `${amount.toLocaleString("ru-RU")} $`, cost, get: amount };
+    }
+    const get = Math.floor(amount * rate);
+    return { fromLabel: `${amount.toLocaleString("ru-RU")} $`, toLabel: `${get.toLocaleString("ru-RU")} BBC`, cost: amount, get };
+  }, [amount, rate, direction]);
+
+  async function submit() {
+    setErr(null);
+    if (amount < 1) {
+      setErr("Укажи сумму больше 0");
+      return;
+    }
+    if (direction === "bbc_to_bd" && quote && quote.cost > bbcBalance) {
+      setErr("Не хватает BBC");
+      return;
+    }
+    if (direction === "bd_to_bbc" && amount > bdBalance) {
+      setErr("Не хватает Черничных долларов");
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await fetch("/api/bb-coins/exchange", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ direction, amount }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setErr(
+          data.error === "insufficient"
+            ? "Не хватает средств"
+            : data.error === "amount"
+              ? "Некорректная сумма"
+              : "Обмен не выполнен"
+        );
+        return;
+      }
+      const msg =
+        data.direction === "bbc_to_bd"
+          ? `Обменял ${(data.spentBbc || 0).toLocaleString("ru-RU")} BBC → ${(data.gotBd || 0).toLocaleString("ru-RU")} $`
+          : `Обменял ${(data.spentBd || 0).toLocaleString("ru-RU")} $ → ${(data.gotBbc || 0).toLocaleString("ru-RU")} BBC`;
+      setBbcBalance(data.bbcBalance);
+      setBdBalance(data.bdBalance);
+      if (data.supply) {
+        setRate(data.supply.rate);
+        setBbcSupply(data.supply.bbcSupply);
+        setBdSupply(data.supply.bdSupply);
+      }
+      onExchanged({
+        bbcBalance: data.bbcBalance,
+        bdBalance: data.bdBalance,
+        msg,
+      });
+    } catch {
+      setErr("Сеть недоступна");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!open) return null;
+
+  return (
+    <div className="market-wip-modal" role="presentation" onClick={onClose}>
+      <div
+        className="market-wip-dialog market-fx-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="market-fx-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <p id="market-fx-title" className="market-wip-title">
+          Обмен валюты
+        </p>
+
+        {loading ? (
+          <p className="market-bd-buy-text muted">Загрузка курса…</p>
+        ) : (
+          <>
+            <div className="market-fx-rate-head">
+              <div>
+                <span className="muted">Курс сейчас</span>
+                <strong className="market-fx-rate-now">
+                  1 $ = {formatRate(rate)} BBC
+                </strong>
+              </div>
+              <div className="market-fx-rate-meta muted">
+                база {baseRate} при равных массах · масса BBC{" "}
+                {bbcSupply.toLocaleString("ru-RU")} · масса ${" "}
+                {bdSupply.toLocaleString("ru-RU")}
+              </div>
+            </div>
+
+            <FxRateChart history={history} />
+
+            <div className="market-fx-wallets">
+              <span>
+                Твой BBC: <strong>{bbcBalance.toLocaleString("ru-RU")}</strong>
+              </span>
+              <span>
+                Твой $: <strong>{bdBalance.toLocaleString("ru-RU")}</strong>
+              </span>
+            </div>
+
+            <div className="market-fx-dirs" role="group" aria-label="Направление">
+              <button
+                type="button"
+                className={direction === "bbc_to_bd" ? "is-on" : ""}
+                onClick={() => setDirection("bbc_to_bd")}
+                disabled={busy}
+              >
+                BBC → $
+              </button>
+              <button
+                type="button"
+                className={direction === "bd_to_bbc" ? "is-on" : ""}
+                onClick={() => setDirection("bd_to_bbc")}
+                disabled={busy}
+              >
+                $ → BBC
+              </button>
+            </div>
+
+            <label className="market-fx-amount">
+              <span className="muted">
+                {direction === "bbc_to_bd"
+                  ? "Сколько $ купить"
+                  : "Сколько $ продать"}
+              </span>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={amountStr}
+                onChange={(e) => setAmountStr(e.target.value)}
+                disabled={busy}
+              />
+            </label>
+
+            {quote ? (
+              <p className="market-bd-buy-text market-fx-quote">
+                {quote.fromLabel} → {quote.toLabel}
+              </p>
+            ) : null}
+          </>
+        )}
+
+        {err ? <p className="market-fx-err">{err}</p> : null}
+
+        <div className="market-bd-buy-actions">
+          <button type="button" className="btn" onClick={onClose} disabled={busy}>
+            Закрыть
+          </button>
+          <button
+            type="button"
+            className="btn primary"
+            onClick={() => void submit()}
+            disabled={busy || loading || !quote}
+          >
+            {busy ? "Обмен…" : "Обменять"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

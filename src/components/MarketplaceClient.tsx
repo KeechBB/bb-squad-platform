@@ -12,6 +12,7 @@ import {
 } from "@/components/MarketBdBuyModal";
 import { MarketBdTransferModal } from "@/components/MarketBdTransferModal";
 import { MarketBdGiftModal } from "@/components/MarketBdGiftModal";
+import { MarketCurrencyExchangeModal } from "@/components/MarketCurrencyExchangeModal";
 import { MarketCasesPanel } from "@/components/MarketCasesPanel";
 
 type Tab = "patches" | "bg" | "font" | "cases";
@@ -98,7 +99,7 @@ export function MarketplaceClient({ loggedIn }: Props) {
   const [canSpendBd, setCanSpendBd] = useState(false);
   const [bdTransferOpen, setBdTransferOpen] = useState(false);
   const [bdGiftOpen, setBdGiftOpen] = useState(false);
-  const [exchangeWip, setExchangeWip] = useState(false);
+  const [exchangeOpen, setExchangeOpen] = useState(false);
   const [factionMembers, setFactionMembers] = useState<FactionMarketMember[]>(
     []
   );
@@ -460,7 +461,7 @@ export function MarketplaceClient({ loggedIn }: Props) {
             <button
               type="button"
               className="market-exchange-btn"
-              onClick={() => setExchangeWip(true)}
+              onClick={() => setExchangeOpen(true)}
             >
               Обмен валюты
             </button>
@@ -482,32 +483,17 @@ export function MarketplaceClient({ loggedIn }: Props) {
             ) : null}
           </div>
 
-          {exchangeWip ? (
-            <div
-              className="market-wip-modal"
-              role="presentation"
-              onClick={() => setExchangeWip(false)}
-            >
-              <div
-                className="market-wip-dialog"
-                role="dialog"
-                aria-modal="true"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <p className="market-wip-title">Обмен валюты</p>
-                <p className="market-bd-buy-text">В разработке</p>
-                <div className="market-bd-buy-actions">
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={() => setExchangeWip(false)}
-                  >
-                    Закрыть
-                  </button>
-                </div>
-              </div>
-            </div>
-          ) : null}
+          <MarketCurrencyExchangeModal
+            open={exchangeOpen}
+            onClose={() => setExchangeOpen(false)}
+            onExchanged={({ bbcBalance, bdBalance, msg }) => {
+              setBalance(bbcBalance);
+              setPersonalBdBalance(bdBalance);
+              setMsg(msg);
+              setExchangeOpen(false);
+              void load();
+            }}
+          />
 
           {bdTransferOpen ? (
             <MarketBdTransferModal

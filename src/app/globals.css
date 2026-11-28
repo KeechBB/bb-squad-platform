@@ -27655,6 +27655,92 @@ body:has(.faction-page) .site-footer {
   flex-wrap: wrap;
   gap: 8px;
 }
+.market-fx-dialog {
+  max-width: 560px;
+  width: min(560px, 94vw);
+  text-align: left;
+}
+.market-fx-rate-head {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 12px;
+}
+.market-fx-rate-now {
+  display: block;
+  margin-top: 2px;
+  font-size: 1.35rem;
+  color: #e0f2fe;
+  letter-spacing: 0.01em;
+}
+.market-fx-rate-meta {
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+.market-fx-chart {
+  width: 100%;
+  height: auto;
+  display: block;
+  margin: 0 0 12px;
+  background: rgba(8, 15, 28, 0.65);
+  border: 1px solid rgba(125, 211, 252, 0.18);
+  border-radius: 12px;
+}
+.market-fx-wallets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+  margin: 0 0 12px;
+  font-size: 0.9rem;
+  color: #cbd5e1;
+}
+.market-fx-wallets strong {
+  color: #f8fafc;
+}
+.market-fx-dirs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.market-fx-dirs button {
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.7);
+  color: #e2e8f0;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.market-fx-dirs button.is-on {
+  border-color: rgba(125, 211, 252, 0.65);
+  background: linear-gradient(135deg, rgba(14, 116, 144, 0.45), rgba(30, 64, 175, 0.35));
+  color: #e0f2fe;
+}
+.market-fx-amount {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 10px;
+  font-size: 0.78rem;
+  color: #94a3b8;
+}
+.market-fx-amount input {
+  width: 100%;
+  background: #0b1220;
+  border: 1px solid #334155;
+  color: #f8fafc;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 1rem;
+}
+.market-fx-quote {
+  margin-bottom: 10px !important;
+  color: #bae6fd !important;
+}
+.market-fx-err {
+  margin: 0 0 10px;
+  color: #fda4af;
+  font-size: 0.9rem;
+}
 .market-bd-cancel {
   background: transparent !important;
   border: 1px solid #44403c !important;
