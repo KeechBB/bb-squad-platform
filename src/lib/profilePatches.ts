@@ -230,8 +230,8 @@ export function profilePatchUrl(
   if (!id) return null;
   const opt = BY_ID.get(id);
   if (!opt) return null;
-  // flat1 = baked outer glow stripped from PNG (2026-11-28)
-  return `/bp-assets/${opt.file}?v=flat1`;
+  // nick-flat/ = hard binary cutouts, no baked bloom (2026-11-28)
+  return `/bp-assets/nick-flat/${opt.file}?v=flat2`;
 }
 
 export function profilePatchTip(id: ProfilePatchId): string {

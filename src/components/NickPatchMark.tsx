@@ -46,6 +46,7 @@ export function NickPatchMark({ patchId, className }: Props) {
           bdFaction ? " nick-patch-bd-faction" : ""
         }${className ? ` ${className}` : ""}`}
         data-patch-id={id}
+        data-flat="2"
         aria-label={tipText}
         onMouseEnter={(e) => show(e.currentTarget)}
         onMouseLeave={hide}
@@ -53,15 +54,19 @@ export function NickPatchMark({ patchId, className }: Props) {
         onBlur={hide}
         onClick={(e) => e.stopPropagation()}
       >
-        <span
+        {/* img instead of CSS background — no filter inheritance / old cached bg glow */}
+        <img
           className="nick-patch-mark-art"
+          src={url}
+          alt=""
+          draggable={false}
           style={{
-            backgroundImage: `url(${url})`,
             filter: "none",
             animation: "none",
             opacity: 1,
+            imageRendering: "auto",
+            WebkitFilter: "none",
           }}
-          aria-hidden
         />
       </button>
       {tip && typeof document !== "undefined"

@@ -1523,15 +1523,17 @@ html:has(.public-rating-page) {
   display: block;
   width: 100%;
   height: 100%;
+  object-fit: contain;
+  object-position: center;
   transform: scaleX(-1);
-  background-position: center;
-  background-size: contain;
-  background-repeat: no-repeat;
+  background: none !important;
   /* Без свечения/контура — только цвет скина */
-  filter: none;
-  opacity: 1;
-  animation: none;
+  filter: none !important;
+  -webkit-filter: none !important;
+  opacity: 1 !important;
+  animation: none !important;
   transition: transform 0.15s ease;
+  pointer-events: none;
 }
 .nick-patch-mark:hover,
 .nick-patch-mark:focus-visible,
