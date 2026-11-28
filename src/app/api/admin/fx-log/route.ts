@@ -10,9 +10,12 @@ type Meta = {
   direction?: "bbc_to_bd" | "bd_to_bbc";
   rate?: number;
   spentBbc?: number;
+  debitBbc?: number;
   gotBd?: number;
   spentBd?: number;
   gotBbc?: number;
+  taxAmount?: number;
+  taxCurrency?: "BBC" | "BD";
 };
 
 function asMeta(raw: unknown): Meta {
@@ -189,9 +192,14 @@ export async function GET(req: Request) {
         gotBd,
         spentBd,
         gotBbc,
+        taxAmount: Math.max(0, Math.trunc(Number(m.taxAmount) || 0)),
+        taxCurrency:
+          m.taxCurrency === "BD" || m.taxCurrency === "BBC"
+            ? m.taxCurrency
+            : null,
         fromLabel:
           dir === "bbc_to_bd"
-            ? `${spentBbc.toLocaleString("ru-RU")} BBC`
+            ? `${Math.max(spentBbc, Math.trunc(Number(m.debitBbc) || spentBbc)).toLocaleString("ru-RU")} BBC`
             : `${spentBd.toLocaleString("ru-RU")} ${BD_MARK}`,
         toLabel:
           dir === "bbc_to_bd"

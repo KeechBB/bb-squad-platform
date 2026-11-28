@@ -15,6 +15,8 @@ type Entry = {
   gotBbc: number;
   fromLabel: string;
   toLabel: string;
+  taxAmount: number;
+  taxCurrency: "BBC" | "BD" | null;
 };
 
 type MonthOpt = { value: string; label: string };
@@ -261,6 +263,7 @@ export function AdminFxLogPanel() {
                 <th>Направление</th>
                 <th>Отдал</th>
                 <th>Получил</th>
+                <th>Налог</th>
                 <th>Курс</th>
               </tr>
             </thead>
@@ -292,6 +295,13 @@ export function AdminFxLogPanel() {
                   </td>
                   <td className="mono">
                     <strong>{e.toLabel}</strong>
+                  </td>
+                  <td className="mono muted">
+                    {e.taxAmount > 0 && e.taxCurrency
+                      ? `${e.taxAmount.toLocaleString("ru-RU")} ${
+                          e.taxCurrency === "BD" ? "B$" : "BBC"
+                        }`
+                      : "—"}
                   </td>
                   <td className="mono muted">
                     {e.rate

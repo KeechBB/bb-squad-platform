@@ -27783,9 +27783,35 @@ body:has(.faction-page) .site-footer {
   border-radius: 8px;
   font-size: 1rem;
 }
+.market-fx-quote-block {
+  margin: 0 0 10px;
+}
 .market-fx-quote {
-  margin-bottom: 10px !important;
+  margin-bottom: 4px !important;
   color: #bae6fd !important;
+}
+.market-fx-tax-line {
+  margin: 0;
+  font-size: 0.82rem;
+}
+.market-fx-tax-pool {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  background: rgba(69, 26, 3, 0.35);
+  font-size: 0.85rem;
+  color: #fde68a;
+}
+.market-fx-tax-pool-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+}
+.market-fx-tax-pool strong {
+  color: #fef3c7;
 }
 .market-fx-err {
   margin: 0 0 10px;

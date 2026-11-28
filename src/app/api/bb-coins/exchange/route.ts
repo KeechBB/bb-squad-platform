@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const gate = await requireMarketUser();
   if ("error" in gate) return gate.error;
-  const payload = await getFxExchangePayload(gate.user.id);
+  const payload = await getFxExchangePayload(gate.user.id, gate.user.steamId);
   return NextResponse.json({ ok: true, ...payload });
 }
 

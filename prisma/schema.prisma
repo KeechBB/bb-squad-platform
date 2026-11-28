@@ -1847,6 +1847,14 @@ model FxRateSnapshot {
   @@index([createdAt])
 }
 
+/// Налог 5% с обменов валюты (отдельный счёт, не в массе курса).
+model FxTaxPool {
+  id               String   @id @default("global")
+  bbCoins          Int      @default(0)
+  blueberryBalance Int      @default(0)
+  updatedAt        DateTime @updatedAt
+}
+
 /// Незавершённый прокрут кейса: списано, лут ещё не зачислен. Refresh/abort → откат.
 model CaseSpinPending {
   id           String   @id @default(cuid())

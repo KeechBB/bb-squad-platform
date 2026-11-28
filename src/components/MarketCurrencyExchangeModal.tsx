@@ -30,7 +30,9 @@ function FxRateChart({ history }: { history: HistoryPoint[] }) {
   const w = 520;
   const h = 160;
   const pad = { t: 16, r: 12, b: 28, l: 44 };
-  const pts = history.length ? history : [{ at: new Date().toISOString(), rate: 40, bbcSupply: 0, bdSupply: 0 }];
+  const pts = history.length
+    ? history
+    : [{ at: new Date().toISOString(), rate: 40, bbcSupply: 0, bdSupply: 0 }];
   const rates = pts.map((p) => p.rate);
   const minR = Math.min(...rates);
   const maxR = Math.max(...rates);
@@ -112,12 +114,7 @@ function FxRateChart({ history }: { history: HistoryPoint[] }) {
           strokeWidth="1.5"
         />
       ) : null}
-      <text
-        x={pad.l}
-        y={h - 8}
-        fill="#64748b"
-        fontSize="10"
-      >
+      <text x={pad.l} y={h - 8} fill="#64748b" fontSize="10">
         история курса · BBC за 1 $
       </text>
     </svg>
@@ -134,6 +131,7 @@ export function MarketCurrencyExchangeModal({
   const [err, setErr] = useState<string | null>(null);
   const [rate, setRate] = useState(40);
   const [baseRate, setBaseRate] = useState(40);
+  const [taxRate, setTaxRate] = useState(0.05);
   const [bbcSupply, setBbcSupply] = useState(0);
   const [bdSupply, setBdSupply] = useState(0);
   const [bbcCash, setBbcCash] = useState(0);
@@ -142,6 +140,9 @@ export function MarketCurrencyExchangeModal({
   const [bdAssets, setBdAssets] = useState(0);
   const [bbcBalance, setBbcBalance] = useState(0);
   const [bdBalance, setBdBalance] = useState(0);
+  const [showTaxPool, setShowTaxPool] = useState(false);
+  const [taxBbc, setTaxBbc] = useState(0);
+  const [taxBd, setTaxBd] = useState(0);
   const [history, setHistory] = useState<HistoryPoint[]>([]);
   const [direction, setDirection] = useState<"bbc_to_bd" | "bd_to_bbc">(
     "bbc_to_bd"
@@ -163,6 +164,7 @@ export function MarketCurrencyExchangeModal({
       }
       setRate(Number(data.rate) || 40);
       setBaseRate(Number(data.baseRate) || 40);
+      setTaxRate(Number(data.taxRate) || 0.05);
       setBbcSupply(Number(data.bbcSupply) || 0);
       setBdSupply(Number(data.bdSupply) || 0);
       setBbcCash(Number(data.bbcCash) || 0);
@@ -172,6 +174,12 @@ export function MarketCurrencyExchangeModal({
       setBbcBalance(Number(data.bbcBalance) || 0);
       setBdBalance(Number(data.bdBalance) || 0);
       setHistory(Array.isArray(data.history) ? data.history : []);
+      const canSeeTax = Boolean(data.showTaxPool && data.taxPool);
+      setShowTaxPool(canSeeTax);
+      if (canSeeTax) {
+        setTaxBbc(Number(data.taxPool.bbc) || 0);
+        setTaxBd(Number(data.taxPool.bd) || 0);
+      }
       if (silent) setErr(null);
     } catch {
       if (!silent) setErr("Сеть недоступна");
@@ -201,16 +209,35 @@ export function MarketCurrencyExchangeModal({
   }, [open, load]);
 
   const amount = Math.trunc(Number(String(amountStr).replace(/\s/g, "")) || 0);
+  const taxPct = Math.round(taxRate * 100);
 
   const quote = useMemo(() => {
     if (amount < 1 || rate <= 0) return null;
     if (direction === "bbc_to_bd") {
       const cost = Math.ceil(amount * rate);
-      return { fromLabel: `${cost.toLocaleString("ru-RU")} BBC`, toLabel: `${amount.toLocaleString("ru-RU")} $`, cost, get: amount };
+      const tax = Math.max(1, Math.ceil(cost * taxRate));
+      const debit = cost + tax;
+      return {
+        fromLabel: `${debit.toLocaleString("ru-RU")} BBC`,
+        toLabel: `${amount.toLocaleString("ru-RU")} $`,
+        taxLabel: `налог ${taxPct}%: ${tax.toLocaleString("ru-RU")} BBC`,
+        cost: debit,
+        get: amount,
+      };
     }
-    const get = Math.floor(amount * rate);
-    return { fromLabel: `${amount.toLocaleString("ru-RU")} $`, toLabel: `${get.toLocaleString("ru-RU")} BBC`, cost: amount, get };
-  }, [amount, rate, direction]);
+    const tax = Math.max(1, Math.ceil(amount * taxRate));
+    const convertible = amount - tax;
+    if (convertible < 1) return null;
+    const get = Math.floor(convertible * rate);
+    if (get < 1) return null;
+    return {
+      fromLabel: `${amount.toLocaleString("ru-RU")} $`,
+      toLabel: `${get.toLocaleString("ru-RU")} BBC`,
+      taxLabel: `налог ${taxPct}%: ${tax.toLocaleString("ru-RU")} $`,
+      cost: amount,
+      get,
+    };
+  }, [amount, rate, direction, taxRate, taxPct]);
 
   async function submit() {
     setErr(null);
@@ -219,7 +246,7 @@ export function MarketCurrencyExchangeModal({
       return;
     }
     if (direction === "bbc_to_bd" && quote && quote.cost > bbcBalance) {
-      setErr("Не хватает BBC");
+      setErr("Не хватает BBC (с учётом налога 5%)");
       return;
     }
     if (direction === "bd_to_bbc" && amount > bdBalance) {
@@ -244,10 +271,16 @@ export function MarketCurrencyExchangeModal({
         );
         return;
       }
+      const taxBit =
+        data.taxAmount && data.taxCurrency
+          ? ` · налог ${(data.taxAmount || 0).toLocaleString("ru-RU")} ${
+              data.taxCurrency === "BD" ? "$" : "BBC"
+            }`
+          : "";
       const msg =
         data.direction === "bbc_to_bd"
-          ? `Обменял ${(data.spentBbc || 0).toLocaleString("ru-RU")} BBC → ${(data.gotBd || 0).toLocaleString("ru-RU")} $`
-          : `Обменял ${(data.spentBd || 0).toLocaleString("ru-RU")} $ → ${(data.gotBbc || 0).toLocaleString("ru-RU")} BBC`;
+          ? `Обменял ${(data.spentBbc || 0).toLocaleString("ru-RU")} BBC → ${(data.gotBd || 0).toLocaleString("ru-RU")} $${taxBit}`
+          : `Обменял ${(data.spentBd || 0).toLocaleString("ru-RU")} $ → ${(data.gotBbc || 0).toLocaleString("ru-RU")} BBC${taxBit}`;
       setBbcBalance(data.bbcBalance);
       setBdBalance(data.bdBalance);
       if (data.supply) {
@@ -258,6 +291,11 @@ export function MarketCurrencyExchangeModal({
         setBdCash(Number(data.supply.bdCash) || 0);
         setBbcAssets(Number(data.supply.bbcAssets) || 0);
         setBdAssets(Number(data.supply.bdAssets) || 0);
+      }
+      if (data.taxPool) {
+        setShowTaxPool(true);
+        setTaxBbc(Number(data.taxPool.bbc) || 0);
+        setTaxBd(Number(data.taxPool.bd) || 0);
       }
       onExchanged({
         bbcBalance: data.bbcBalance,
@@ -298,7 +336,7 @@ export function MarketCurrencyExchangeModal({
                 </strong>
               </div>
               <div className="market-fx-rate-meta muted">
-                база {baseRate} при равных массах · масса BBC{" "}
+                база {baseRate} при равных массах · налог {taxPct}% · масса BBC{" "}
                 {bbcSupply.toLocaleString("ru-RU")} (кэш{" "}
                 {bbcCash.toLocaleString("ru-RU")} + предметы{" "}
                 {bbcAssets.toLocaleString("ru-RU")}) · масса ${" "}
@@ -318,6 +356,20 @@ export function MarketCurrencyExchangeModal({
                 Твой $: <strong>{bdBalance.toLocaleString("ru-RU")}</strong>
               </span>
             </div>
+
+            {showTaxPool ? (
+              <div className="market-fx-tax-pool" aria-label="Счёт налога">
+                <span className="muted">Счёт налога (только тебе)</span>
+                <div className="market-fx-tax-pool-row">
+                  <span>
+                    BBC: <strong>{taxBbc.toLocaleString("ru-RU")}</strong>
+                  </span>
+                  <span>
+                    $: <strong>{taxBd.toLocaleString("ru-RU")}</strong>
+                  </span>
+                </div>
+              </div>
+            ) : null}
 
             <div className="market-fx-dirs" role="group" aria-label="Направление">
               <button
@@ -354,9 +406,12 @@ export function MarketCurrencyExchangeModal({
             </label>
 
             {quote ? (
-              <p className="market-bd-buy-text market-fx-quote">
-                {quote.fromLabel} → {quote.toLabel}
-              </p>
+              <div className="market-fx-quote-block">
+                <p className="market-bd-buy-text market-fx-quote">
+                  {quote.fromLabel} → {quote.toLabel}
+                </p>
+                <p className="market-fx-tax-line muted">{quote.taxLabel}</p>
+              </div>
             ) : null}
           </>
         )}

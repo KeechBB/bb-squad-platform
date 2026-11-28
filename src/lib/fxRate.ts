@@ -4,9 +4,11 @@
  * Дальше rate = 40 × (BBC_supply / BD_supply).
  * Масса = кэш (кошельки + казны) + активы инвентаря (нашивки/фоны по цене продажи).
  * Keech не входит в массу (как в экономике маркета).
+ * Налог 5% с обмена → FxTaxPool (не в массе; баланс видит только Keech).
  */
 import { prisma } from "@/lib/prisma";
 import { SITE_CREATOR_STEAM_ID } from "@/lib/profileBg";
+import { isBuiltinSuperAdmin } from "@/lib/admin";
 import { creditBbCoins, debitBbCoins, getBbCoinBalance } from "@/lib/bbCoins";
 import {
   creditPersonalBd,
@@ -24,6 +26,9 @@ import { MARKET_FONT_IDS } from "@/lib/marketFontIds";
 
 /** Паритет масс → столько BBC за 1 $. */
 export const FX_BASE_RATE = 40;
+
+/** Налог с обмена (доля от суммы списания / конвертации). */
+export const FX_TAX_RATE = 0.05;
 
 /** Не чаще одного авто-снимка в час (плюс снимок после обмена). */
 export const FX_SNAPSHOT_MIN_MS = 60 * 60 * 1000;
@@ -254,26 +259,96 @@ export async function listFxHistory(
   }));
 }
 
+export type FxQuote = {
+  fromAmount: number;
+  toAmount: number;
+  /** Налог в валюте списания. */
+  taxAmount: number;
+  taxCurrency: "BBC" | "BD";
+  /** Сколько реально списываем с кошелька (buy: cost+tax; sell: полная сумма $). */
+  debitAmount: number;
+};
+
+function taxOf(amount: number): number {
+  const n = Math.max(0, Math.trunc(amount));
+  if (n < 1) return 0;
+  return Math.max(1, Math.ceil(n * FX_TAX_RATE));
+}
+
+async function ensureFxTaxPool() {
+  return prisma.fxTaxPool.upsert({
+    where: { id: "global" },
+    create: { id: "global", bbCoins: 0, blueberryBalance: 0 },
+    update: {},
+  });
+}
+
+export async function readFxTaxPool(): Promise<{ bbc: number; bd: number }> {
+  const row = await ensureFxTaxPool();
+  return {
+    bbc: Math.max(0, row.bbCoins || 0),
+    bd: Math.max(0, row.blueberryBalance || 0),
+  };
+}
+
+async function creditFxTax(opts: {
+  bbc?: number;
+  bd?: number;
+}): Promise<{ bbc: number; bd: number }> {
+  const addBbc = Math.max(0, Math.trunc(opts.bbc || 0));
+  const addBd = Math.max(0, Math.trunc(opts.bd || 0));
+  await ensureFxTaxPool();
+  const row = await prisma.fxTaxPool.update({
+    where: { id: "global" },
+    data: {
+      ...(addBbc ? { bbCoins: { increment: addBbc } } : {}),
+      ...(addBd ? { blueberryBalance: { increment: addBd } } : {}),
+    },
+  });
+  return {
+    bbc: Math.max(0, row.bbCoins || 0),
+    bd: Math.max(0, row.blueberryBalance || 0),
+  };
+}
+
 export function quoteExchange(opts: {
   direction: "bbc_to_bd" | "bd_to_bbc";
   amount: number;
   rate: number;
-}): { ok: true; fromAmount: number; toAmount: number } | { ok: false; error: string } {
+}): { ok: true } & FxQuote | { ok: false; error: string } {
   const amount = Math.trunc(Number(opts.amount) || 0);
   const rate = Number(opts.rate);
   if (amount < 1) return { ok: false, error: "amount" };
   if (!Number.isFinite(rate) || rate <= 0) return { ok: false, error: "rate" };
 
   if (opts.direction === "bbc_to_bd") {
-    // amount = сколько $ хотим купить
+    // amount = сколько $ хотим купить; налог 5% сверху в BBC
     const bbcCost = Math.ceil(amount * rate);
     if (bbcCost < 1) return { ok: false, error: "amount" };
-    return { ok: true, fromAmount: bbcCost, toAmount: amount };
+    const taxAmount = taxOf(bbcCost);
+    return {
+      ok: true,
+      fromAmount: bbcCost,
+      toAmount: amount,
+      taxAmount,
+      taxCurrency: "BBC",
+      debitAmount: bbcCost + taxAmount,
+    };
   }
-  // amount = сколько $ продаём
-  const bbcGet = Math.floor(amount * rate);
+  // amount = сколько $ продаём; 5% $ уходит в налог, остальное → BBC
+  const taxAmount = taxOf(amount);
+  const convertible = amount - taxAmount;
+  if (convertible < 1) return { ok: false, error: "amount" };
+  const bbcGet = Math.floor(convertible * rate);
   if (bbcGet < 1) return { ok: false, error: "amount" };
-  return { ok: true, fromAmount: amount, toAmount: bbcGet };
+  return {
+    ok: true,
+    fromAmount: amount,
+    toAmount: bbcGet,
+    taxAmount,
+    taxCurrency: "BD",
+    debitAmount: amount,
+  };
 }
 
 export async function exchangeCurrency(opts: {
@@ -291,9 +366,12 @@ export async function exchangeCurrency(opts: {
       gotBd?: number;
       spentBd?: number;
       gotBbc?: number;
+      taxAmount: number;
+      taxCurrency: "BBC" | "BD";
       bbcBalance: number;
       bdBalance: number;
       supply: FxMoneySupply;
+      taxPool?: { bbc: number; bd: number };
     }
   | { ok: false; error: string }
 > {
@@ -308,18 +386,21 @@ export async function exchangeCurrency(opts: {
   const ref = `fx:${opts.direction}:${Date.now()}:${Math.random()
     .toString(36)
     .slice(2, 10)}`;
+  const showTax = isBuiltinSuperAdmin(opts.steamId);
 
   invalidateFxSupplyCache();
 
   if (opts.direction === "bbc_to_bd") {
-    const spentBbc = q.fromAmount;
+    const spentBbc = q.debitAmount;
+    const exchangeBbc = q.fromAmount;
+    const taxBbc = q.taxAmount;
     const gotBd = q.toAmount;
     const deb = await debitBbCoins({
       userId: opts.userId,
       amount: spentBbc,
       kind: "fx_exchange",
       ref,
-      note: `Обмен: −${spentBbc.toLocaleString("ru-RU")} BBC → +${gotBd.toLocaleString("ru-RU")} ${BD_MARK} (курс ${supply.rate})`,
+      note: `Обмен: −${exchangeBbc.toLocaleString("ru-RU")} BBC → +${gotBd.toLocaleString("ru-RU")} ${BD_MARK} · налог ${taxBbc.toLocaleString("ru-RU")} BBC (курс ${supply.rate})`,
     });
     if (!deb.ok) return { ok: false, error: deb.error };
     const cred = await creditPersonalBd({
@@ -327,7 +408,6 @@ export async function exchangeCurrency(opts: {
       amount: gotBd,
     });
     if (!cred.ok) {
-      // откат BBC
       await creditBbCoins({
         userId: opts.userId,
         amount: spentBbc,
@@ -337,6 +417,7 @@ export async function exchangeCurrency(opts: {
       });
       return { ok: false, error: "credit_bd" };
     }
+    const taxPool = await creditFxTax({ bbc: taxBbc });
     const after = await ensureFxSnapshot(true);
     const actor = await prisma.user.findUnique({
       where: { id: opts.userId },
@@ -345,14 +426,17 @@ export async function exchangeCurrency(opts: {
     await writeActionLog({
       category: "market",
       action: "fx_exchange",
-      message: `${personLabel(actor || { steamId: opts.steamId })} обменял ${spentBbc.toLocaleString("ru-RU")} BBC → ${gotBd.toLocaleString("ru-RU")} ${BD_MARK} (курс ${supply.rate})`,
+      message: `${personLabel(actor || { steamId: opts.steamId })} обменял ${exchangeBbc.toLocaleString("ru-RU")} BBC → ${gotBd.toLocaleString("ru-RU")} ${BD_MARK} · налог ${taxBbc.toLocaleString("ru-RU")} BBC (курс ${supply.rate})`,
       actorId: opts.userId,
       actorNick: personLabel(actor || { steamId: opts.steamId }),
       meta: {
         direction: opts.direction,
         rate: supply.rate,
-        spentBbc,
+        spentBbc: exchangeBbc,
+        debitBbc: spentBbc,
         gotBd,
+        taxAmount: taxBbc,
+        taxCurrency: "BBC",
         steamId: opts.steamId,
       },
     });
@@ -369,13 +453,17 @@ export async function exchangeCurrency(opts: {
       rate: supply.rate,
       spentBbc,
       gotBd,
+      taxAmount: taxBbc,
+      taxCurrency: "BBC",
       bbcBalance: deb.balance,
       bdBalance: cred.balance,
       supply: after,
+      ...(showTax ? { taxPool } : {}),
     };
   }
 
   const spentBd = q.fromAmount;
+  const taxBd = q.taxAmount;
   const gotBbc = q.toAmount;
   const debBd = await debitPersonalBd({
     userId: opts.userId,
@@ -387,12 +475,13 @@ export async function exchangeCurrency(opts: {
     amount: gotBbc,
     kind: "fx_exchange",
     ref,
-    note: `Обмен: −${spentBd.toLocaleString("ru-RU")} ${BD_MARK} → +${gotBbc.toLocaleString("ru-RU")} BBC (курс ${supply.rate})`,
+    note: `Обмен: −${spentBd.toLocaleString("ru-RU")} ${BD_MARK} → +${gotBbc.toLocaleString("ru-RU")} BBC · налог ${taxBd.toLocaleString("ru-RU")} ${BD_MARK} (курс ${supply.rate})`,
   });
   if (!credBbc.ok) {
     await creditPersonalBd({ userId: opts.userId, amount: spentBd });
     return { ok: false, error: "credit_bbc" };
   }
+  const taxPool = await creditFxTax({ bd: taxBd });
   const after = await ensureFxSnapshot(true);
   const actor = await prisma.user.findUnique({
     where: { id: opts.userId },
@@ -401,7 +490,7 @@ export async function exchangeCurrency(opts: {
   await writeActionLog({
     category: "market",
     action: "fx_exchange",
-    message: `${personLabel(actor || { steamId: opts.steamId })} обменял ${spentBd.toLocaleString("ru-RU")} ${BD_MARK} → ${gotBbc.toLocaleString("ru-RU")} BBC (курс ${supply.rate})`,
+    message: `${personLabel(actor || { steamId: opts.steamId })} обменял ${spentBd.toLocaleString("ru-RU")} ${BD_MARK} → ${gotBbc.toLocaleString("ru-RU")} BBC · налог ${taxBd.toLocaleString("ru-RU")} ${BD_MARK} (курс ${supply.rate})`,
     actorId: opts.userId,
     actorNick: personLabel(actor || { steamId: opts.steamId }),
     meta: {
@@ -409,6 +498,8 @@ export async function exchangeCurrency(opts: {
       rate: supply.rate,
       spentBd,
       gotBbc,
+      taxAmount: taxBd,
+      taxCurrency: "BD",
       steamId: opts.steamId,
     },
   });
@@ -425,22 +516,28 @@ export async function exchangeCurrency(opts: {
     rate: supply.rate,
     spentBd,
     gotBbc,
+    taxAmount: taxBd,
+    taxCurrency: "BD",
     bbcBalance: credBbc.balance,
     bdBalance: debBd.balance,
     supply: after,
+    ...(showTax ? { taxPool } : {}),
   };
 }
 
-export async function getFxExchangePayload(userId: string) {
-  const [supply, history, bbcBalance, bdBalance] = await Promise.all([
+export async function getFxExchangePayload(userId: string, steamId?: string | null) {
+  const showTax = isBuiltinSuperAdmin(steamId);
+  const [supply, history, bbcBalance, bdBalance, taxPool] = await Promise.all([
     ensureFxSnapshot(false),
     listFxHistory(120),
     getBbCoinBalance(userId),
     getPersonalBdBalance(userId),
+    showTax ? readFxTaxPool() : Promise.resolve(null),
   ]);
   return {
     rate: supply.rate,
     baseRate: FX_BASE_RATE,
+    taxRate: FX_TAX_RATE,
     bbcSupply: supply.bbcSupply,
     bdSupply: supply.bdSupply,
     bbcCash: supply.bbcCash,
@@ -450,5 +547,8 @@ export async function getFxExchangePayload(userId: string) {
     bbcBalance,
     bdBalance,
     history,
+    ...(taxPool
+      ? { taxPool, showTaxPool: true as const }
+      : { showTaxPool: false as const }),
   };
 }
