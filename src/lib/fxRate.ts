@@ -2,6 +2,7 @@
  * Курс Черничный доллар ($) ↔ BBC.
  * База: при равных массах валют 1 $ = 40 BBC.
  * Дальше rate = 40 × (BBC_supply / BD_supply).
+ * Масса = кэш (кошельки + казны) + активы инвентаря (нашивки/фоны по цене продажи).
  * Keech не входит в массу (как в экономике маркета).
  */
 import { prisma } from "@/lib/prisma";
@@ -15,6 +16,10 @@ import {
 import { personLabel, writeActionLog } from "@/lib/actionLog";
 import { BD_MARK } from "@/lib/blueberryDollar";
 import { livePublishSite } from "@/lib/liveBus";
+import { economyStockUserFilter } from "@/lib/marketEconomyExclude";
+import { resolveListingPrice } from "@/lib/marketListingPrices";
+import { MARKET_PATCH_IDS } from "@/lib/marketPatchIds";
+import { MARKET_BG_IDS } from "@/lib/marketBgIds";
 
 /** Паритет масс → столько BBC за 1 $. */
 export const FX_BASE_RATE = 40;
@@ -22,9 +27,17 @@ export const FX_BASE_RATE = 40;
 /** Не чаще одного авто-снимка в час (плюс снимок после обмена). */
 export const FX_SNAPSHOT_MIN_MS = 60 * 60 * 1000;
 
+/** Кэш массы — опрос обменника каждые ~4с не должен бить БД впустую. */
+const SUPPLY_CACHE_MS = 15_000;
+let supplyCache: { at: number; value: FxMoneySupply } | null = null;
+
 export type FxMoneySupply = {
   bbcSupply: number;
   bdSupply: number;
+  bbcCash: number;
+  bdCash: number;
+  bbcAssets: number;
+  bdAssets: number;
   /** BBC за 1 $ */
   rate: number;
 };
@@ -55,8 +68,76 @@ export function computeFxRate(bbcSupply: number, bdSupply: number): number {
   return Math.round(raw * 100) / 100;
 }
 
-export async function readMoneySupply(): Promise<FxMoneySupply> {
-  const [users, factions] = await Promise.all([
+/** Оценка инвентаря по цене продажи на центробанк (без Keech). */
+async function inventoryAssetValue(): Promise<{ bbc: number; bd: number }> {
+  const exclude = await economyStockUserFilter();
+  const [patchRows, bgRows] = await Promise.all([
+    prisma.nickPatchStock.groupBy({
+      by: ["patchId"],
+      where: { qty: { gt: 0 }, ...exclude },
+      _sum: { qty: true },
+    }),
+    prisma.profileBgStock.groupBy({
+      by: ["bgId"],
+      where: { qty: { gt: 0 }, ...exclude },
+      _sum: { qty: true },
+    }),
+  ]);
+
+  let bbc = 0;
+  let bd = 0;
+  const priceCache = new Map<string, { sell: number; currency: "BBC" | "BD" }>();
+
+  async function priceOf(
+    catalog: "patch" | "bg",
+    itemId: string
+  ): Promise<{ sell: number; currency: "BBC" | "BD" } | null> {
+    const key = `${catalog}:${itemId}`;
+    const hit = priceCache.get(key);
+    if (hit) return hit;
+    const p = await resolveListingPrice(catalog, itemId);
+    if (!p) return null;
+    const row = { sell: Math.max(0, Math.trunc(p.sell)), currency: p.currency };
+    priceCache.set(key, row);
+    return row;
+  }
+
+  for (const row of patchRows) {
+    if (!MARKET_PATCH_IDS.has(row.patchId)) continue;
+    const qty = Math.max(0, row._sum.qty || 0);
+    if (!qty) continue;
+    const p = await priceOf("patch", row.patchId);
+    if (!p || p.sell <= 0) continue;
+    const value = qty * p.sell;
+    if (p.currency === "BD") bd += value;
+    else bbc += value;
+  }
+  for (const row of bgRows) {
+    if (!MARKET_BG_IDS.has(row.bgId)) continue;
+    const qty = Math.max(0, row._sum.qty || 0);
+    if (!qty) continue;
+    const p = await priceOf("bg", row.bgId);
+    if (!p || p.sell <= 0) continue;
+    const value = qty * p.sell;
+    if (p.currency === "BD") bd += value;
+    else bbc += value;
+  }
+  return { bbc, bd };
+}
+
+export async function readMoneySupply(
+  opts?: { force?: boolean }
+): Promise<FxMoneySupply> {
+  const now = Date.now();
+  if (
+    !opts?.force &&
+    supplyCache &&
+    now - supplyCache.at < SUPPLY_CACHE_MS
+  ) {
+    return supplyCache.value;
+  }
+
+  const [users, factions, assets] = await Promise.all([
     prisma.user.aggregate({
       where: excludeKeech(),
       _sum: { bbCoins: true, blueberryBalance: true },
@@ -64,20 +145,36 @@ export async function readMoneySupply(): Promise<FxMoneySupply> {
     prisma.faction.aggregate({
       _sum: { blueberryBalance: true },
     }),
+    inventoryAssetValue(),
   ]);
-  const bbcSupply = Math.max(0, users._sum.bbCoins || 0);
+  const bbcCash = Math.max(0, users._sum.bbCoins || 0);
   const bdPersonal = Math.max(0, users._sum.blueberryBalance || 0);
   const bdTreasury = Math.max(0, factions._sum.blueberryBalance || 0);
-  const bdSupply = bdPersonal + bdTreasury;
-  return {
+  const bdCash = bdPersonal + bdTreasury;
+  const bbcAssets = Math.max(0, assets.bbc);
+  const bdAssets = Math.max(0, assets.bd);
+  const bbcSupply = bbcCash + bbcAssets;
+  const bdSupply = bdCash + bdAssets;
+  const value: FxMoneySupply = {
     bbcSupply,
     bdSupply,
+    bbcCash,
+    bdCash,
+    bbcAssets,
+    bdAssets,
     rate: computeFxRate(bbcSupply, bdSupply),
   };
+  supplyCache = { at: now, value };
+  return value;
+}
+
+export function invalidateFxSupplyCache() {
+  supplyCache = null;
 }
 
 export async function ensureFxSnapshot(force = false): Promise<FxMoneySupply> {
-  const supply = await readMoneySupply();
+  if (force) invalidateFxSupplyCache();
+  const supply = await readMoneySupply({ force });
   const last = await prisma.fxRateSnapshot.findFirst({
     orderBy: { createdAt: "desc" },
     select: { createdAt: true, rate: true },
@@ -195,6 +292,8 @@ export async function exchangeCurrency(opts: {
   const ref = `fx:${opts.direction}:${Date.now()}:${Math.random()
     .toString(36)
     .slice(2, 10)}`;
+
+  invalidateFxSupplyCache();
 
   if (opts.direction === "bbc_to_bd") {
     const spentBbc = q.fromAmount;
@@ -324,6 +423,10 @@ export async function getFxExchangePayload(userId: string) {
     baseRate: FX_BASE_RATE,
     bbcSupply: supply.bbcSupply,
     bdSupply: supply.bdSupply,
+    bbcCash: supply.bbcCash,
+    bdCash: supply.bdCash,
+    bbcAssets: supply.bbcAssets,
+    bdAssets: supply.bdAssets,
     bbcBalance,
     bdBalance,
     history,

@@ -136,6 +136,10 @@ export function MarketCurrencyExchangeModal({
   const [baseRate, setBaseRate] = useState(40);
   const [bbcSupply, setBbcSupply] = useState(0);
   const [bdSupply, setBdSupply] = useState(0);
+  const [bbcCash, setBbcCash] = useState(0);
+  const [bdCash, setBdCash] = useState(0);
+  const [bbcAssets, setBbcAssets] = useState(0);
+  const [bdAssets, setBdAssets] = useState(0);
   const [bbcBalance, setBbcBalance] = useState(0);
   const [bdBalance, setBdBalance] = useState(0);
   const [history, setHistory] = useState<HistoryPoint[]>([]);
@@ -161,6 +165,10 @@ export function MarketCurrencyExchangeModal({
       setBaseRate(Number(data.baseRate) || 40);
       setBbcSupply(Number(data.bbcSupply) || 0);
       setBdSupply(Number(data.bdSupply) || 0);
+      setBbcCash(Number(data.bbcCash) || 0);
+      setBdCash(Number(data.bdCash) || 0);
+      setBbcAssets(Number(data.bbcAssets) || 0);
+      setBdAssets(Number(data.bdAssets) || 0);
       setBbcBalance(Number(data.bbcBalance) || 0);
       setBdBalance(Number(data.bdBalance) || 0);
       setHistory(Array.isArray(data.history) ? data.history : []);
@@ -246,6 +254,10 @@ export function MarketCurrencyExchangeModal({
         setRate(data.supply.rate);
         setBbcSupply(data.supply.bbcSupply);
         setBdSupply(data.supply.bdSupply);
+        setBbcCash(Number(data.supply.bbcCash) || 0);
+        setBdCash(Number(data.supply.bdCash) || 0);
+        setBbcAssets(Number(data.supply.bbcAssets) || 0);
+        setBdAssets(Number(data.supply.bdAssets) || 0);
       }
       onExchanged({
         bbcBalance: data.bbcBalance,
@@ -287,8 +299,12 @@ export function MarketCurrencyExchangeModal({
               </div>
               <div className="market-fx-rate-meta muted">
                 база {baseRate} при равных массах · масса BBC{" "}
-                {bbcSupply.toLocaleString("ru-RU")} · масса ${" "}
-                {bdSupply.toLocaleString("ru-RU")}
+                {bbcSupply.toLocaleString("ru-RU")} (кэш{" "}
+                {bbcCash.toLocaleString("ru-RU")} + предметы{" "}
+                {bbcAssets.toLocaleString("ru-RU")}) · масса ${" "}
+                {bdSupply.toLocaleString("ru-RU")} (кэш{" "}
+                {bdCash.toLocaleString("ru-RU")} + предметы{" "}
+                {bdAssets.toLocaleString("ru-RU")})
               </div>
             </div>
 
