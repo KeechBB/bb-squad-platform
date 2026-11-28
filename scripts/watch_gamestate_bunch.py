@@ -150,34 +150,51 @@ def alert(
 ) -> None:
     kb = f"{biggest / 1024:.1f}" if biggest else "?"
     lines = [
-        "Состояние матча не влезло в пакет. Клиент не снимает экран загрузки.",
-        f"размер: {kb} КБ при лимите 64 КБ",
-        f"за этот заход: {count}",
+        "GameState >64 КБ — у части игроков вечная загрузка (звуки есть, карта нет).",
+        f"пакет: {kb} КБ / лимит 64 КБ · ошибок за минуту: {count}",
     ]
     if layer:
-        lines.append(f"карта: {layer}")
+        lines.append(f"слой: {layer}")
+    if server in AUTO_HEAL_SERVERS:
+        lines.append("PB1: автолечение EndMatch (если не на кулдауне 15 мин).")
+    else:
+        lines.append("Только алерт — смени карту / EndMatch вручную.")
     if healed is True:
-        lines.append("авто: матч завершён → следующая карта")
+        lines.append("авто: EndMatch отправлен → жди следующую карту / seed.")
     elif healed is False:
         lines.append(f"авто EndMatch не вышел: {heal_detail or 'ошибка'}")
     details = {
         "действие": (
             "авто EndMatch на PB1"
             if server in AUTO_HEAL_SERVERS
-            else "следи / смени карту вручную"
+            else "смени карту вручную в панельке"
         )
     }
     if heal_detail:
-        details["heal"] = heal_detail
+        details["heal"] = heal_detail[:300]
     bb_alerts.send(
         kind="сервер",
-        title="Игроки зависли на загрузке карты",
+        title="Зависание загрузки (GameState >64КБ)",
         level="crit",
         server=server,
         lines=lines,
         details=details,
         force=True,
     )
+    # Отдельное «ок» в тот же BB-Squad Alert — видно, что автофикс сработал.
+    if healed is True:
+        bb_alerts.send(
+            kind="сервер",
+            title="Авто: матч сброшен после GameState >64КБ",
+            level="ok",
+            server=server,
+            lines=[
+                "EndMatch ушёл на сервер — заход должен ожить на следующей карте.",
+                f"было: {layer or '—'}",
+                f"пакет до сброса: {kb} КБ",
+            ],
+            force=True,
+        )
 
 
 def watch() -> int:
