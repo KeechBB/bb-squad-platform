@@ -33,6 +33,13 @@ export const PATCH_MARKET_TITLE: Record<MarketPatchId, string> = {
   "bd-faction-staya-svd": "AK-12 «Лунная Стая»",
   "bd-faction-tabor-m4": "AKM «Золото Табора»",
   "bd-faction-uley-pkm": "QBZ-191 «Янтарь Улья»",
+  "creator-immortal-qbz191-orange-volt": "QBZ-191 «Оранжевый вольт»",
+  "creator-immortal-qbz191-pink-slash": "QBZ-191 «Розовый разрез»",
+  "creator-immortal-c7a2-maple-neon": "C7A2 «Кленовый неон»",
+  "creator-immortal-c7a2-aurora-ice": "C7A2 «Аврора льда»",
+  "creator-immortal-malyuk-sunflower": "Малюк «Подсолнух»",
+  "creator-immortal-malyuk-hex-tryzub": "Малюк «Тризуб-соты»",
+  "creator-immortal-ak74m-ember-hex": "АК-74М «Тлеющий гекс»",
 };
 
 /** Откуда награда (подпись под названием). */
@@ -53,6 +60,13 @@ export const PATCH_MARKET_SOURCE: Record<MarketPatchId, string> = {
   "bd-faction-staya-svd": "$ · Фракция Стая",
   "bd-faction-tabor-m4": "$ · Фракция Табор",
   "bd-faction-uley-pkm": "$ · Фракция Улей",
+  "creator-immortal-qbz191-orange-volt": "Кейс Жатва · v2 · Immortal 0.5%",
+  "creator-immortal-qbz191-pink-slash": "Кейс Жатва · v2 · Immortal 0.5%",
+  "creator-immortal-c7a2-maple-neon": "Кейс Жатва · v2 · Rare 2%",
+  "creator-immortal-c7a2-aurora-ice": "Кейс Жатва · v2 · Rare 2%",
+  "creator-immortal-malyuk-sunflower": "Кейс Жатва · v2 · Rare 2%",
+  "creator-immortal-malyuk-hex-tryzub": "Кейс Жатва · v2 · Rare 2%",
+  "creator-immortal-ak74m-ember-hex": "Кейс Жатва · v2 · Rare 2%",
 };
 
 /** Цена «купить» (BBC или $, см. patchDefaultCurrency). Sell = 80%. */
@@ -76,11 +90,24 @@ export const PATCH_BUY_PRICES_BBC: Record<MarketPatchId, number> = {
   "bd-faction-staya-svd": 10_000,
   "bd-faction-tabor-m4": 10_000,
   "bd-faction-uley-pkm": 10_000,
+  /** Купить недоступно; sell = 45 000 $ (B$). */
+  "creator-immortal-qbz191-orange-volt": 56_250,
+  "creator-immortal-qbz191-pink-slash": 56_250,
+  /** Купить недоступно; sell = 25 000 $ (B$). */
+  "creator-immortal-c7a2-maple-neon": 31_250,
+  "creator-immortal-c7a2-aurora-ice": 31_250,
+  "creator-immortal-malyuk-sunflower": 31_250,
+  "creator-immortal-malyuk-hex-tryzub": 31_250,
+  "creator-immortal-ak74m-ember-hex": 31_250,
 };
 
 /** Валюта по умолчанию: фракционные нашивки — казна ($). */
 export function patchDefaultCurrency(id: MarketPatchId): "BBC" | "BD" {
-  if (id.startsWith("bd-faction-") || id === "creator-rpg7-orchard-harvest") {
+  if (
+    id.startsWith("bd-faction-") ||
+    id === "creator-rpg7-orchard-harvest" ||
+    id.startsWith("creator-immortal-")
+  ) {
     return "BD";
   }
   return "BBC";

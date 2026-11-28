@@ -33,7 +33,6 @@ import {
   getFactionPayCtx,
   getPersonalBdBalance,
 } from "@/lib/marketFactionPay";
-import { SITE_CREATOR_STEAM_ID } from "@/lib/profileBg";
 import { personLabel, writeActionLog } from "@/lib/actionLog";
 import { prisma } from "@/lib/prisma";
 import {
@@ -196,8 +195,8 @@ export const FACTION_SAD_V2_IMMORTAL_PATCH_IDS = [
 
 export const FACTION_SAD_V2_RARE_CHANCE_PCT = 2;
 export const FACTION_SAD_V2_IMMORTAL_CHANCE_PCT = 0.5;
-export const FACTION_SAD_V2_RARE_SELL = 8_000;
-export const FACTION_SAD_V2_IMMORTAL_SELL = 25_000;
+export const FACTION_SAD_V2_RARE_SELL = 25_000;
+export const FACTION_SAD_V2_IMMORTAL_SELL = 45_000;
 
 export function isCaseFillerCash(itemId: string | null | undefined): boolean {
   return Boolean(itemId && CASE_FILLER_IDS.has(itemId));
@@ -248,14 +247,21 @@ export const CASE_ORG_STREAMER_STEAM_IDS = new Set([
   "76561199421997729", // Shmeliys
 ]);
 
-/** Кейсы: пока WIP для всех, кроме Keech (SITE_CREATOR). */
+/** Кейсы: ClanMember [BB]; орг. стримерам — нет. */
 export async function canAccessMarketCases(
   steamId: string | null | undefined
 ): Promise<boolean> {
   const sid = String(steamId || "").trim();
   if (!sid) return false;
   if (CASE_ORG_STREAMER_STEAM_IDS.has(sid)) return false;
-  return sid === SITE_CREATOR_STEAM_ID;
+  const row = await prisma.clanMember.findFirst({
+    where: {
+      user: { steamId: sid },
+      clan: { tag: "BB", isExternal: false },
+    },
+    select: { id: true },
+  });
+  return Boolean(row);
 }
 
 type RawItem = {

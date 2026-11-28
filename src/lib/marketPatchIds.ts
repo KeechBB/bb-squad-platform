@@ -19,6 +19,13 @@ export const MARKET_PATCH_ORDER = [
   "bd-faction-staya-svd",
   "bd-faction-tabor-m4",
   "bd-faction-uley-pkm",
+  "creator-immortal-qbz191-orange-volt",
+  "creator-immortal-qbz191-pink-slash",
+  "creator-immortal-c7a2-maple-neon",
+  "creator-immortal-c7a2-aurora-ice",
+  "creator-immortal-malyuk-sunflower",
+  "creator-immortal-malyuk-hex-tryzub",
+  "creator-immortal-ak74m-ember-hex",
 ] as const;
 
 export type MarketPatchId = (typeof MARKET_PATCH_ORDER)[number];
@@ -30,6 +37,13 @@ export const MARKET_SELL_ONLY_PATCH_IDS = new Set<string>([
   "creator-svd-faction-lord",
   "creator-gp-drum-berry-lore",
   "creator-rpg7-orchard-harvest",
+  "creator-immortal-qbz191-orange-volt",
+  "creator-immortal-qbz191-pink-slash",
+  "creator-immortal-c7a2-maple-neon",
+  "creator-immortal-c7a2-aurora-ice",
+  "creator-immortal-malyuk-sunflower",
+  "creator-immortal-malyuk-hex-tryzub",
+  "creator-immortal-ak74m-ember-hex",
 ]);
 
 export function isMarketPatchId(id: string): id is MarketPatchId {
