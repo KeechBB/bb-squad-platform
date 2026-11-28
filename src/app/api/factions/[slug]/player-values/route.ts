@@ -17,6 +17,7 @@ import {
 } from "@/lib/factionTransfers";
 import { prisma } from "@/lib/prisma";
 import { personLabel } from "@/lib/actionLog";
+import { isActiveReserve } from "@/lib/validation";
 
 type Ctx = { params: Promise<{ slug: string }> };
 
@@ -95,7 +96,17 @@ async function buildRows(members: MemberLite[]) {
     byFaction.set(m.factionId, list);
   }
 
-  const [kits, priceStats, salaries, contracts] = await Promise.all([
+  const [
+    kits,
+    priceStats,
+    salaries,
+    contracts,
+    users,
+    clanReserve,
+    openLots,
+    activeListings,
+    firstGrindRows,
+  ] = await Promise.all([
     mainKits(userIds),
     loadPlayerPriceStats(userIds),
     prisma.factionPlayerSalary.findMany({
@@ -108,6 +119,32 @@ async function buildRows(members: MemberLite[]) {
         endsAt: { gt: new Date() },
       },
     }),
+    prisma.user.findMany({
+      where: { id: { in: userIds } },
+      select: { id: true, reserveUntil: true, createdAt: true },
+    }),
+    prisma.clanMember.findMany({
+      where: {
+        userId: { in: userIds },
+        role: "RESERVE",
+        clan: { tag: "BB", isExternal: false },
+      },
+      select: { userId: true },
+    }),
+    prisma.factionAuctionLot.findMany({
+      where: { userId: { in: userIds }, status: "OPEN" },
+      select: { userId: true },
+    }),
+    prisma.transferListing.findMany({
+      where: { playerUserId: { in: userIds }, status: "ACTIVE" },
+      select: { playerUserId: true },
+    }),
+    // Темп игрока — с первого гринда (карьера), не с joinedAt текущей фракции.
+    prisma.factionLedgerEntry.groupBy({
+      by: ["userId"],
+      where: { kind: "grind", userId: { in: userIds }, amount: { gt: 0 } },
+      _min: { createdAt: true },
+    }),
   ]);
 
   const salaryBy = new Map(
@@ -116,6 +153,18 @@ async function buildRows(members: MemberLite[]) {
   const contractBy = new Set(
     contracts.map((c) => `${c.factionId}:${c.userId}`),
   );
+  const reserveUntilBy = new Map(
+    users.map((u) => [u.id, u.reserveUntil] as const),
+  );
+  const createdAtBy = new Map(users.map((u) => [u.id, u.createdAt] as const));
+  const firstGrindBy = new Map(
+    firstGrindRows
+      .filter((g) => g.userId && g._min.createdAt)
+      .map((g) => [g.userId as string, g._min.createdAt as Date] as const),
+  );
+  const clanReserveBy = new Set(clanReserve.map((m) => m.userId));
+  const onAuctionBy = new Set(openLots.map((l) => l.userId));
+  const onTransferBy = new Set(activeListings.map((l) => l.playerUserId));
 
   const kitCountsByFaction = new Map<string, Map<string, number>>();
   for (const [factionId, list] of byFaction) {
@@ -158,13 +207,29 @@ async function buildRows(members: MemberLite[]) {
       scarcity,
     );
     const joinedMs = m.joinedAt.getTime();
-    const daysIn = Math.max(
+    const daysInFaction = Math.max(
       1,
       Math.ceil(
         (now - (Number.isFinite(joinedMs) ? joinedMs : now)) / 86_400_000,
       ),
     );
+    // Ср./день и прогноз — по карьере игрока (первый гринд / регистрация),
+    // иначе после трансфера joinedAt=сегодня и весь гринд ÷ 1 день → космос.
+    const careerStart =
+      firstGrindBy.get(m.userId) || createdAtBy.get(m.userId) || m.joinedAt;
+    const careerMs = careerStart.getTime();
+    const daysCareer = Math.max(
+      1,
+      Math.ceil(
+        (now - (Number.isFinite(careerMs) ? careerMs : now)) / 86_400_000,
+      ),
+    );
     const key = `${m.factionId}:${m.userId}`;
+    const inReserve =
+      clanReserveBy.has(m.userId) ||
+      isActiveReserve(reserveUntilBy.get(m.userId) || null);
+    const onAuction = onAuctionBy.has(m.userId);
+    const onTransfer = onTransferBy.has(m.userId);
     return {
       order: 0,
       userId: m.userId,
@@ -173,9 +238,14 @@ async function buildRows(members: MemberLite[]) {
       playerValue,
       base: ESTIMATE_BASE,
       grindBroughtBd,
-      avgPerDay: Math.round(grindBroughtBd / daysIn),
-      daysInFaction: daysIn,
+      avgPerDay: Math.round(grindBroughtBd / daysCareer),
+      daysInFaction,
+      daysCareer,
       hasContract: contractBy.has(key),
+      inReserve,
+      onAuction,
+      onTransfer,
+      onMarket: onAuction || onTransfer,
       salaryPct: salaryBy.get(key) ?? 0,
       factionId: m.factionId,
       factionName: m.factionName,
