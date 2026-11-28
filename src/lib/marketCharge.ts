@@ -17,6 +17,7 @@ import {
   type MarketCurrency,
   type ResolvedListingPrice,
 } from "@/lib/marketListingPrices";
+import { invalidateFxSupplyCache } from "@/lib/fxRate";
 
 /** Капитан: бесконечный кошелёк на площадке (кейсы / покупки). */
 export const INFINITE_MARKET_BALANCE = 9_999_999;
@@ -84,6 +85,7 @@ export async function chargeMarketBuy(opts: {
         error: debited.error === "insufficient" ? "insufficient" : "debit",
       };
     }
+    invalidateFxSupplyCache();
     return {
       ok: true,
       balance: debited.balance,
@@ -106,6 +108,7 @@ export async function chargeMarketBuy(opts: {
       sourceKey: `market_buy:${opts.kind}:${opts.userId}:${price.itemId}:${Date.now()}`,
     });
     if (!debited.ok) return { ok: false, error: debited.error };
+    invalidateFxSupplyCache();
     return {
       ok: true,
       balance: debited.balance,
@@ -121,6 +124,7 @@ export async function chargeMarketBuy(opts: {
     amount: price.buy,
   });
   if (!debited.ok) return { ok: false, error: debited.error };
+  invalidateFxSupplyCache();
   return {
     ok: true,
     balance: debited.balance,
@@ -165,6 +169,7 @@ export async function creditMarketSell(opts: {
       await opts.rollback();
       return { ok: false, error: "credit" };
     }
+    invalidateFxSupplyCache();
     return { ok: true, balance: credited.balance, currency: "BBC" };
   }
 
@@ -182,5 +187,6 @@ export async function creditMarketSell(opts: {
     await opts.rollback();
     return { ok: false, error: credited.error };
   }
+  invalidateFxSupplyCache();
   return { ok: true, balance: credited.balance, currency: "BD" };
 }

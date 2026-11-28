@@ -20,6 +20,7 @@ import { economyStockUserFilter } from "@/lib/marketEconomyExclude";
 import { resolveListingPrice } from "@/lib/marketListingPrices";
 import { MARKET_PATCH_IDS } from "@/lib/marketPatchIds";
 import { MARKET_BG_IDS } from "@/lib/marketBgIds";
+import { MARKET_FONT_IDS } from "@/lib/marketFontIds";
 
 /** Паритет масс → столько BBC за 1 $. */
 export const FX_BASE_RATE = 40;
@@ -71,7 +72,7 @@ export function computeFxRate(bbcSupply: number, bdSupply: number): number {
 /** Оценка инвентаря по цене продажи на центробанк (без Keech). */
 async function inventoryAssetValue(): Promise<{ bbc: number; bd: number }> {
   const exclude = await economyStockUserFilter();
-  const [patchRows, bgRows] = await Promise.all([
+  const [patchRows, bgRows, fontRows] = await Promise.all([
     prisma.nickPatchStock.groupBy({
       by: ["patchId"],
       where: { qty: { gt: 0 }, ...exclude },
@@ -82,6 +83,11 @@ async function inventoryAssetValue(): Promise<{ bbc: number; bd: number }> {
       where: { qty: { gt: 0 }, ...exclude },
       _sum: { qty: true },
     }),
+    prisma.nickStyleStock.groupBy({
+      by: ["styleId"],
+      where: { qty: { gt: 0 }, ...exclude },
+      _sum: { qty: true },
+    }),
   ]);
 
   let bbc = 0;
@@ -89,7 +95,7 @@ async function inventoryAssetValue(): Promise<{ bbc: number; bd: number }> {
   const priceCache = new Map<string, { sell: number; currency: "BBC" | "BD" }>();
 
   async function priceOf(
-    catalog: "patch" | "bg",
+    catalog: "patch" | "bg" | "font",
     itemId: string
   ): Promise<{ sell: number; currency: "BBC" | "BD" } | null> {
     const key = `${catalog}:${itemId}`;
@@ -117,6 +123,16 @@ async function inventoryAssetValue(): Promise<{ bbc: number; bd: number }> {
     const qty = Math.max(0, row._sum.qty || 0);
     if (!qty) continue;
     const p = await priceOf("bg", row.bgId);
+    if (!p || p.sell <= 0) continue;
+    const value = qty * p.sell;
+    if (p.currency === "BD") bd += value;
+    else bbc += value;
+  }
+  for (const row of fontRows) {
+    if (!MARKET_FONT_IDS.has(row.styleId)) continue;
+    const qty = Math.max(0, row._sum.qty || 0);
+    if (!qty) continue;
+    const p = await priceOf("font", row.styleId);
     if (!p || p.sell <= 0) continue;
     const value = qty * p.sell;
     if (p.currency === "BD") bd += value;
