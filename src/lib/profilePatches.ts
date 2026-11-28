@@ -132,6 +132,56 @@ export const PROFILE_PATCH_OPTIONS = [
     tip: "QBZ-191 «Янтарь Улья»",
     gate: "creator" as const,
   },
+  // Immortal превью — только личный профиль Keech (gate creator), не в маркет
+  {
+    id: "creator-immortal-qbz191-orange-volt",
+    file: "immortal-qbz191-orange-volt-v1.png",
+    label: "QBZ-191 «Оранжевый вольт»",
+    tip: "QBZ-191 «Оранжевый вольт» · Immortal превью · личный профиль",
+    gate: "creator" as const,
+  },
+  {
+    id: "creator-immortal-qbz191-pink-slash",
+    file: "immortal-qbz191-pink-slash-v1.png",
+    label: "QBZ-191 «Розовый разрез»",
+    tip: "QBZ-191 «Розовый разрез» · Immortal превью · личный профиль",
+    gate: "creator" as const,
+  },
+  {
+    id: "creator-immortal-c7a2-maple-neon",
+    file: "immortal-c7a2-maple-neon-v1.png",
+    label: "C7A2 «Кленовый неон»",
+    tip: "C7A2 «Кленовый неон» · Immortal превью · личный профиль",
+    gate: "creator" as const,
+  },
+  {
+    id: "creator-immortal-c7a2-aurora-ice",
+    file: "immortal-c7a2-aurora-ice-v1.png",
+    label: "C7A2 «Аврора льда»",
+    tip: "C7A2 «Аврора льда» · Immortal превью · личный профиль",
+    gate: "creator" as const,
+  },
+  {
+    id: "creator-immortal-malyuk-sunflower",
+    file: "immortal-malyuk-sunflower-v1.png",
+    label: "Малюк «Подсолнух»",
+    tip: "Малюк «Подсолнух» · Immortal превью · личный профиль",
+    gate: "creator" as const,
+  },
+  {
+    id: "creator-immortal-malyuk-hex-tryzub",
+    file: "immortal-malyuk-hex-tryzub-v1.png",
+    label: "Малюк «Тризуб-соты»",
+    tip: "Малюк «Тризуб-соты» · Immortal превью · личный профиль",
+    gate: "creator" as const,
+  },
+  {
+    id: "creator-immortal-ak74m-ember-hex",
+    file: "immortal-ak74m-ember-hex-v1.png",
+    label: "АК-74М «Тлеющий гекс»",
+    tip: "АК-74М «Тлеющий гекс» · Immortal превью · личный профиль",
+    gate: "creator" as const,
+  },
 ] as const;
 
 export type ProfilePatchId = (typeof PROFILE_PATCH_OPTIONS)[number]["id"];
@@ -189,7 +239,9 @@ export function profilePatchUrl(
           ? "?v=orch4"
         : id.startsWith("bd-faction-")
           ? "?v=bd9"
-          : "";
+          : id.startsWith("creator-immortal-")
+            ? "?v=imm1"
+            : "";
   return `/bp-assets/${opt.file}${bust}`;
 }
 

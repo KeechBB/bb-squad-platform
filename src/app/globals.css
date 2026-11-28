@@ -1748,6 +1748,50 @@ html:has(.public-rating-page) {
     drop-shadow(0 0 8px rgba(255, 106, 0, 0.72));
   animation: orange-phantom-patch-glow 3.2s ease-in-out infinite;
 }
+
+/* Immortal превью (только creator) — слабый glow, арт muzzle-right → дефолтный scaleX(-1) */
+.nick-patch-mark[data-patch-id="creator-immortal-qbz191-orange-volt"] .nick-patch-mark-art,
+.profile-patch-tile[data-patch-id="creator-immortal-qbz191-orange-volt"] .profile-patch-tile-art {
+  filter:
+    drop-shadow(0 0 2px rgba(255, 140, 40, 0.45))
+    drop-shadow(0 0 6px rgba(80, 220, 255, 0.35));
+}
+.nick-patch-mark[data-patch-id="creator-immortal-qbz191-pink-slash"] .nick-patch-mark-art,
+.profile-patch-tile[data-patch-id="creator-immortal-qbz191-pink-slash"] .profile-patch-tile-art {
+  filter:
+    drop-shadow(0 0 2px rgba(255, 80, 180, 0.5))
+    drop-shadow(0 0 6px rgba(255, 255, 255, 0.28));
+}
+.nick-patch-mark[data-patch-id="creator-immortal-c7a2-maple-neon"] .nick-patch-mark-art,
+.profile-patch-tile[data-patch-id="creator-immortal-c7a2-maple-neon"] .profile-patch-tile-art {
+  filter:
+    drop-shadow(0 0 2px rgba(220, 40, 40, 0.45))
+    drop-shadow(0 0 6px rgba(40, 220, 255, 0.35));
+}
+.nick-patch-mark[data-patch-id="creator-immortal-c7a2-aurora-ice"] .nick-patch-mark-art,
+.profile-patch-tile[data-patch-id="creator-immortal-c7a2-aurora-ice"] .profile-patch-tile-art {
+  filter:
+    drop-shadow(0 0 2px rgba(120, 80, 255, 0.4))
+    drop-shadow(0 0 6px rgba(40, 255, 200, 0.35));
+}
+.nick-patch-mark[data-patch-id="creator-immortal-malyuk-sunflower"] .nick-patch-mark-art,
+.profile-patch-tile[data-patch-id="creator-immortal-malyuk-sunflower"] .profile-patch-tile-art {
+  filter:
+    drop-shadow(0 0 2px rgba(255, 200, 40, 0.45))
+    drop-shadow(0 0 6px rgba(40, 120, 255, 0.35));
+}
+.nick-patch-mark[data-patch-id="creator-immortal-malyuk-hex-tryzub"] .nick-patch-mark-art,
+.profile-patch-tile[data-patch-id="creator-immortal-malyuk-hex-tryzub"] .profile-patch-tile-art {
+  filter:
+    drop-shadow(0 0 2px rgba(0, 230, 255, 0.45))
+    drop-shadow(0 0 6px rgba(255, 40, 180, 0.3));
+}
+.nick-patch-mark[data-patch-id="creator-immortal-ak74m-ember-hex"] .nick-patch-mark-art,
+.profile-patch-tile[data-patch-id="creator-immortal-ak74m-ember-hex"] .profile-patch-tile-art {
+  filter:
+    drop-shadow(0 0 2px rgba(255, 90, 30, 0.45))
+    drop-shadow(0 0 6px rgba(40, 220, 220, 0.35));
+}
 .nick-patch-mark[data-patch-id="creator-orange-phantom"]:hover
   .nick-patch-mark-art,
 .nick-patch-mark[data-patch-id="creator-orange-phantom"]:focus-visible
