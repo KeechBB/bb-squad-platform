@@ -26626,6 +26626,16 @@ body:has(.faction-page) .site-footer {
   height: 78px;
   object-fit: contain;
 }
+.market-case-roule-cell img.is-patch {
+  width: 112px;
+  height: 48px;
+  object-fit: contain;
+  transform: scaleX(-1);
+}
+.market-case-result img.is-patch {
+  transform: scaleX(-1);
+  object-fit: contain;
+}
 .market-case-roule-cell span {
   font-size: 0.72rem;
   line-height: 1.15;
@@ -27022,6 +27032,14 @@ body:has(.faction-page) .site-footer {
   object-fit: contain;
   margin: 0 auto 4px;
   display: block;
+}
+.market-case-loot-cell img.is-patch {
+  width: 100%;
+  height: 58px;
+  max-width: 148px;
+  object-fit: contain;
+  object-position: center;
+  transform: scaleX(-1);
 }
 .market-case-inspect {
   position: absolute;

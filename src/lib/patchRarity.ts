@@ -22,7 +22,6 @@ export const PATCH_RARITY_LABEL: Record<PatchRarity, string> = {
 const IMMORTAL = new Set([
   "creator-svd-faction-lord",
   "creator-gp-drum-berry-lore",
-  "bd-faction-uley-pkm",
   "creator-immortal-qbz191-orange-volt",
   "creator-immortal-qbz191-pink-slash",
 ]);
@@ -40,13 +39,14 @@ const RARE = new Set([
   "creator-immortal-ak74m-ember-hex",
 ]);
 
-/** Отличное — фракционные B$ (кроме QBZ Улья — Immortal). */
+/** Отличное — фракционные B$. */
 const EXCELLENT = new Set([
   "bd-faction-legion-ak74",
   "bd-faction-orda-m4a1",
   "bd-faction-sbord-scar",
   "bd-faction-staya-svd",
   "bd-faction-tabor-m4",
+  "bd-faction-uley-pkm",
 ]);
 
 /** Интересное — ивент/сезон средний тир. */

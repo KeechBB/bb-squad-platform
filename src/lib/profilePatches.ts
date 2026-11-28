@@ -122,7 +122,7 @@ export const PROFILE_PATCH_OPTIONS = [
     id: "bd-faction-uley-pkm",
     file: "bd-faction-uley-qbz191.png",
     label: "QBZ-191 «Янтарь Улья»",
-    tip: "QBZ-191 «Янтарь Улья» · Immortal · Жатва Черники · v2",
+    tip: "QBZ-191 «Янтарь Улья»",
     gate: "creator" as const,
   },
   // Дроп Жатвы Черники · v2 (+ creator-превью до дропа)
@@ -226,7 +226,7 @@ export function profilePatchUrl(
   const opt = BY_ID.get(id);
   if (!opt) return null;
   // nick-flat/ = hard binary cutouts, no baked bloom (idle flat; glow only on hover)
-  return `/bp-assets/nick-flat/${opt.file}?v=flat3`;
+  return `/bp-assets/nick-flat/${opt.file}?v=flat4`;
 }
 
 export function profilePatchTip(id: ProfilePatchId): string {

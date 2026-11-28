@@ -177,12 +177,11 @@ export const CASE_FILLER_IDS = new Set([
   ...CASE_FILLER_BD_V2.map((f) => f.id),
 ]);
 
-/** Rare 2% · Immortal QBZ 0.5% — фиксированный пул Жатвы v2. */
+/**
+ * Жатва v2 — только скины этого сундука (не из v1 / BP / фракционного маркета).
+ * Rare 2% · Immortal QBZ 0.5%.
+ */
 export const FACTION_SAD_V2_RARE_PATCH_IDS = [
-  "bd-faction-tabor-m4",
-  "hw2-knife-hook",
-  "bd-faction-orda-m4a1",
-  "bd-faction-sbord-scar",
   "creator-immortal-c7a2-maple-neon",
   "creator-immortal-c7a2-aurora-ice",
   "creator-immortal-malyuk-sunflower",
@@ -191,7 +190,6 @@ export const FACTION_SAD_V2_RARE_PATCH_IDS = [
 ] as const satisfies readonly ProfilePatchId[];
 
 export const FACTION_SAD_V2_IMMORTAL_PATCH_IDS = [
-  "bd-faction-uley-pkm",
   "creator-immortal-qbz191-orange-volt",
   "creator-immortal-qbz191-pink-slash",
 ] as const satisfies readonly ProfilePatchId[];
