@@ -82,13 +82,6 @@ export const PROFILE_PATCH_OPTIONS = [
     tip: "АК «Тыквенный магазин» · Награда за 20 уровень Halloween Season 2",
     gate: "bp-hw2" as const,
   },
-  {
-    id: "public-100-vehicles-t62",
-    file: "public-100-vehicles-t62-neon-harvest-v2.png",
-    label: "Т-62 «Неоновый урожай»",
-    tip: "Т-62 «Неоновый урожай» · Награда за 100 уничтоженных единиц техники на паблике «Фруктовый сад»",
-    gate: "public-vehicles-100" as const,
-  },
   // Превью B$ — разные штурмовые Squad, цвета фракций; холст как Orange Phantom
   {
     id: "bd-faction-legion-ak74",
@@ -194,13 +187,13 @@ export type ProfilePatchChoice = {
 };
 
 export const BP_L15_PATCH_ID = "bp-l15-keech" as const satisfies ProfilePatchId;
-export const PUBLIC_100_VEHICLES_PATCH_ID =
-  "public-100-vehicles-t62" as const satisfies ProfilePatchId;
+/** Снята с сайта 2026-11-28 — только для cleanup unlock/stock. */
+export const REMOVED_PUBLIC_100_VEHICLES_PATCH_ID =
+  "public-100-vehicles-t62" as const;
 
 type PatchGate =
   | "bp-l15"
   | "creator"
-  | "public-vehicles-100"
   | "bp-hw2"
   | "event-day-kills"
   | "event-day-res";
@@ -221,6 +214,8 @@ export function normalizeProfilePatch(v: unknown): ProfilePatchId | null {
   if (v == null || v === "" || v === "none" || v === "default") return null;
   // снятый ПКМ «Громовой урожай» — больше не в каталоге
   if (v === "creator-event-pkm-harvest") return null;
+  // снятый Т-62 «Неоновый урожай»
+  if (v === REMOVED_PUBLIC_100_VEHICLES_PATCH_ID) return null;
   return isProfilePatchId(v) ? v : null;
 }
 
@@ -274,9 +269,6 @@ export function profilePatchChoicesFor(opts: {
     }
     if (gate === "bp-hw2") {
       return unlocks.has(opt.id) || opts.steamId === SITE_CREATOR_STEAM_ID;
-    }
-    if (gate === "public-vehicles-100") {
-      return unlocks.has(opt.id);
     }
     if (gate === "event-day-kills" || gate === "event-day-res") {
       return unlocks.has(opt.id) || opts.steamId === SITE_CREATOR_STEAM_ID;

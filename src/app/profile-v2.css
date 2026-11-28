@@ -1405,16 +1405,20 @@ body.has-profile-bg .shell:has(.profile-page) {
 .profile-patch-tile[data-patch-id="hw2-knife-hook"] .profile-patch-tile-art,
 .profile-patch-tile[data-patch-id="hw2-ak-pumpkin"] .profile-patch-tile-art {
   width: 96%;
-  transform: none;
+  transform: scaleX(-1);
   filter: none !important;
   animation: none !important;
   transition: filter 0.15s ease, transform 0.15s ease;
-}.profile-patch-tile[data-patch-id="hw2-knife-hook"]:hover .profile-patch-tile-art,
+}
+.profile-patch-tile[data-patch-id="hw2-knife-hook"]:hover .profile-patch-tile-art,
 .profile-patch-tile[data-patch-id="hw2-knife-hook"]:focus-visible .profile-patch-tile-art,
 .profile-patch-tile[data-patch-id="hw2-ak-pumpkin"]:hover .profile-patch-tile-art,
-.profile-patch-tile[data-patch-id="hw2-ak-pumpkin"]:focus-visible .profile-patch-tile-art{animation: none;
-  transform: scale(1.08);
-  filter: drop-shadow(0 0 3px rgba(255, 236, 180, 0.9)) drop-shadow(0 0 10px rgba(255, 170, 50, 0.55)) !important;}
+.profile-patch-tile[data-patch-id="hw2-ak-pumpkin"]:focus-visible .profile-patch-tile-art {
+  animation: none;
+  transform: scaleX(-1) scale(1.08);
+  filter: drop-shadow(0 0 3px rgba(255, 236, 180, 0.9))
+    drop-shadow(0 0 10px rgba(255, 170, 50, 0.55)) !important;
+}
 
 
 .profile-patch-tile[data-patch-id="creator-svd-faction-lord"]
@@ -1509,22 +1513,6 @@ body.has-profile-bg .shell:has(.profile-page) {
   .profile-patch-tile-art{animation: none;
   transform: scale(1.08);
   filter: drop-shadow(0 0 3px rgba(255, 236, 180, 0.9)) drop-shadow(0 0 10px rgba(255, 170, 50, 0.55)) !important;}
-.profile-patch-tile[data-patch-id="public-100-vehicles-t62"]
-  .profile-patch-tile-art {
-  width: 96%;
-  transform: none;
-  filter: none;
-  animation: none;
-  transition: none;
-}
-.profile-patch-tile[data-patch-id="public-100-vehicles-t62"]:hover
-  .profile-patch-tile-art,
-.profile-patch-tile[data-patch-id="public-100-vehicles-t62"]:focus-visible
-  .profile-patch-tile-art,
-.profile-patch-tile[data-patch-id="public-100-vehicles-t62"].is-selected
-  .profile-patch-tile-art {animation: none;
-  transform: none;
-  filter: none;}
 
 /* Universal profile tiles: idle flat like public rating */
 .profile-patch-tile::before,
@@ -3951,21 +3939,11 @@ button.mail-tag {
 .nick-patch-mark.nick-patch-flat[data-patch-id]:focus-visible .nick-patch-mark-art,
 .nick-patch-mark.nick-patch-flat[data-patch-id].is-active .nick-patch-mark-art {
   transform: scaleX(-1) scale(1.14);
-}
-.nick-patch-mark[data-patch-id="bp-l15-keech"].nick-patch-flat:hover .nick-patch-mark-art,
+}.nick-patch-mark[data-patch-id="bp-l15-keech"].nick-patch-flat:hover .nick-patch-mark-art,
 .nick-patch-mark[data-patch-id="bp-l15-keech"].nick-patch-flat:focus-visible .nick-patch-mark-art,
 .nick-patch-mark[data-patch-id="bp-l15-keech"].nick-patch-flat.is-active .nick-patch-mark-art,
 .nick-patch-mark[data-patch-id="creator-orange-phantom"].nick-patch-flat:hover .nick-patch-mark-art,
 .nick-patch-mark[data-patch-id="creator-orange-phantom"].nick-patch-flat:focus-visible .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="creator-orange-phantom"].nick-patch-flat.is-active .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="public-100-vehicles-t62"].nick-patch-flat:hover .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="public-100-vehicles-t62"].nick-patch-flat:focus-visible .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="public-100-vehicles-t62"].nick-patch-flat.is-active .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="hw2-knife-hook"].nick-patch-flat:hover .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="hw2-knife-hook"].nick-patch-flat:focus-visible .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="hw2-knife-hook"].nick-patch-flat.is-active .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="hw2-ak-pumpkin"].nick-patch-flat:hover .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="hw2-ak-pumpkin"].nick-patch-flat:focus-visible .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="hw2-ak-pumpkin"].nick-patch-flat.is-active .nick-patch-mark-art {
+.nick-patch-mark[data-patch-id="creator-orange-phantom"].nick-patch-flat.is-active .nick-patch-mark-art {
   transform: scale(1.14) !important;
 }

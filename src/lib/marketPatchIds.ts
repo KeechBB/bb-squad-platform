@@ -13,7 +13,6 @@ export const MARKET_PATCH_ORDER = [
   "hw2-ak-pumpkin",
   "creator-event-scar-lemon",
   "creator-event-saiga-apple",
-  "public-100-vehicles-t62",
   "bd-faction-legion-ak74",
   "bd-faction-orda-m4a1",
   "bd-faction-sbord-scar",

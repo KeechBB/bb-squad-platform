@@ -44,7 +44,6 @@ const EXCELLENT = new Set([
 
 /** Интересное — ивент/сезон средний тир. */
 const INTERESTING = new Set([
-  "public-100-vehicles-t62",
   "hw2-ak-pumpkin",
   "hw2-knife-hook",
 ]);

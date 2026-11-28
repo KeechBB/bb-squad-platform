@@ -1729,35 +1729,6 @@ html:has(.public-rating-page) {
 .nick-patch-mark[data-patch-id="creator-rpg7-orchard-harvest"]:focus-visible .nick-patch-mark-art,
 .nick-patch-mark[data-patch-id="creator-rpg7-orchard-harvest"].is-active .nick-patch-mark-art {transform: scaleX(-1) scale(1.08);}
 
-.nick-patch-mark[data-patch-id="public-100-vehicles-t62"] {
-  width: 168px;
-  height: 48px;
-  position: relative;
-  isolation: isolate;
-  overflow: visible;
-  filter: none !important;
-}
-.nick-patch-mark[data-patch-id="public-100-vehicles-t62"]::before,
-.nick-patch-mark[data-patch-id="public-100-vehicles-t62"]::after {
-  content: none !important;
-  display: none !important;
-}
-.nick-patch-mark[data-patch-id="public-100-vehicles-t62"] .nick-patch-mark-art {
-  position: relative;
-  z-index: 1;
-  transform: none;
-  filter: none !important;
-  animation: none !important;
-  image-rendering: auto;
-  background-size: 100% 100%;
-}
-.nick-patch-mark[data-patch-id="public-100-vehicles-t62"]:hover .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="public-100-vehicles-t62"]:focus-visible .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="public-100-vehicles-t62"].is-active .nick-patch-mark-art {animation: none !important;
-  transform: none;
-  
-  opacity: 1;}
-
 .nick-patch-mark.nick-patch-bd-faction,
 .nick-patch-mark[data-patch-id^="bd-faction-"] {
   width: 132px;
@@ -1852,16 +1823,12 @@ html:has(.public-rating-page) {
   opacity: 1 !important;
   filter:
     drop-shadow(0 0 3px rgba(255, 236, 180, 0.9))
-    drop-shadow(0 0 10px rgba(255, 170, 50, 0.55)) !important;}
-.nick-patch-mark[data-patch-id="bp-l15-keech"]:hover .nick-patch-mark-art,
+    drop-shadow(0 0 10px rgba(255, 170, 50, 0.55)) !important;}.nick-patch-mark[data-patch-id="bp-l15-keech"]:hover .nick-patch-mark-art,
 .nick-patch-mark[data-patch-id="bp-l15-keech"]:focus-visible .nick-patch-mark-art,
 .nick-patch-mark[data-patch-id="bp-l15-keech"].is-active .nick-patch-mark-art,
 .nick-patch-mark[data-patch-id="creator-orange-phantom"]:hover .nick-patch-mark-art,
 .nick-patch-mark[data-patch-id="creator-orange-phantom"]:focus-visible .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="creator-orange-phantom"].is-active .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="public-100-vehicles-t62"]:hover .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="public-100-vehicles-t62"]:focus-visible .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="public-100-vehicles-t62"].is-active .nick-patch-mark-art {transform: scale(1.14) !important;}
+.nick-patch-mark[data-patch-id="creator-orange-phantom"].is-active .nick-patch-mark-art{transform: scale(1.14) !important;}
 .home-event-day-gun,
 .home-event-day-card[data-reward] .home-event-day-gun,
 .home-event-day-card[data-reward="saiga"] .home-event-day-gun,
@@ -1930,21 +1897,15 @@ html:has(.public-rating-page) {
 .nick-patch-mark:hover .nick-patch-mark-art,
 .nick-patch-mark:focus-visible .nick-patch-mark-art,
 .nick-patch-mark.is-active .nick-patch-mark-art {transform: scaleX(-1) scale(1.14);}
+/* Файлы уже смотрят влево — без scaleX(-1) */
 .nick-patch-mark[data-patch-id="bp-l15-keech"]:hover .nick-patch-mark-art,
 .nick-patch-mark[data-patch-id="bp-l15-keech"]:focus-visible .nick-patch-mark-art,
 .nick-patch-mark[data-patch-id="bp-l15-keech"].is-active .nick-patch-mark-art,
 .nick-patch-mark[data-patch-id="creator-orange-phantom"]:hover .nick-patch-mark-art,
 .nick-patch-mark[data-patch-id="creator-orange-phantom"]:focus-visible .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="creator-orange-phantom"].is-active .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="public-100-vehicles-t62"]:hover .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="public-100-vehicles-t62"]:focus-visible .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="public-100-vehicles-t62"].is-active .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="hw2-knife-hook"]:hover .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="hw2-knife-hook"]:focus-visible .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="hw2-knife-hook"].is-active .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="hw2-ak-pumpkin"]:hover .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="hw2-ak-pumpkin"]:focus-visible .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="hw2-ak-pumpkin"].is-active .nick-patch-mark-art {transform: scale(1.14) !important;}
+.nick-patch-mark[data-patch-id="creator-orange-phantom"].is-active .nick-patch-mark-art {
+  transform: scale(1.14) !important;
+}
 .bp-page.is-season2 .bp-reward-mark {
   animation: none !important;
 }
@@ -2325,24 +2286,6 @@ html:has(.public-rating-page) {
 .admin-table.rating-like-cw .nick-patch-mark[data-patch-id="bp-l15-keech"]:hover .nick-patch-mark-art,
 .admin-table.rating-like-cw .nick-patch-mark[data-patch-id="bp-l15-keech"]:focus-visible .nick-patch-mark-art,
 .admin-table.rating-like-cw .nick-patch-mark[data-patch-id="bp-l15-keech"].is-active .nick-patch-mark-art {
-  transform: scale(1.14);
-  filter: drop-shadow(0 0 3px rgba(255, 236, 180, 0.9))
-    drop-shadow(0 0 10px rgba(255, 170, 50, 0.55)) !important;
-}
-.public-rating-table-wrap .nick-patch-mark[data-patch-id="public-100-vehicles-t62"] .nick-patch-mark-art,
-.cross-rating-table .nick-patch-mark[data-patch-id="public-100-vehicles-t62"] .nick-patch-mark-art,
-.admin-table.rating-like-cw .nick-patch-mark[data-patch-id="public-100-vehicles-t62"] .nick-patch-mark-art {
-  transform: none;
-}
-.public-rating-table-wrap .nick-patch-mark[data-patch-id="public-100-vehicles-t62"]:hover .nick-patch-mark-art,
-.public-rating-table-wrap .nick-patch-mark[data-patch-id="public-100-vehicles-t62"]:focus-visible .nick-patch-mark-art,
-.public-rating-table-wrap .nick-patch-mark[data-patch-id="public-100-vehicles-t62"].is-active .nick-patch-mark-art,
-.cross-rating-table .nick-patch-mark[data-patch-id="public-100-vehicles-t62"]:hover .nick-patch-mark-art,
-.cross-rating-table .nick-patch-mark[data-patch-id="public-100-vehicles-t62"]:focus-visible .nick-patch-mark-art,
-.cross-rating-table .nick-patch-mark[data-patch-id="public-100-vehicles-t62"].is-active .nick-patch-mark-art,
-.admin-table.rating-like-cw .nick-patch-mark[data-patch-id="public-100-vehicles-t62"]:hover .nick-patch-mark-art,
-.admin-table.rating-like-cw .nick-patch-mark[data-patch-id="public-100-vehicles-t62"]:focus-visible .nick-patch-mark-art,
-.admin-table.rating-like-cw .nick-patch-mark[data-patch-id="public-100-vehicles-t62"].is-active .nick-patch-mark-art {
   transform: scale(1.14);
   filter: drop-shadow(0 0 3px rgba(255, 236, 180, 0.9))
     drop-shadow(0 0 10px rgba(255, 170, 50, 0.55)) !important;
@@ -30604,20 +30547,12 @@ body:has(.faction-mgmt-denied-page) .site-footer {
 .nick-patch-mark.nick-patch-flat[data-patch-id].is-active .nick-patch-mark-art {
   transform: scaleX(-1) scale(1.14);
 }
+/* Уже смотрят влево в PNG — без зеркала */
 .nick-patch-mark[data-patch-id="bp-l15-keech"].nick-patch-flat:hover .nick-patch-mark-art,
 .nick-patch-mark[data-patch-id="bp-l15-keech"].nick-patch-flat:focus-visible .nick-patch-mark-art,
 .nick-patch-mark[data-patch-id="bp-l15-keech"].nick-patch-flat.is-active .nick-patch-mark-art,
 .nick-patch-mark[data-patch-id="creator-orange-phantom"].nick-patch-flat:hover .nick-patch-mark-art,
 .nick-patch-mark[data-patch-id="creator-orange-phantom"].nick-patch-flat:focus-visible .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="creator-orange-phantom"].nick-patch-flat.is-active .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="public-100-vehicles-t62"].nick-patch-flat:hover .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="public-100-vehicles-t62"].nick-patch-flat:focus-visible .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="public-100-vehicles-t62"].nick-patch-flat.is-active .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="hw2-knife-hook"].nick-patch-flat:hover .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="hw2-knife-hook"].nick-patch-flat:focus-visible .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="hw2-knife-hook"].nick-patch-flat.is-active .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="hw2-ak-pumpkin"].nick-patch-flat:hover .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="hw2-ak-pumpkin"].nick-patch-flat:focus-visible .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="hw2-ak-pumpkin"].nick-patch-flat.is-active .nick-patch-mark-art {
+.nick-patch-mark[data-patch-id="creator-orange-phantom"].nick-patch-flat.is-active .nick-patch-mark-art {
   transform: scale(1.14) !important;
 }

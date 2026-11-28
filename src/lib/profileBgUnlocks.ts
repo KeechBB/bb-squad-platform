@@ -7,7 +7,7 @@ import {
 } from "@/lib/profileBg";
 import {
   BP_L15_PATCH_ID,
-  PUBLIC_100_VEHICLES_PATCH_ID,
+  REMOVED_PUBLIC_100_VEHICLES_PATCH_ID,
   profilePatchChoicesFor,
   profilePatchUrl,
   type ProfilePatchChoice,
@@ -193,67 +193,36 @@ export async function ensureBpL15NickPatch(user: {
   return unlocks;
 }
 
-/** Паблик: нашивка за 100 уничтоженных единиц техники остаётся в инвентаре навсегда. */
+/** Т-62 «Неоновый урожай» снята с сайта — чистим leftover unlock/stock/выбор. */
 export async function ensurePublic100VehiclesNickPatch(user: {
   id: string;
   steamId: string;
   nick: string | null;
   unlockedNickPatches: string[];
 }): Promise<string[]> {
-  const unlocks = [...(user.unlockedNickPatches || [])];
-  if (unlocks.includes(PUBLIC_100_VEHICLES_PATCH_ID)) return unlocks;
-
-  const { getPatchQty, addPatchQty } = await import("@/lib/nickPatchStock");
-  // Уже есть копии на складе — только вернуть unlock, без +1.
-  const stockQty = await getPatchQty(user.id, PUBLIC_100_VEHICLES_PATCH_ID);
-  if (stockQty > 0) {
-    unlocks.push(PUBLIC_100_VEHICLES_PATCH_ID);
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { unlockedNickPatches: unlocks },
-    });
-    return unlocks;
+  const removed = REMOVED_PUBLIC_100_VEHICLES_PATCH_ID;
+  const prev = user.unlockedNickPatches || [];
+  const unlocks = prev.filter((id) => id !== removed);
+  const data: {
+    unlockedNickPatches?: string[];
+    nickPatch?: string | null;
+  } = {};
+  if (unlocks.length !== prev.length) {
+    data.unlockedNickPatches = unlocks;
   }
-
-  const steamId = String(user.steamId || "").trim();
-  const nickKey = String(user.nick || "")
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, "");
-  if (!steamId && !nickKey) return unlocks;
-
-  const payload = await import("@/lib/publicRatingPageCache")
-    .then(({ getPublicRatingPagePayload }) => getPublicRatingPagePayload())
-    .catch(() => null);
-  const row = payload?.board.rows.find((candidate) => {
-    if (steamId && candidate.steamId === steamId) return true;
-    return (
-      nickKey &&
-      String(candidate.nick || "")
-        .trim()
-        .toLowerCase()
-        .replace(/\s+/g, "") === nickKey
-    );
-  });
-  if (!row || Number(row.vehicleKills || 0) < 100) return unlocks;
-
-  unlocks.push(PUBLIC_100_VEHICLES_PATCH_ID);
-  await prisma.user.update({
+  const row = await prisma.user.findUnique({
     where: { id: user.id },
-    data: { unlockedNickPatches: unlocks },
+    select: { nickPatch: true },
   });
-  await addPatchQty(user.id, PUBLIC_100_VEHICLES_PATCH_ID, 1).catch(
-    () => undefined
-  );
-  await notifyRewardUnlock({
-    userId: user.id,
-    dedupeKey: `reward:patch:${PUBLIC_100_VEHICLES_PATCH_ID}`,
-    title: "Т-62 «Неоновый урожай»",
-    body: "Новая нашивка за 100 уничтоженных единиц техники на паблике.",
-    href: "/profile",
-    linkLabel: "Открыть профиль",
-    imageUrl: profilePatchUrl(PUBLIC_100_VEHICLES_PATCH_ID),
-  }).catch(() => undefined);
+  if (row?.nickPatch === removed) {
+    data.nickPatch = null;
+  }
+  if (Object.keys(data).length) {
+    await prisma.user.update({ where: { id: user.id }, data });
+  }
+  await prisma.nickPatchStock
+    .deleteMany({ where: { userId: user.id, patchId: removed } })
+    .catch(() => undefined);
   return unlocks;
 }
 

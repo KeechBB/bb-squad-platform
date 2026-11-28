@@ -50,7 +50,6 @@
 | `hw2-ak-pumpkin` | 1200 | текущий BP ×1 |
 | `creator-event-scar-lemon` | 500 | не BP |
 | `creator-event-saiga-apple` | 500 | не BP |
-| `public-100-vehicles-t62` | 500 | не BP |
 
 ## Фоны профиля (фаза 1.2)
 
