@@ -230,19 +230,8 @@ export function profilePatchUrl(
   if (!id) return null;
   const opt = BY_ID.get(id);
   if (!opt) return null;
-  const bust =
-    id === "hw2-knife-hook" || id === "hw2-ak-pumpkin"
-      ? "?v=blood1"
-      : id === "creator-event-scar-lemon" || id === "creator-event-saiga-apple"
-        ? "?v=fs6"
-        : id === "creator-rpg7-orchard-harvest"
-          ? "?v=orch4"
-        : id.startsWith("bd-faction-")
-          ? "?v=bd9"
-          : id.startsWith("creator-immortal-")
-            ? "?v=imm3"
-            : "";
-  return `/bp-assets/${opt.file}${bust}`;
+  // flat1 = baked outer glow stripped from PNG (2026-11-28)
+  return `/bp-assets/${opt.file}?v=flat1`;
 }
 
 export function profilePatchTip(id: ProfilePatchId): string {
