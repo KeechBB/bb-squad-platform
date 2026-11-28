@@ -162,9 +162,12 @@ type OpenLogRow = {
   dropTitle: string;
   dropKind: LootKind;
   dropImage: string | null;
+  dropItemId: string | null;
   /** Текущая цена продажи дропа на площадке. */
   dropSell: number;
   dropSellCurrency: "BBC" | "BD" | null;
+  sold?: boolean;
+  selling?: boolean;
 };
 
 export function MarketCasesPanel({ onBalances, onRefreshCatalog }: Props) {
@@ -186,6 +189,7 @@ export function MarketCasesPanel({ onBalances, onRefreshCatalog }: Props) {
   const [openLog, setOpenLog] = useState<OpenLogRow[]>([]);
   const [inspect, setInspect] = useState<LootEntry | null>(null);
   const [jackpots, setJackpots] = useState<JackpotPools | null>(null);
+  const [sellBusyId, setSellBusyId] = useState<string | null>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const trackRef2 = useRef<HTMLDivElement>(null);
   const logListRef = useRef<HTMLDivElement>(null);
@@ -485,6 +489,7 @@ export function MarketCasesPanel({ onBalances, onRefreshCatalog }: Props) {
             dropTitle: won.kind === "empty" ? "Пусто" : won.title,
             dropKind: won.kind,
             dropImage: won.image,
+            dropItemId: won.itemId || null,
             dropSell: sell,
             dropSellCurrency: sellCur,
           };
@@ -500,6 +505,74 @@ export function MarketCasesPanel({ onBalances, onRefreshCatalog }: Props) {
       setPhase("idle");
     } finally {
       setBusy(false);
+    }
+  }
+
+  function canSellLogRow(row: OpenLogRow): boolean {
+    if (row.sold) return false;
+    if (!row.dropItemId || row.dropSell <= 0) return false;
+    return (
+      row.dropKind === "patch" ||
+      row.dropKind === "bg" ||
+      row.dropKind === "font"
+    );
+  }
+
+  async function sellLogDrop(row: OpenLogRow) {
+    if (!canSellLogRow(row) || !row.dropItemId) return;
+    if (sellBusyId || busy || phase === "opening" || phase === "spinning") {
+      return;
+    }
+    setSellBusyId(row.id);
+    setErr(null);
+    setMsg(null);
+    try {
+      const endpoint =
+        row.dropKind === "bg"
+          ? "/api/bb-coins/bgs"
+          : row.dropKind === "font"
+            ? "/api/bb-coins/fonts"
+            : "/api/bb-coins/patches";
+      const body =
+        row.dropKind === "bg"
+          ? { action: "sell", bgId: row.dropItemId }
+          : row.dropKind === "font"
+            ? { action: "sell", styleId: row.dropItemId }
+            : { action: "sell", patchId: row.dropItemId };
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setErr(
+          data.error === "not_owned"
+            ? "Уже продано или нет в инвентаре"
+            : "Не удалось продать"
+        );
+        return;
+      }
+      setOpenLog((prev) =>
+        prev.map((r) => (r.id === row.id ? { ...r, sold: true } : r))
+      );
+      const cur = data.currency === "BD" ? "BD" : "BBC";
+      const mark = cur === "BD" ? "$" : "BBC";
+      setMsg(
+        `Продано «${row.dropTitle}» → +${row.dropSell.toLocaleString("ru-RU")} ${mark}`
+      );
+      if (typeof data.balance === "number") {
+        onBalances?.({
+          currency: cur,
+          balance: data.balance,
+          paidFrom: cur === "BD" ? "personal" : "bbc",
+        });
+      }
+      onRefreshCatalog?.();
+    } catch {
+      setErr("Сеть недоступна");
+    } finally {
+      setSellBusyId(null);
     }
   }
 
@@ -526,6 +599,7 @@ export function MarketCasesPanel({ onBalances, onRefreshCatalog }: Props) {
       if (row.dropKind === "empty") empties += 1;
       else {
         wins += 1;
+        if (row.sold) continue;
         if (row.dropSellCurrency === "BBC") dropSellBbc += row.dropSell;
         else if (row.dropSellCurrency === "BD") dropSellBd += row.dropSell;
       }
@@ -647,6 +721,10 @@ export function MarketCasesPanel({ onBalances, onRefreshCatalog }: Props) {
                   Очистить
                 </button>
               </div>
+              {msg ? <p className="market-case-log-toast is-ok">{msg}</p> : null}
+              {err && err !== "wip" ? (
+                <p className="market-case-log-toast is-err">{err}</p>
+              ) : null}
               <div className="market-case-log-stats">
                 <div>
                   <span className="muted">Попыток</span>
@@ -688,36 +766,61 @@ export function MarketCasesPanel({ onBalances, onRefreshCatalog }: Props) {
                   openLog.map((row) => (
                     <article
                       key={row.id}
-                      className={`market-case-log-row kind-${row.dropKind}`}
+                      className={`market-case-log-row kind-${row.dropKind}${
+                        row.sold ? " is-sold" : ""
+                      }`}
                     >
-                      <header>
-                        <span className="market-case-log-n">#{row.n}</span>
-                        <time>{row.at}</time>
-                      </header>
-                      <p className="market-case-log-case">{row.caseName}</p>
-                      <p className="market-case-log-spent">
-                        −{row.spent.toLocaleString("ru-RU")}{" "}
-                        {row.currency === "BD" ? "$" : "BBC"}
-                      </p>
-                      <div className="market-case-log-drop">
-                        {row.dropImage ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img src={row.dropImage} alt="" />
-                        ) : (
-                          <span className="market-case-empty-glyph">∅</span>
-                        )}
-                        <span>
-                          {row.dropKind === "empty"
-                            ? "Пусто"
-                            : row.dropTitle}
-                        </span>
-                      </div>
-                      {row.dropKind !== "empty" && row.dropSell > 0 ? (
-                        <p className="market-case-log-sell">
-                          {row.dropKind === "currency" ? "номинал" : "продажа ≈"}{" "}
-                          {row.dropSell.toLocaleString("ru-RU")}{" "}
-                          {row.dropSellCurrency === "BD" ? "$" : "BBC"}
+                      <div className="market-case-log-body">
+                        <header>
+                          <span className="market-case-log-n">#{row.n}</span>
+                          <time>{row.at}</time>
+                        </header>
+                        <p className="market-case-log-case">{row.caseName}</p>
+                        <p className="market-case-log-spent">
+                          −{row.spent.toLocaleString("ru-RU")}{" "}
+                          {row.currency === "BD" ? "$" : "BBC"}
                         </p>
+                        <div className="market-case-log-drop">
+                          {row.dropImage ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={row.dropImage} alt="" />
+                          ) : (
+                            <span className="market-case-empty-glyph">∅</span>
+                          )}
+                          <span>
+                            {row.dropKind === "empty"
+                              ? "Пусто"
+                              : row.dropTitle}
+                          </span>
+                        </div>
+                        {row.dropKind !== "empty" && row.dropSell > 0 ? (
+                          <p className="market-case-log-sell">
+                            {row.sold
+                              ? "продано"
+                              : row.dropKind === "currency"
+                                ? "номинал"
+                                : "продажа ≈"}{" "}
+                            {row.dropSell.toLocaleString("ru-RU")}{" "}
+                            {row.dropSellCurrency === "BD" ? "$" : "BBC"}
+                          </p>
+                        ) : null}
+                      </div>
+                      {canSellLogRow(row) ? (
+                        <button
+                          type="button"
+                          className="market-case-log-sell-btn"
+                          disabled={
+                            Boolean(sellBusyId) ||
+                            busy ||
+                            phase === "opening" ||
+                            phase === "spinning"
+                          }
+                          onClick={() => void sellLogDrop(row)}
+                        >
+                          {sellBusyId === row.id ? "…" : "Продать"}
+                        </button>
+                      ) : row.sold ? (
+                        <span className="market-case-log-sold-badge">✓</span>
                       ) : null}
                     </article>
                   ))
