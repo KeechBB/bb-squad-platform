@@ -11,7 +11,8 @@ async function syncUnlockFlag(userId: string, patchId: string, qty: number) {
     patchId === "creator-svd-faction-lord" ||
     patchId === "creator-gp-drum-berry-lore" ||
     patchId === "creator-rpg7-orchard-harvest" ||
-    patchId === "creator-fruit-strike-ak-v2";
+    patchId === "creator-fruit-strike-ak-v2" ||
+    patchId.startsWith("creator-immortal-");
   if (!MARKET_PATCH_IDS.has(patchId) && !caseOnly) return;
   const u = await prisma.user.findUnique({
     where: { id: userId },
@@ -147,7 +148,8 @@ export async function syncUnlocksFromStock(userId: string): Promise<string[]> {
       id !== "creator-svd-faction-lord" &&
       id !== "creator-gp-drum-berry-lore" &&
       id !== "creator-rpg7-orchard-harvest" &&
-      id !== "creator-fruit-strike-ak-v2"
+      id !== "creator-fruit-strike-ak-v2" &&
+      !id.startsWith("creator-immortal-")
   );
   const next = Array.from(
     new Set([...keptAliases, ...Array.from(inStock)])

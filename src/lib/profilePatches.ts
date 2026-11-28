@@ -122,57 +122,57 @@ export const PROFILE_PATCH_OPTIONS = [
     id: "bd-faction-uley-pkm",
     file: "bd-faction-uley-qbz191.png",
     label: "QBZ-191 «Янтарь Улья»",
-    tip: "QBZ-191 «Янтарь Улья»",
+    tip: "QBZ-191 «Янтарь Улья» · Immortal · Жатва Черники · v2",
     gate: "creator" as const,
   },
-  // Immortal превью — только личный профиль Keech (gate creator), не в маркет
+  // Дроп Жатвы Черники · v2 (+ creator-превью до дропа)
   {
     id: "creator-immortal-qbz191-orange-volt",
     file: "immortal-qbz191-orange-volt-v1.png",
     label: "QBZ-191 «Оранжевый вольт»",
-    tip: "QBZ-191 «Оранжевый вольт» · Immortal превью · личный профиль",
+    tip: "QBZ-191 «Оранжевый вольт» · Immortal · Жатва Черники · v2 · 0.5%",
     gate: "creator" as const,
   },
   {
     id: "creator-immortal-qbz191-pink-slash",
     file: "immortal-qbz191-pink-slash-v1.png",
     label: "QBZ-191 «Розовый разрез»",
-    tip: "QBZ-191 «Розовый разрез» · Immortal превью · личный профиль",
+    tip: "QBZ-191 «Розовый разрез» · Immortal · Жатва Черники · v2 · 0.5%",
     gate: "creator" as const,
   },
   {
     id: "creator-immortal-c7a2-maple-neon",
     file: "immortal-c7a2-maple-neon-v1.png",
     label: "C7A2 «Кленовый неон»",
-    tip: "C7A2 «Кленовый неон» · Immortal превью · личный профиль",
+    tip: "C7A2 «Кленовый неон» · Rare · Жатва Черники · v2 · 2%",
     gate: "creator" as const,
   },
   {
     id: "creator-immortal-c7a2-aurora-ice",
     file: "immortal-c7a2-aurora-ice-v1.png",
     label: "C7A2 «Аврора льда»",
-    tip: "C7A2 «Аврора льда» · Immortal превью · личный профиль",
+    tip: "C7A2 «Аврора льда» · Rare · Жатва Черники · v2 · 2%",
     gate: "creator" as const,
   },
   {
     id: "creator-immortal-malyuk-sunflower",
     file: "immortal-malyuk-sunflower-v1.png",
     label: "Малюк «Подсолнух»",
-    tip: "Малюк «Подсолнух» · Immortal превью · личный профиль",
+    tip: "Малюк «Подсолнух» · Rare · Жатва Черники · v2 · 2%",
     gate: "creator" as const,
   },
   {
     id: "creator-immortal-malyuk-hex-tryzub",
     file: "immortal-malyuk-hex-tryzub-v1.png",
     label: "Малюк «Тризуб-соты»",
-    tip: "Малюк «Тризуб-соты» · Immortal превью · личный профиль",
+    tip: "Малюк «Тризуб-соты» · Rare · Жатва Черники · v2 · 2%",
     gate: "creator" as const,
   },
   {
     id: "creator-immortal-ak74m-ember-hex",
     file: "immortal-ak74m-ember-hex-v1.png",
     label: "АК-74М «Тлеющий гекс»",
-    tip: "АК-74М «Тлеющий гекс» · Immortal превью · личный профиль",
+    tip: "АК-74М «Тлеющий гекс» · Rare · Жатва Черники · v2 · 2%",
     gate: "creator" as const,
   },
 ] as const;
@@ -253,7 +253,8 @@ export function profilePatchChoicesFor(opts: {
         (opt.id === "creator-fruit-strike-ak-v2" ||
           opt.id === "creator-svd-faction-lord" ||
           opt.id === "creator-gp-drum-berry-lore" ||
-          opt.id === "creator-rpg7-orchard-harvest") &&
+          opt.id === "creator-rpg7-orchard-harvest" ||
+          opt.id.startsWith("creator-immortal-")) &&
         unlocks.has(opt.id)
       ) {
         return true;

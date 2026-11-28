@@ -10,7 +10,13 @@ import {
   CASE_SPIN_MS,
   type CaseBoostKind,
 } from "@/lib/marketCaseBoost";
-import { patchRarityClass, patchRarityLabel } from "@/lib/patchRarity";
+import {
+  PATCH_RARITY_LABEL,
+  patchRarity,
+  patchRarityClass,
+  patchRarityLabel,
+  type PatchRarity,
+} from "@/lib/patchRarity";
 
 type LootKind = "patch" | "bg" | "empty" | "currency" | "font";
 
@@ -26,6 +32,7 @@ type LootEntry = {
   sellCurrency?: "BBC" | "BD" | null;
   amount?: number;
   chancePct: number;
+  rarity?: PatchRarity | null;
 };
 
 function FontLootSample({
@@ -57,6 +64,7 @@ const CASE_FILLER_CASH_IDS = new Set([
   "cash-bd-500",
   "cash-bd-1000",
   "cash-bd-2000",
+  "cash-bd-3000",
 ]);
 
 function isFillerCashLoot(e: Pick<LootEntry, "kind" | "itemId">): boolean {
@@ -78,14 +86,27 @@ function jackpotLiveTitle(e: Pick<LootEntry, "itemId" | "title">, pools: Jackpot
   return e.title;
 }
 
-function lootRarityLabel(e: Pick<LootEntry, "kind" | "itemId">): string | null {
+function entryRarity(
+  e: Pick<LootEntry, "kind" | "itemId" | "rarity">
+): PatchRarity | null {
   if (e.kind !== "patch") return null;
-  return patchRarityLabel(e.itemId);
+  if (e.rarity) return e.rarity;
+  return patchRarity(e.itemId);
 }
 
-function lootCellClass(e: Pick<LootEntry, "kind" | "itemId">): string {
-  const rarity =
-    e.kind === "patch" ? patchRarityClass(e.itemId) : "";
+function lootRarityLabel(
+  e: Pick<LootEntry, "kind" | "itemId" | "rarity">
+): string | null {
+  const r = entryRarity(e);
+  if (!r) return null;
+  return PATCH_RARITY_LABEL[r] || patchRarityLabel(e.itemId);
+}
+
+function lootCellClass(
+  e: Pick<LootEntry, "kind" | "itemId" | "rarity">
+): string {
+  const r = entryRarity(e);
+  const rarity = r ? `is-${r}` : e.kind === "patch" ? patchRarityClass(e.itemId) : "";
   const extras = [
     rarity,
     isFillerCashLoot(e) ? "is-filler-cash" : "",
@@ -93,6 +114,12 @@ function lootCellClass(e: Pick<LootEntry, "kind" | "itemId">): string {
     .filter(Boolean)
     .join(" ");
   return `kind-${e.kind}${extras ? ` ${extras}` : ""}`;
+}
+
+function isImmortalLoot(
+  e: Pick<LootEntry, "kind" | "itemId" | "rarity">
+): boolean {
+  return entryRarity(e) === "immortal";
 }
 
 /** Дольше крутим, чтобы успевать разглядеть скины на ленте. */
@@ -230,9 +257,10 @@ export function MarketCasesPanel({ onBalances, onRefreshCatalog }: Props) {
 
   const kindUnit = (c: CaseCard, kind: CaseBoostKind) => {
     void kind;
-    return c.id === "faction-sad"
-      ? CASE_BOOST_KIND_PRICE.red["faction-sad"]
-      : CASE_BOOST_KIND_PRICE.red["bbc-urozhay"];
+    if (c.id === "faction-sad" || c.id === "faction-sad-v2") {
+      return CASE_BOOST_KIND_PRICE.red[c.id];
+    }
+    return CASE_BOOST_KIND_PRICE.red["bbc-urozhay"];
   };
 
   function closeDetail() {
@@ -546,7 +574,9 @@ export function MarketCasesPanel({ onBalances, onRefreshCatalog }: Props) {
           <li key={c.id}>
             <button
               type="button"
-              className={`market-case-card currency-${c.currency.toLowerCase()}`}
+              className={`market-case-card currency-${c.currency.toLowerCase()}${
+                c.id === "faction-sad-v2" ? " is-snow" : ""
+              }`}
               onClick={() => {
                 setActive(c);
                 setPhase("idle");

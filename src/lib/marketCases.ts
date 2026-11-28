@@ -1,7 +1,8 @@
 /**
- * Кейсы площадки: Жатва Черники (B$) и Первый Плод (BBC).
- * Правило для предметов: дороже цена → ниже шанс (∝ 1/цене) в обоих кейсах.
- * Мелочь-филлеры и джекпот валюты — отдельно.
+ * Кейсы площадки: Жатва Черники v1/v2 (B$) и Первый Плод (BBC).
+ * v1 / Первый Плод: дороже цена → ниже шанс (∝ 1/цене).
+ * v2: фиксированные Rare 2% / Immortal QBZ 0.5% + мелочь 500–3000 $.
+ * Джекпот BD общий для Жатвы v1 и v2 (один котёл CaseJackpotPool.BD).
  */
 import { addBgQty } from "@/lib/profileBgStock";
 import { addPatchQty } from "@/lib/nickPatchStock";
@@ -10,10 +11,14 @@ import { writeNickPatchesCache } from "@/lib/nickPatchesCache";
 import { marketPatchMeta, patchDefaultCurrency } from "@/lib/bbCoinPatchPrices";
 import { marketBgMeta } from "@/lib/bbCoinBgPrices";
 import { marketFontMeta } from "@/lib/bbCoinFontPrices";
-import { MARKET_PATCH_ORDER } from "@/lib/marketPatchIds";
+import { isMarketPatchId, MARKET_PATCH_ORDER } from "@/lib/marketPatchIds";
 import { MARKET_BG_ORDER } from "@/lib/marketBgIds";
 import { MARKET_FONT_ORDER } from "@/lib/marketFontIds";
-import { resolveListingPrice } from "@/lib/marketListingPrices";
+import {
+  resolveListingPrice,
+  type MarketCurrency,
+  type ResolvedListingPrice,
+} from "@/lib/marketListingPrices";
 import { chargeMarketBuy, hasInfiniteMarketWallet } from "@/lib/marketCharge";
 import { creditBbCoins, getBbCoinBalance } from "@/lib/bbCoins";
 import {
@@ -31,8 +36,12 @@ import {
 import { SITE_CREATOR_STEAM_ID } from "@/lib/profileBg";
 import { personLabel, writeActionLog } from "@/lib/actionLog";
 import { prisma } from "@/lib/prisma";
-import type { ProfilePatchId } from "@/lib/profilePatches";
-import type { MarketCurrency, ResolvedListingPrice } from "@/lib/marketListingPrices";
+import {
+  profilePatchLabel,
+  profilePatchUrl,
+  type ProfilePatchId,
+} from "@/lib/profilePatches";
+import type { PatchRarity } from "@/lib/patchRarity";
 import { BD_MARK, BD_NAME } from "@/lib/blueberryDollar";
 import {
   applyGroupBoost,
@@ -45,7 +54,7 @@ import {
 } from "@/lib/marketCaseBoost";
 import { randomBytes } from "crypto";
 
-export type MarketCaseId = "faction-sad" | "bbc-urozhay";
+export type MarketCaseId = "faction-sad" | "faction-sad-v2" | "bbc-urozhay";
 
 export type CaseLootKind = "patch" | "bg" | "empty" | "currency" | "font";
 
@@ -66,6 +75,8 @@ export type CaseLootEntry = {
   /** Для currency — сколько зачислить. */
   amount?: number;
   chancePct: number;
+  /** Редкость в этом кейсе (override глобальной, напр. Жатва v2). */
+  rarity?: PatchRarity | null;
 };
 
 export type MarketCaseDef = {
@@ -148,10 +159,47 @@ export const CASE_FILLER_BD: { id: string; amount: number; chancePct: number }[]
     { id: "cash-bd-2000", amount: 2000, chancePct: 7 },
   ];
 
+/** Жатва v2: доли мелочи среди остатка после оружия + джекпота. */
+export const CASE_FILLER_BD_V2: {
+  id: string;
+  amount: number;
+  weight: number;
+}[] = [
+  { id: "cash-bd-500", amount: 500, weight: 40 },
+  { id: "cash-bd-1000", amount: 1000, weight: 30 },
+  { id: "cash-bd-2000", amount: 2000, weight: 20 },
+  { id: "cash-bd-3000", amount: 3000, weight: 10 },
+];
+
 export const CASE_FILLER_IDS = new Set([
   ...CASE_FILLER_BBC.map((f) => f.id),
   ...CASE_FILLER_BD.map((f) => f.id),
+  ...CASE_FILLER_BD_V2.map((f) => f.id),
 ]);
+
+/** Rare 2% · Immortal QBZ 0.5% — фиксированный пул Жатвы v2. */
+export const FACTION_SAD_V2_RARE_PATCH_IDS = [
+  "bd-faction-tabor-m4",
+  "hw2-knife-hook",
+  "bd-faction-orda-m4a1",
+  "bd-faction-sbord-scar",
+  "creator-immortal-c7a2-maple-neon",
+  "creator-immortal-c7a2-aurora-ice",
+  "creator-immortal-malyuk-sunflower",
+  "creator-immortal-malyuk-hex-tryzub",
+  "creator-immortal-ak74m-ember-hex",
+] as const satisfies readonly ProfilePatchId[];
+
+export const FACTION_SAD_V2_IMMORTAL_PATCH_IDS = [
+  "bd-faction-uley-pkm",
+  "creator-immortal-qbz191-orange-volt",
+  "creator-immortal-qbz191-pink-slash",
+] as const satisfies readonly ProfilePatchId[];
+
+export const FACTION_SAD_V2_RARE_CHANCE_PCT = 2;
+export const FACTION_SAD_V2_IMMORTAL_CHANCE_PCT = 0.5;
+export const FACTION_SAD_V2_RARE_SELL = 8_000;
+export const FACTION_SAD_V2_IMMORTAL_SELL = 25_000;
 
 export function isCaseFillerCash(itemId: string | null | undefined): boolean {
   return Boolean(itemId && CASE_FILLER_IDS.has(itemId));
@@ -169,6 +217,15 @@ export const MARKET_CASES: MarketCaseDef[] = [
     currencyLabel: `${BD_NAME} (${BD_MARK})`,
     price: 5000,
     image: "/market-cases/case-faction-sad.jpg",
+  },
+  {
+    id: "faction-sad-v2",
+    name: "Жатва Черники · v2",
+    blurb: "Серия II · снежный ящик · общий джекпот с v1",
+    currency: "BD",
+    currencyLabel: `${BD_NAME} (${BD_MARK})`,
+    price: 5000,
+    image: "/market-cases/case-faction-sad-v2.jpg",
   },
   {
     id: "bbc-urozhay",
@@ -452,9 +509,86 @@ export function injectCaseSpecials(
   return next.sort((a, b) => b.chancePct - a.chancePct);
 }
 
+function v2PatchLootEntry(
+  id: ProfilePatchId,
+  rarity: "rare" | "immortal",
+  chancePct: number
+): CaseLootEntry {
+  const sell =
+    rarity === "immortal" ? FACTION_SAD_V2_IMMORTAL_SELL : FACTION_SAD_V2_RARE_SELL;
+  if (isMarketPatchId(id)) {
+    const meta = marketPatchMeta(id);
+    return {
+      key: `patch:${id}`,
+      kind: "patch",
+      itemId: id,
+      title: meta.title,
+      image: meta.image,
+      price: meta.buy,
+      sellPrice: meta.sell,
+      sellCurrency: patchDefaultCurrency(id),
+      chancePct,
+      rarity,
+    };
+  }
+  return {
+    key: `patch:${id}`,
+    kind: "patch",
+    itemId: id,
+    title: profilePatchLabel(id),
+    image: profilePatchUrl(id),
+    price: sell,
+    sellPrice: sell,
+    sellCurrency: "BD",
+    chancePct,
+    rarity,
+  };
+}
+
+/**
+ * Жатва v2: Rare по 2%, Immortal QBZ по 0.5%, джекпот 0.02% (общий BD с v1),
+ * остаток — 500/1000/2000/3000 $ в долях 40/30/20/10.
+ */
+export function buildFactionSadV2LootTable(): CaseLootEntry[] {
+  const entries: CaseLootEntry[] = [];
+  for (const id of FACTION_SAD_V2_RARE_PATCH_IDS) {
+    entries.push(
+      v2PatchLootEntry(id, "rare", FACTION_SAD_V2_RARE_CHANCE_PCT)
+    );
+  }
+  for (const id of FACTION_SAD_V2_IMMORTAL_PATCH_IDS) {
+    entries.push(
+      v2PatchLootEntry(id, "immortal", FACTION_SAD_V2_IMMORTAL_CHANCE_PCT)
+    );
+  }
+  const weaponsPct = entries.reduce((a, e) => a + e.chancePct, 0);
+  const jackpot = cashJackpotEntry("BD");
+  jackpot.chancePct = CASE_JACKPOT_CHANCE_PCT;
+  const cashShare = Math.max(
+    0.01,
+    100 - weaponsPct - CASE_JACKPOT_CHANCE_PCT
+  );
+  const weightSum =
+    CASE_FILLER_BD_V2.reduce((a, f) => a + f.weight, 0) || 1;
+  for (const f of CASE_FILLER_BD_V2) {
+    const pct = Math.round(((cashShare * f.weight) / weightSum) * 100) / 100;
+    entries.push(fillerCashEntry("BD", f.id, f.amount, pct));
+  }
+  entries.push(jackpot);
+  const sum = entries.reduce((a, e) => a + e.chancePct, 0);
+  const pad = entries
+    .filter((e) => e.kind === "currency" && isCaseFillerCash(e.itemId))
+    .sort((a, b) => b.chancePct - a.chancePct)[0];
+  if (pad && Math.abs(sum - 100) > 0.05) {
+    pad.chancePct = Math.round((pad.chancePct + (100 - sum)) * 100) / 100;
+  }
+  return entries.sort((a, b) => b.chancePct - a.chancePct);
+}
+
 export async function getCaseLootTable(caseId: MarketCaseId): Promise<CaseLootEntry[]> {
   const def = getMarketCase(caseId);
   if (!def) return [];
+  if (caseId === "faction-sad-v2") return buildFactionSadV2LootTable();
   const pool = await loadCasePool(def.currency);
   return injectCaseSpecials(buildLootChances(pool, def.currency), def.currency);
 }
@@ -617,8 +751,21 @@ function boostedRollTable(
   caseId: MarketCaseId
 ): CaseLootEntry[] {
   void kind;
-  void caseId;
   // Джекпот вне буста — остаётся CASE_JACKPOT_CHANCE_PCT.
+  if (caseId === "faction-sad-v2") {
+    return applyGroupBoost(table, [
+      {
+        ids: new Set(FACTION_SAD_V2_RARE_PATCH_IDS),
+        addPct: CASE_RED_RARE_ADD,
+        perItem: true,
+      },
+      {
+        ids: new Set(FACTION_SAD_V2_IMMORTAL_PATCH_IDS),
+        addPct: CASE_RED_IMMORTAL_ADD,
+        perItem: true,
+      },
+    ]);
+  }
   return applyGroupBoost(table, [
     { ids: new Set([CASE_RPG_PATCH_ID]), addPct: CASE_RED_RARE_ADD, perItem: true },
     {
@@ -646,7 +793,12 @@ export async function ensureCaseFunds(opts: {
   if (hasInfiniteMarketWallet(opts.steamId)) return { ok: true };
   const def = getMarketCase(opts.caseId);
   if (!def) return { ok: false, error: "case" };
-  const unit = opts.boostKind ? caseBoostKindPrice(opts.boostKind, def.id) : def.price;
+  const unit = opts.boostKind
+    ? caseBoostKindPrice(
+        opts.boostKind,
+        def.id as "bbc-urozhay" | "faction-sad" | "faction-sad-v2"
+      )
+    : def.price;
   const need = unit * Math.max(1, opts.count);
   if (def.currency === "BBC") {
     const bal = await getBbCoinBalance(opts.userId);
@@ -963,7 +1115,12 @@ export async function openMarketCase(opts: {
   if (!table.length) return { ok: false, error: "empty_pool" };
 
   const boostKind = opts.boostKind || null;
-  const pay = boostKind ? caseBoostKindPrice(boostKind, def.id) : def.price;
+  const pay = boostKind
+    ? caseBoostKindPrice(
+        boostKind,
+        def.id as "bbc-urozhay" | "faction-sad" | "faction-sad-v2"
+      )
+    : def.price;
   const price: ResolvedListingPrice = {
     catalog: "patch",
     itemId: boostKind ? `case:${def.id}:${boostKind}-boost` : `case:${def.id}`,

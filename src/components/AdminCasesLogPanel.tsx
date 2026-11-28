@@ -154,6 +154,7 @@ export function AdminCasesLogPanel() {
         >
           <option value="">Все кейсы</option>
           <option value="faction-sad">Жатва Черники · v1</option>
+          <option value="faction-sad-v2">Жатва Черники · v2</option>
           <option value="bbc-urozhay">Первый Плод · v1</option>
         </select>
         <select

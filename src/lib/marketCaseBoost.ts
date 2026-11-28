@@ -28,18 +28,31 @@ export const CASE_SPIN_MS = 11_000;
 /** Фиксированный шанс джекпота (%). Красная кнопка его не меняет. */
 export const CASE_JACKPOT_CHANCE_PCT = 0.02;
 
+export type BoostPricedCaseId =
+  | "bbc-urozhay"
+  | "faction-sad"
+  | "faction-sad-v2";
+
 export const CASE_BOOST_KIND_PRICE: Record<
   CaseBoostKind,
-  { "bbc-urozhay": number; "faction-sad": number }
+  Record<BoostPricedCaseId, number>
 > = {
-  red: { "bbc-urozhay": 7_500, "faction-sad": 20_000 },
+  red: {
+    "bbc-urozhay": 7_500,
+    "faction-sad": 20_000,
+    "faction-sad-v2": 20_000,
+  },
 };
 
 /** @deprecated цена красной кнопки. */
 export const CASE_BOOST_PRICE = CASE_BOOST_KIND_PRICE.red;
 
 export function caseBoostPrice(caseId: string): number | null {
-  if (caseId === "bbc-urozhay" || caseId === "faction-sad") {
+  if (
+    caseId === "bbc-urozhay" ||
+    caseId === "faction-sad" ||
+    caseId === "faction-sad-v2"
+  ) {
     return CASE_BOOST_PRICE[caseId];
   }
   return null;
@@ -47,7 +60,7 @@ export function caseBoostPrice(caseId: string): number | null {
 
 export function caseBoostKindPrice(
   kind: CaseBoostKind,
-  caseId: "bbc-urozhay" | "faction-sad"
+  caseId: BoostPricedCaseId
 ): number {
   return CASE_BOOST_KIND_PRICE.red[caseId];
 }

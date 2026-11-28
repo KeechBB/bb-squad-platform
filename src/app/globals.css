@@ -26116,6 +26116,17 @@ body:has(.faction-page) .site-footer {
 .market-case-card.currency-bd {
   border-color: rgba(192, 132, 252, 0.55);
 }
+.market-case-card.currency-bd.is-snow {
+  border-color: rgba(125, 211, 252, 0.55);
+  box-shadow: 0 0 0 1px rgba(186, 230, 253, 0.12),
+    0 18px 40px rgba(14, 116, 144, 0.18);
+}
+.market-case-card.currency-bd.is-snow .market-case-badge {
+  color: #e0f2fe;
+}
+.market-case-card.currency-bd.is-snow .market-case-price {
+  color: #bae6fd;
+}
 .market-case-card.currency-bbc {
   border-color: rgba(250, 204, 21, 0.45);
 }

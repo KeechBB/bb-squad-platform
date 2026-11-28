@@ -18,28 +18,35 @@ export const PATCH_RARITY_LABEL: Record<PatchRarity, string> = {
   common: "Обычное",
 };
 
-/** Immortal — ультра из кейса (СВД / РГ-6). */
+/** Immortal — ультра из кейса (СВД / РГ-6) + QBZ из Жатвы v2. */
 const IMMORTAL = new Set([
   "creator-svd-faction-lord",
   "creator-gp-drum-berry-lore",
+  "bd-faction-uley-pkm",
+  "creator-immortal-qbz191-orange-volt",
+  "creator-immortal-qbz191-pink-slash",
 ]);
 
-/** Rare — скрытый протокол, BP L15, турнир, РПГ. */
+/** Rare — скрытый протокол, BP L15, турнир, РПГ + дроп Жатвы v2 (не QBZ). */
 const RARE = new Set([
   "creator-orange-phantom",
   "bp-l15-keech",
   "creator-fruit-strike-ak-v2",
   "creator-rpg7-orchard-harvest",
+  "creator-immortal-c7a2-maple-neon",
+  "creator-immortal-c7a2-aurora-ice",
+  "creator-immortal-malyuk-sunflower",
+  "creator-immortal-malyuk-hex-tryzub",
+  "creator-immortal-ak74m-ember-hex",
 ]);
 
-/** Отличное — фракционные B$. */
+/** Отличное — фракционные B$ (кроме QBZ Улья — Immortal). */
 const EXCELLENT = new Set([
   "bd-faction-legion-ak74",
   "bd-faction-orda-m4a1",
   "bd-faction-sbord-scar",
   "bd-faction-staya-svd",
   "bd-faction-tabor-m4",
-  "bd-faction-uley-pkm",
 ]);
 
 /** Интересное — ивент/сезон средний тир. */
