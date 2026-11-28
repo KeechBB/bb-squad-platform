@@ -90,6 +90,11 @@ export function ProfileBgPicker({
   const [activeSlot, setActiveSlot] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [patchTip, setPatchTip] = useState<{
+    title: string;
+    x: number;
+    y: number;
+  } | null>(null);
 
   useEffect(() => {
     if (!open) {
@@ -427,7 +432,25 @@ export function ProfileBgPicker({
                             patchPick === opt.id ? " is-selected" : ""
                           }`}
                           data-patch-id={opt.id}
-                          title={opt.tip}
+                          aria-label={opt.label}
+                          onMouseEnter={(e) => {
+                            const r = e.currentTarget.getBoundingClientRect();
+                            setPatchTip({
+                              title: opt.label,
+                              x: r.left + r.width / 2,
+                              y: r.top,
+                            });
+                          }}
+                          onMouseLeave={() => setPatchTip(null)}
+                          onFocus={(e) => {
+                            const r = e.currentTarget.getBoundingClientRect();
+                            setPatchTip({
+                              title: opt.label,
+                              x: r.left + r.width / 2,
+                              y: r.top,
+                            });
+                          }}
+                          onBlur={() => setPatchTip(null)}
                           onClick={() => setPatchPick(opt.id)}
                         >
                           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -582,6 +605,18 @@ export function ProfileBgPicker({
         Кастомизация профиля
       </button>
       {modal}
+      {patchTip && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              className="profile-medal-tip nick-patch-tip"
+              style={{ left: patchTip.x, top: patchTip.y }}
+              role="tooltip"
+            >
+              <strong className="nick-patch-tip-title">{patchTip.title}</strong>
+            </div>,
+            document.body
+          )
+        : null}
     </>
   );
 }

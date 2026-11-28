@@ -1376,10 +1376,8 @@ body.has-profile-bg .shell:has(.profile-page) {
   filter: none;
   animation: none;
   pointer-events: none;
-}
-.profile-patch-tile:hover .profile-patch-tile-art,
-.profile-patch-tile:focus-visible .profile-patch-tile-art,
-.profile-patch-tile.is-selected .profile-patch-tile-art {transform: scaleX(-1) scale(1.06);
+}.profile-patch-tile:hover .profile-patch-tile-art,
+.profile-patch-tile:focus-visible .profile-patch-tile-art{transform: scaleX(-1) scale(1.06);
   filter:
     drop-shadow(0 0 3px rgba(255, 236, 180, 0.9))
     drop-shadow(0 0 10px rgba(255, 170, 50, 0.55)) !important;}
@@ -1396,10 +1394,8 @@ body.has-profile-bg .shell:has(.profile-page) {
   z-index: 1;
   animation: none !important;
   filter: none !important;
-}
-.profile-patch-tile[data-patch-id^="bd-faction-"]:hover .profile-patch-tile-art,
-.profile-patch-tile[data-patch-id^="bd-faction-"]:focus-visible .profile-patch-tile-art,
-.profile-patch-tile[data-patch-id^="bd-faction-"].is-selected .profile-patch-tile-art {transform: scaleX(-1) scale(1.04);
+}.profile-patch-tile[data-patch-id^="bd-faction-"]:hover .profile-patch-tile-art,
+.profile-patch-tile[data-patch-id^="bd-faction-"]:focus-visible .profile-patch-tile-art{transform: scaleX(-1) scale(1.04);
   animation: none !important;
   filter: drop-shadow(0 0 3px rgba(255, 236, 180, 0.9)) drop-shadow(0 0 10px rgba(255, 170, 50, 0.55)) !important;}
 
@@ -1413,13 +1409,10 @@ body.has-profile-bg .shell:has(.profile-page) {
   filter: none !important;
   animation: none !important;
   transition: filter 0.15s ease, transform 0.15s ease;
-}
-.profile-patch-tile[data-patch-id="hw2-knife-hook"]:hover .profile-patch-tile-art,
+}.profile-patch-tile[data-patch-id="hw2-knife-hook"]:hover .profile-patch-tile-art,
 .profile-patch-tile[data-patch-id="hw2-knife-hook"]:focus-visible .profile-patch-tile-art,
-.profile-patch-tile[data-patch-id="hw2-knife-hook"].is-selected .profile-patch-tile-art,
 .profile-patch-tile[data-patch-id="hw2-ak-pumpkin"]:hover .profile-patch-tile-art,
-.profile-patch-tile[data-patch-id="hw2-ak-pumpkin"]:focus-visible .profile-patch-tile-art,
-.profile-patch-tile[data-patch-id="hw2-ak-pumpkin"].is-selected .profile-patch-tile-art {animation: none;
+.profile-patch-tile[data-patch-id="hw2-ak-pumpkin"]:focus-visible .profile-patch-tile-art{animation: none;
   transform: scale(1.08);
   filter: drop-shadow(0 0 3px rgba(255, 236, 180, 0.9)) drop-shadow(0 0 10px rgba(255, 170, 50, 0.55)) !important;}
 
@@ -1430,13 +1423,10 @@ body.has-profile-bg .shell:has(.profile-page) {
   transform: scaleX(-1);
   filter: none !important;
   transition: filter 0.15s ease, transform 0.15s ease;
-}
-.profile-patch-tile[data-patch-id="creator-svd-faction-lord"]:hover
+}.profile-patch-tile[data-patch-id="creator-svd-faction-lord"]:hover
   .profile-patch-tile-art,
 .profile-patch-tile[data-patch-id="creator-svd-faction-lord"]:focus-visible
-  .profile-patch-tile-art,
-.profile-patch-tile[data-patch-id="creator-svd-faction-lord"].is-selected
-  .profile-patch-tile-art {transform: scaleX(-1) scale(1.06);
+  .profile-patch-tile-art{transform: scaleX(-1) scale(1.06);
   filter: drop-shadow(0 0 3px rgba(255, 236, 180, 0.9)) drop-shadow(0 0 10px rgba(255, 170, 50, 0.55)) !important;}
 
 .profile-patch-tile[data-patch-id="creator-gp-drum-berry-lore"]
@@ -1445,13 +1435,10 @@ body.has-profile-bg .shell:has(.profile-page) {
   transform: scaleX(-1);
   filter: none !important;
   transition: filter 0.15s ease, transform 0.15s ease;
-}
-.profile-patch-tile[data-patch-id="creator-gp-drum-berry-lore"]:hover
+}.profile-patch-tile[data-patch-id="creator-gp-drum-berry-lore"]:hover
   .profile-patch-tile-art,
 .profile-patch-tile[data-patch-id="creator-gp-drum-berry-lore"]:focus-visible
-  .profile-patch-tile-art,
-.profile-patch-tile[data-patch-id="creator-gp-drum-berry-lore"].is-selected
-  .profile-patch-tile-art {transform: scaleX(-1) scale(1.06);
+  .profile-patch-tile-art{transform: scaleX(-1) scale(1.06);
   filter: drop-shadow(0 0 3px rgba(255, 236, 180, 0.9)) drop-shadow(0 0 10px rgba(255, 170, 50, 0.55)) !important;}
 
 .profile-patch-tile[data-patch-id="creator-rpg7-orchard-harvest"]
@@ -1460,13 +1447,10 @@ body.has-profile-bg .shell:has(.profile-page) {
   transform: scaleX(-1);
   filter: none !important;
   transition: filter 0.15s ease, transform 0.15s ease;
-}
-.profile-patch-tile[data-patch-id="creator-rpg7-orchard-harvest"]:hover
+}.profile-patch-tile[data-patch-id="creator-rpg7-orchard-harvest"]:hover
   .profile-patch-tile-art,
 .profile-patch-tile[data-patch-id="creator-rpg7-orchard-harvest"]:focus-visible
-  .profile-patch-tile-art,
-.profile-patch-tile[data-patch-id="creator-rpg7-orchard-harvest"].is-selected
-  .profile-patch-tile-art {transform: scaleX(-1) scale(1.06);
+  .profile-patch-tile-art{transform: scaleX(-1) scale(1.06);
   filter: drop-shadow(0 0 3px rgba(255, 236, 180, 0.9)) drop-shadow(0 0 10px rgba(255, 170, 50, 0.55)) !important;}
 
 /* Ивент дня — мягкое свечение под цвет оружия (как Оранжевый призрак) */
@@ -1477,13 +1461,10 @@ body.has-profile-bg .shell:has(.profile-page) {
   filter: none !important;
   animation: none !important;
   transition: filter 0.15s ease, transform 0.15s ease;
-}
-.profile-patch-tile[data-patch-id="creator-event-scar-lemon"]:hover
+}.profile-patch-tile[data-patch-id="creator-event-scar-lemon"]:hover
   .profile-patch-tile-art,
 .profile-patch-tile[data-patch-id="creator-event-scar-lemon"]:focus-visible
-  .profile-patch-tile-art,
-.profile-patch-tile[data-patch-id="creator-event-scar-lemon"].is-selected
-  .profile-patch-tile-art {animation: none;
+  .profile-patch-tile-art{animation: none;
   transform: scaleX(-1) scale(1.06);
   filter: drop-shadow(0 0 3px rgba(255, 236, 180, 0.9)) drop-shadow(0 0 10px rgba(255, 170, 50, 0.55)) !important;}
 
@@ -1496,13 +1477,10 @@ body.has-profile-bg .shell:has(.profile-page) {
   filter: none !important;
   animation: none !important;
   transition: filter 0.15s ease, transform 0.15s ease;
-}
-.profile-patch-tile[data-patch-id="creator-event-saiga-apple"]:hover
+}.profile-patch-tile[data-patch-id="creator-event-saiga-apple"]:hover
   .profile-patch-tile-art,
 .profile-patch-tile[data-patch-id="creator-event-saiga-apple"]:focus-visible
-  .profile-patch-tile-art,
-.profile-patch-tile[data-patch-id="creator-event-saiga-apple"].is-selected
-  .profile-patch-tile-art {animation: none;
+  .profile-patch-tile-art{animation: none;
   transform: scaleX(-1) scale(1.06);
   filter: drop-shadow(0 0 3px rgba(255, 236, 180, 0.9)) drop-shadow(0 0 10px rgba(255, 170, 50, 0.55)) !important;}
 
@@ -1513,13 +1491,10 @@ body.has-profile-bg .shell:has(.profile-page) {
   transform: none;
   filter: none !important;
   transition: filter 0.15s ease, transform 0.15s ease;
-}
-.profile-patch-tile[data-patch-id="creator-orange-phantom"]:hover
+}.profile-patch-tile[data-patch-id="creator-orange-phantom"]:hover
   .profile-patch-tile-art,
 .profile-patch-tile[data-patch-id="creator-orange-phantom"]:focus-visible
-  .profile-patch-tile-art,
-.profile-patch-tile[data-patch-id="creator-orange-phantom"].is-selected
-  .profile-patch-tile-art {transform: scale(1.06);
+  .profile-patch-tile-art{transform: scale(1.06);
   filter: drop-shadow(0 0 3px rgba(255, 236, 180, 0.9)) drop-shadow(0 0 10px rgba(255, 170, 50, 0.55)) !important;}
 .profile-patch-tile[data-patch-id="bp-l15-keech"]
   .profile-patch-tile-art {
@@ -1528,13 +1503,10 @@ body.has-profile-bg .shell:has(.profile-page) {
   filter: none !important;
   animation: none !important;
   transition: filter 0.15s ease, transform 0.15s ease;
-}
-.profile-patch-tile[data-patch-id="bp-l15-keech"]:hover
+}.profile-patch-tile[data-patch-id="bp-l15-keech"]:hover
   .profile-patch-tile-art,
 .profile-patch-tile[data-patch-id="bp-l15-keech"]:focus-visible
-  .profile-patch-tile-art,
-.profile-patch-tile[data-patch-id="bp-l15-keech"].is-selected
-  .profile-patch-tile-art {animation: none;
+  .profile-patch-tile-art{animation: none;
   transform: scale(1.08);
   filter: drop-shadow(0 0 3px rgba(255, 236, 180, 0.9)) drop-shadow(0 0 10px rgba(255, 170, 50, 0.55)) !important;}
 .profile-patch-tile[data-patch-id="public-100-vehicles-t62"]
@@ -1566,13 +1538,10 @@ body.has-profile-bg .shell:has(.profile-page) {
 .profile-patch-tile[data-patch-id] .profile-patch-tile-art {
   animation: none !important;
   filter: none !important;
-}
-.profile-patch-tile:hover .profile-patch-tile-art,
+}.profile-patch-tile:hover .profile-patch-tile-art,
 .profile-patch-tile:focus-visible .profile-patch-tile-art,
-.profile-patch-tile.is-selected .profile-patch-tile-art,
 .profile-patch-tile[data-patch-id]:hover .profile-patch-tile-art,
-.profile-patch-tile[data-patch-id]:focus-visible .profile-patch-tile-art,
-.profile-patch-tile[data-patch-id].is-selected .profile-patch-tile-art {animation: none !important;
+.profile-patch-tile[data-patch-id]:focus-visible .profile-patch-tile-art{animation: none !important;
   filter:
     drop-shadow(0 0 3px rgba(255, 236, 180, 0.9))
     drop-shadow(0 0 10px rgba(255, 170, 50, 0.55)) !important;}
@@ -3957,8 +3926,7 @@ button.mail-tag {
   }
 }
 
-/* === PATCH HOVER FINAL (must win all per-id filter:none) === */
-.nick-patch-mark.nick-patch-flat[data-patch-id]:hover .nick-patch-mark-art,
+/* === PATCH HOVER FINAL (must win all per-id filter:none) === */.nick-patch-mark.nick-patch-flat[data-patch-id]:hover .nick-patch-mark-art,
 .nick-patch-mark.nick-patch-flat[data-patch-id]:focus-visible .nick-patch-mark-art,
 .nick-patch-mark.nick-patch-flat[data-patch-id].is-active .nick-patch-mark-art,
 .nick-patch-mark[data-patch-id]:hover .nick-patch-mark-art,
@@ -3973,8 +3941,7 @@ button.mail-tag {
 .bp-s2-board-patch-mark:hover .nick-patch-mark-art,
 .bp-s2-board-patch-mark.is-active .nick-patch-mark-art,
 .profile-patch-tile[data-patch-id]:hover .profile-patch-tile-art,
-.profile-patch-tile[data-patch-id]:focus-visible .profile-patch-tile-art,
-.profile-patch-tile[data-patch-id].is-selected .profile-patch-tile-art {
+.profile-patch-tile[data-patch-id]:focus-visible .profile-patch-tile-art{
   animation: none !important;
   opacity: 1 !important;
   filter: drop-shadow(0 0 3px rgba(255, 236, 180, 0.9)) drop-shadow(0 0 10px rgba(255, 170, 50, 0.55)) !important;

@@ -1,7 +1,8 @@
 /**
  * Центробанк нашивок: цена «купить» в BB Coins.
  * Продать = 80% от купить (SELL_OF_BUY).
- * Канон: docs/PATCH-MARKETPLACE-CANON.md, .cursor/rules/bb-coins-patch-prices.mdc
+ * Канон: docs/PATCH-MARKETPLACE-CANON.md
+ * UI idle/hover: .cursor/rules/nick-patches-hover-canon.mdc
  */
 import { PROFILE_PATCH_OPTIONS, profilePatchUrl } from "@/lib/profilePatches";
 import {
@@ -125,7 +126,7 @@ export function marketPatchMeta(id: MarketPatchId) {
     id,
     title: PATCH_MARKET_TITLE[id],
     source: PATCH_MARKET_SOURCE[id],
-    image: profilePatchUrl(id) || (opt ? `/bp-assets/nick-flat/${opt.file}?v=flat2` : ""),
+    image: profilePatchUrl(id) || (opt ? `/bp-assets/nick-flat/${opt.file}?v=flat3` : ""),
     buy: patchBuyPriceBbc(id),
     sell: patchSellPriceBbc(id),
     buyBase: patchBuyPriceBbc(id),
