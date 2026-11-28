@@ -42,7 +42,7 @@ export function NickPatchMark({ patchId, className }: Props) {
     <>
       <button
         type="button"
-        className={`nick-patch-mark${active ? " is-active" : ""}${
+        className={`nick-patch-mark nick-patch-flat${active ? " is-active" : ""}${
           bdFaction ? " nick-patch-bd-faction" : ""
         }${className ? ` ${className}` : ""}`}
         data-patch-id={id}
@@ -55,7 +55,12 @@ export function NickPatchMark({ patchId, className }: Props) {
       >
         <span
           className="nick-patch-mark-art"
-          style={{ backgroundImage: `url(${url})` }}
+          style={{
+            backgroundImage: `url(${url})`,
+            filter: "none",
+            animation: "none",
+            opacity: 1,
+          }}
           aria-hidden
         />
       </button>
