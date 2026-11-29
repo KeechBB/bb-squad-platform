@@ -32,7 +32,7 @@ async function loadClanVipActor(
   if (!clan) {
     return { error: NextResponse.json({ error: "Клан не найден" }, { status: 404 }) };
   }
-  if (!clanAllowsVipGrants(clan.tag)) {
+  if (!(await clanAllowsVipGrants(clan.tag))) {
     return {
       error: NextResponse.json(
         { error: "В этом клане VIP с сайта не выдаётся" },

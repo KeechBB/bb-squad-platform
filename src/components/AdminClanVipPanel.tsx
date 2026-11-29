@@ -25,13 +25,25 @@ export function AdminClanVipPanel() {
     setErr("");
     try {
       const res = await fetch("/api/admin/clan-vip", { cache: "no-store" });
-      const json = (await res.json()) as {
+      const raw = await res.text();
+      let json: {
         ok?: boolean;
         error?: string;
         clans?: ClanVipRow[];
-      };
+      } = {};
+      try {
+        json = raw ? (JSON.parse(raw) as typeof json) : {};
+      } catch {
+        setErr(
+          res.ok
+            ? "Плохой ответ сервера"
+            : `Ошибка ${res.status}: API кланов VIP недоступен`,
+        );
+        setClans([]);
+        return;
+      }
       if (!res.ok || !json.ok) {
-        setErr(json.error || "Не удалось загрузить кланы");
+        setErr(json.error || `Не удалось загрузить кланы (${res.status})`);
         setClans([]);
         return;
       }

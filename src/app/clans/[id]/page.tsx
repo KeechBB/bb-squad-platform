@@ -221,7 +221,7 @@ export default async function ClanPage({ params }: Props) {
     !inOtherClan &&
     !clan.isExternal;
   const showVipCol =
-    clanAllowsVipGrants(clan.tag) && canGrantClanVip(effectiveRole);
+    (await clanAllowsVipGrants(clan.tag)) && canGrantClanVip(effectiveRole);
 
   const vipSteamIds = new Set<string>();
   if (showVipCol) {
