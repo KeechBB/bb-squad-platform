@@ -1559,7 +1559,8 @@ a.panelka-leaves-sid:hover {
   margin: 0 0 8px;
 }
 
-.panelka-mod-form input {
+.panelka-mod-form input,
+.panelka-mod-form textarea.panelka-mod-reason {
   width: 100%;
   box-sizing: border-box;
   padding: 10px 12px;
@@ -1568,6 +1569,50 @@ a.panelka-leaves-sid:hover {
   background: rgba(0, 0, 0, 0.35);
   color: #efe6d6;
   font: inherit;
+}
+
+.panelka-mod-form textarea.panelka-mod-reason {
+  min-height: 88px;
+  resize: vertical;
+  line-height: 1.35;
+}
+
+.panelka-mod-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+
+.panelka-mod-presets button {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(212, 168, 75, 0.4);
+  background: rgba(0, 0, 0, 0.28);
+  color: rgba(239, 230, 214, 0.9);
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.panelka-mod-presets button:hover,
+.panelka-mod-presets button.is-on {
+  border-color: #e2c56a;
+  color: #e2c56a;
+  background: rgba(226, 197, 106, 0.12);
+}
+
+.panelka-mod-reason-count {
+  margin: 4px 0 0;
+  font-size: 0.78rem;
+  color: rgba(239, 230, 214, 0.5);
+  text-align: right;
+}
+
+.panelka-mod-reason-preview {
+  display: inline;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .panelka-mod-durs {

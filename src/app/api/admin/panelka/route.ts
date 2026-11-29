@@ -403,7 +403,7 @@ export async function POST(req: Request) {
       ? cleanReason(body?.message || body?.reason || "", 160)
       : body?.layer || "";
   const steamId = body?.steamId || "";
-  const reason = cleanReason(body?.reason || body?.message || "");
+  const reason = cleanReason(body?.reason || body?.message || "", 240);
   const duration = String(body?.duration || "").trim();
   const faction1 = String(body?.faction1 || "").trim().toUpperCase();
   const faction2 = String(body?.faction2 || "").trim().toUpperCase();

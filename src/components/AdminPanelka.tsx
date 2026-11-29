@@ -13,6 +13,27 @@ const BAN_UNITS = [
   { value: "0", label: "навсегда" },
 ] as const;
 type BanUnit = (typeof BAN_UNITS)[number]["value"];
+/** Причина кика/бана: Squad RCON держит длиннее 120; правило про ник иначе «слетает». */
+const REASON_MAX = 240;
+const REASON_PRESETS: { id: string; label: string; text: string }[] = [
+  {
+    id: "nick",
+    label: "Плохой ник",
+    text: "Ник нарушает правило 1: должен быть легко читаем, без нецензурной лексики и смысловой нагрузки. Смени ник.",
+  },
+  {
+    id: "toxic",
+    label: "Оскорбления",
+    text: "Оскорбления / токсик в чате или войсе",
+  },
+  { id: "tk", label: "Тимкиллы", text: "Тимкиллы" },
+  { id: "afk", label: "AFK", text: "AFK / афк-фарм" },
+  {
+    id: "recruit",
+    label: "Рекрут",
+    text: "Нарушение правил набора / реклама",
+  },
+];
 const FACTIONS = [
   { id: "WPMC", label: "ЧВК СТАРОЕ" },
   { id: "TLF", label: "Турция" },
@@ -2361,21 +2382,42 @@ export function PlayerModModal({
               <p>
                 Точно кикнуть <b>{player.name}</b>?
                 <br />
-                Причина: <b>{reason.trim()}</b>
+                Причина:{" "}
+                <b className="panelka-mod-reason-preview">{reason.trim()}</b>
               </p>
             ) : null}
             {(pending === "kick" && !confirmKick) || pending === "ban" ? (
               <>
                 <p>Укажи причину{pending === "ban" ? " и срок" : ""}:</p>
-                <input
+                <div className="panelka-mod-presets" role="group" aria-label="Шаблоны причины">
+                  {REASON_PRESETS.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className={reason === p.text ? "is-on" : ""}
+                      onClick={() => {
+                        setReason(p.text.slice(0, REASON_MAX));
+                        setConfirmKick(false);
+                      }}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+                <textarea
+                  className="panelka-mod-reason"
                   value={reason}
-                  maxLength={120}
+                  maxLength={REASON_MAX}
+                  rows={4}
                   onChange={(event) => {
-                    setReason(event.target.value);
+                    setReason(event.target.value.slice(0, REASON_MAX));
                     setConfirmKick(false);
                   }}
-                  placeholder="Причина обязательна"
+                  placeholder="Причина обязательна — можно вставить правило целиком"
                 />
+                <p className="panelka-mod-reason-count">
+                  {reason.trim().length}/{REASON_MAX}
+                </p>
                 {pending === "ban" ? (
                   <div className="panelka-mod-ban-term">
                     <div className="panelka-mod-durs">

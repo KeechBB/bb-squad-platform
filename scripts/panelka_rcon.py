@@ -3202,7 +3202,8 @@ def _unit_token(faction: str, deck: str) -> str:
 
 def command(key: str, action: str, layer: str, steam_id: str) -> dict:
     extra = _extra_payload()
-    reason = _clean_reason(str(extra.get("reason") or ""))
+    # Кик/бан: длинные причины (правило про ник) — до 240; warn отдельно короче.
+    reason = _clean_reason(str(extra.get("reason") or ""), 240)
     duration = str(extra.get("duration") or "").strip()
     by_nick = _clean_reason(str(extra.get("byNick") or "панель"), 32)
     by_steam = str(extra.get("bySteamId") or "")
