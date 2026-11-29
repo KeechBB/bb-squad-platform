@@ -7,8 +7,10 @@ import {
   decideCredit,
   getBankPayload,
   matchRate,
+  proposeCreditOffer,
   quoteCredit,
   repayCreditFull,
+  respondCreditOffer,
   saveRateRules,
   setTrainingGarnish,
   type BankCurrency,
@@ -81,9 +83,37 @@ export async function POST(req: Request) {
       amount: Number(body.amount),
       days: Number(body.days),
       ruleId: body.ruleId != null ? String(body.ruleId) : null,
+      custom: Boolean(body.custom),
     });
     if (!res.ok) {
       return NextResponse.json(res, { status: 400 });
+    }
+    return NextResponse.json(res);
+  }
+
+  if (action === "propose") {
+    const res = await proposeCreditOffer({
+      bankerUserId: gate.user.id,
+      bankerSteamId: gate.user.steamId,
+      creditId: String(body.id || ""),
+      ratePct: Number(body.ratePct),
+    });
+    if (!res.ok) {
+      const status = res.error === "forbidden" ? 403 : 400;
+      return NextResponse.json(res, { status });
+    }
+    return NextResponse.json(res);
+  }
+
+  if (action === "respondOffer") {
+    const res = await respondCreditOffer({
+      userId: gate.user.id,
+      creditId: String(body.id || ""),
+      accept: Boolean(body.accept),
+    });
+    if (!res.ok) {
+      const status = res.error === "forbidden" ? 403 : 400;
+      return NextResponse.json(res, { status });
     }
     return NextResponse.json(res);
   }

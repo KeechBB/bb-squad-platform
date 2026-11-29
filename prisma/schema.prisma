@@ -1930,7 +1930,9 @@ model BankCredit {
   auctionsFired  Int       @default(0)
   /// Банкир: ЗП с тренировок → в погашение долга (пока remaining > 0).
   trainingGarnish Boolean  @default(false)
-  /// pending | rejected | active | paid | defaulted
+  /// Своя сумма/дни: банкир выставляет % → status offered → игрок принимает/отказывается.
+  customRequest  Boolean   @default(false)
+  /// pending | offered | rejected | active | paid | defaulted
   status         String    @default("pending")
   rejectComment  String?
   decidedById    String?

@@ -25,6 +25,7 @@ export const BANK_PAGE_SIZE = 20;
 export type BankCurrency = "BBC" | "BD";
 export type BankCreditStatus =
   | "pending"
+  | "offered"
   | "rejected"
   | "active"
   | "paid"
@@ -254,21 +255,33 @@ export async function applyForCredit(opts: {
   amount: number;
   days: number;
   ruleId?: string | null;
+  /** Своя сумма/дни — банкир потом выставит % (оффер). */
+  custom?: boolean;
 }) {
   const rules = await listRateRules();
   const byId = findRateById(rules, opts.ruleId);
+  const isCustom = Boolean(opts.custom) && !byId;
+  if (!isCustom && !byId) {
+    return { ok: false as const, error: "rule" };
+  }
   const amount = Math.trunc(byId ? byId.amount : opts.amount);
   const days = Math.trunc(byId ? byId.days : opts.days);
   const currency = (byId ? byId.currency : opts.currency) as BankCurrency;
   if (amount < 1 || days < 1 || days > 365) {
     return { ok: false as const, error: "amount" };
   }
-  const pending = await prisma.bankCredit.findFirst({
-    where: { userId: opts.userId, status: "pending" },
+  if (isCustom && amount > 5_000_000) {
+    return { ok: false as const, error: "amount" };
+  }
+  const open = await prisma.bankCredit.findFirst({
+    where: {
+      userId: opts.userId,
+      status: { in: ["pending", "offered"] },
+    },
   });
-  if (pending) return { ok: false as const, error: "pending" };
-  const rule = byId || matchRate(rules, currency, amount, days);
-  const ratePct = rule ? rule.percent : 0;
+  if (open) return { ok: false as const, error: "pending" };
+  const rule = byId || null;
+  const ratePct = isCustom ? 0 : rule ? rule.percent : 0;
   const q = quoteCredit({ amount, days, ratePct });
   const fac = await factionSeat(opts.userId);
   const staff = fac?.seat === "LEADER" || fac?.seat === "DEPUTY";
@@ -286,6 +299,7 @@ export async function applyForCredit(opts: {
       dailyPayment: q.dailyPayment,
       totalDue: q.totalDue,
       remaining: 0,
+      customRequest: isCustom,
       status: "pending",
     },
   });
@@ -293,11 +307,11 @@ export async function applyForCredit(opts: {
     where: { id: opts.userId },
     select: { nick: true, steamName: true, steamId: true },
   });
-  const pack = rule?.title ? ` «${rule.title}»` : "";
+  const pack = rule?.title ? ` «${rule.title}»` : isCustom ? " (своя сумма)" : "";
   await writeActionLog({
     category: "bank",
     action: "bank_apply",
-    message: `${personLabel(actor || { steamId: opts.steamId })} подал заявку${pack} на ${amount.toLocaleString("ru-RU")} ${currency === "BD" ? BD_MARK : "BBC"} на ${days} дн. (${q.ratePct}%)`,
+    message: `${personLabel(actor || { steamId: opts.steamId })} подал заявку${pack} на ${amount.toLocaleString("ru-RU")} ${currency === "BD" ? BD_MARK : "BBC"} на ${days} дн.${isCustom ? " — ждёт % от банкира" : ` (${q.ratePct}%)`}`,
     actorId: opts.userId,
     actorNick: personLabel(actor || { steamId: opts.steamId }),
     meta: {
@@ -308,6 +322,7 @@ export async function applyForCredit(opts: {
       ratePct: q.ratePct,
       ruleId: rule?.id || null,
       title: rule?.title || null,
+      customRequest: isCustom,
     },
   });
   return { ok: true as const, credit: serializeCredit(row) };
@@ -329,6 +344,9 @@ export async function decideCredit(opts: {
   });
   if (!row || row.status !== "pending") {
     return { ok: false as const, error: "not_pending" };
+  }
+  if (opts.approve && row.customRequest) {
+    return { ok: false as const, error: "need_offer" };
   }
   if (!opts.approve) {
     const comment = String(opts.comment || "").trim();
@@ -362,6 +380,35 @@ export async function decideCredit(opts: {
     return { ok: true as const, credit: serializeCredit(updated) };
   }
 
+  const activated = await activateApprovedCredit({
+    row,
+    decidedById: opts.bankerUserId,
+    logAction: "bank_approve",
+    logMessage: `Банкир одобрил ${row.amount.toLocaleString("ru-RU")} ${row.currency} → ${personLabel(row.user)} на ${row.days} дн.`,
+    notifyTitle: "Банк · кредит одобрен",
+  });
+  return activated;
+}
+
+async function activateApprovedCredit(opts: {
+  row: {
+    id: string;
+    userId: string;
+    factionId: string | null;
+    payFrom: string;
+    currency: string;
+    amount: number;
+    days: number;
+    dailyPayment: number;
+    totalDue: number;
+    user: { nick: string | null; steamName: string | null; steamId: string };
+  };
+  decidedById: string | null;
+  logAction: string;
+  logMessage: string;
+  notifyTitle: string;
+}) {
+  const { row } = opts;
   const out = await debitBank(row.currency as BankCurrency, row.amount);
   if (!out.ok) return out;
 
@@ -414,28 +461,134 @@ export async function decideCredit(opts: {
       remaining: row.totalDue,
       startedAt,
       nextDueAt,
-      decidedById: opts.bankerUserId,
+      decidedById: opts.decidedById,
       decidedAt: startedAt,
     },
   });
   await notifyRewardUnlock({
     userId: row.userId,
     dedupeKey: `bank-ok-${row.id}`,
-    title: "Банк · кредит одобрен",
+    title: opts.notifyTitle,
     body: `Зачислено ${row.amount.toLocaleString("ru-RU")} ${row.currency === "BD" ? BD_MARK : "BBC"}. Платёж ${row.dailyPayment.toLocaleString("ru-RU")} каждый день в 01:00 МСК.`,
     href: "/marketplace",
     linkLabel: "Банк",
   }).catch(() => null);
   await writeActionLog({
     category: "bank",
-    action: "bank_approve",
-    message: `Банкир одобрил ${row.amount.toLocaleString("ru-RU")} ${row.currency} → ${personLabel(row.user)} на ${row.days} дн.`,
-    actorId: opts.bankerUserId,
+    action: opts.logAction,
+    message: opts.logMessage,
+    actorId: opts.decidedById || row.userId,
     targetId: row.userId,
     targetNick: personLabel(row.user),
     meta: { creditId: row.id },
   });
   return { ok: true as const, credit: serializeCredit(updated) };
+}
+
+/** Банкир выставляет % по кастомной заявке → оффер игроку. */
+export async function proposeCreditOffer(opts: {
+  bankerUserId: string;
+  bankerSteamId: string;
+  creditId: string;
+  ratePct: number;
+}) {
+  if (!(await isBankerSteam(opts.bankerSteamId))) {
+    return { ok: false as const, error: "forbidden" };
+  }
+  const ratePct = Math.round(Number(opts.ratePct) * 100) / 100;
+  if (!Number.isFinite(ratePct) || ratePct < 0 || ratePct > 200) {
+    return { ok: false as const, error: "rate" };
+  }
+  const row = await prisma.bankCredit.findUnique({
+    where: { id: opts.creditId },
+    include: { user: { select: { nick: true, steamName: true, steamId: true } } },
+  });
+  if (!row || row.status !== "pending" || !row.customRequest) {
+    return { ok: false as const, error: "not_custom" };
+  }
+  const q = quoteCredit({
+    amount: row.amount,
+    days: row.days,
+    ratePct,
+  });
+  const updated = await prisma.bankCredit.update({
+    where: { id: row.id },
+    data: {
+      ratePct: q.ratePct,
+      dailyPayment: q.dailyPayment,
+      totalDue: q.totalDue,
+      status: "offered",
+      decidedById: opts.bankerUserId,
+      decidedAt: new Date(),
+    },
+  });
+  await notifyRewardUnlock({
+    userId: row.userId,
+    dedupeKey: `bank-offer-${row.id}-${q.ratePct}`,
+    title: "Банк · предложение по кредиту",
+    body: `${row.amount.toLocaleString("ru-RU")} ${row.currency === "BD" ? BD_MARK : "BBC"} на ${row.days} дн. · ${q.ratePct}%. К возврату ${q.totalDue.toLocaleString("ru-RU")}, ежедневно ${q.dailyPayment.toLocaleString("ru-RU")}. Прими или откажись на площадке.`,
+    href: "/marketplace",
+    linkLabel: "Банк",
+  }).catch(() => null);
+  await writeActionLog({
+    category: "bank",
+    action: "bank_offer",
+    message: `Банкир предложил ${q.ratePct}% по заявке ${personLabel(row.user)}: ${row.amount.toLocaleString("ru-RU")} ${row.currency} / ${row.days} дн.`,
+    actorId: opts.bankerUserId,
+    targetId: row.userId,
+    targetNick: personLabel(row.user),
+    meta: {
+      creditId: row.id,
+      ratePct: q.ratePct,
+      totalDue: q.totalDue,
+      dailyPayment: q.dailyPayment,
+    },
+  });
+  return { ok: true as const, credit: serializeCredit(updated) };
+}
+
+/** Игрок принимает или отклоняет оффер банкира. */
+export async function respondCreditOffer(opts: {
+  userId: string;
+  creditId: string;
+  accept: boolean;
+}) {
+  const row = await prisma.bankCredit.findUnique({
+    where: { id: opts.creditId },
+    include: { user: { select: { nick: true, steamName: true, steamId: true } } },
+  });
+  if (!row || row.userId !== opts.userId) {
+    return { ok: false as const, error: "forbidden" };
+  }
+  if (row.status !== "offered" || !row.customRequest) {
+    return { ok: false as const, error: "not_offered" };
+  }
+  if (!opts.accept) {
+    const updated = await prisma.bankCredit.update({
+      where: { id: row.id },
+      data: {
+        status: "rejected",
+        rejectComment: "Игрок отказался от предложения банкира",
+        decidedAt: new Date(),
+      },
+    });
+    await writeActionLog({
+      category: "bank",
+      action: "bank_offer_decline",
+      message: `${personLabel(row.user)} отказался от оффера банка (${row.amount.toLocaleString("ru-RU")} ${row.currency}, ${row.ratePct}%)`,
+      actorId: opts.userId,
+      actorNick: personLabel(row.user),
+      meta: { creditId: row.id },
+    });
+    return { ok: true as const, credit: serializeCredit(updated) };
+  }
+  return activateApprovedCredit({
+    row,
+    decidedById: row.decidedById,
+    logAction: "bank_offer_accept",
+    logMessage: `${personLabel(row.user)} принял оффер банка: ${row.amount.toLocaleString("ru-RU")} ${row.currency} · ${row.ratePct}%`,
+    notifyTitle: "Банк · кредит выдан",
+  });
 }
 
 async function takePayment(row: {
@@ -896,6 +1049,7 @@ function serializeCredit(row: {
   missedTotal: number;
   auctionsFired: number;
   trainingGarnish?: boolean;
+  customRequest?: boolean;
   status: string;
   rejectComment: string | null;
   startedAt: Date | null;
@@ -920,6 +1074,7 @@ function serializeCredit(row: {
     missedTotal: row.missedTotal,
     auctionsFired: row.auctionsFired,
     trainingGarnish: Boolean(row.trainingGarnish),
+    customRequest: Boolean(row.customRequest),
     status: row.status,
     rejectComment: row.rejectComment,
     startedAt: row.startedAt?.toISOString() || null,
@@ -944,7 +1099,10 @@ export async function getBankPayload(opts: {
 
   const [mine, history, historyTotal, activeAll] = await Promise.all([
     prisma.bankCredit.findMany({
-      where: { userId: opts.userId, status: { in: ["pending", "active"] } },
+      where: {
+        userId: opts.userId,
+        status: { in: ["pending", "offered", "active"] },
+      },
       orderBy: { createdAt: "desc" },
     }),
     prisma.bankCredit.findMany({

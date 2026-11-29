@@ -28,6 +28,7 @@ type CreditRow = {
   missedTotal: number;
   trainingGarnish?: boolean;
   canTrainingGarnish?: boolean;
+  customRequest?: boolean;
   status: string;
   rejectComment: string | null;
   payFrom: string;
@@ -51,6 +52,7 @@ function money(n: number) {
 
 function statusRu(s: string) {
   if (s === "pending") return "заявка";
+  if (s === "offered") return "оффер";
   if (s === "rejected") return "отклонена";
   if (s === "active") return "идёт";
   if (s === "paid") return "погашен";
@@ -80,9 +82,11 @@ export function MarketBankPanel() {
   const [amountStr, setAmountStr] = useState("10000");
   const [daysStr, setDaysStr] = useState("14");
   const [selectedRuleId, setSelectedRuleId] = useState<string | null>(null);
+  const [customMode, setCustomMode] = useState(false);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [rejectId, setRejectId] = useState<string | null>(null);
   const [rejectComment, setRejectComment] = useState("");
+  const [offerPctById, setOfferPctById] = useState<Record<string, string>>({});
   const [reason, setReason] = useState<string | null>(null);
   const [xferDir, setXferDir] = useState<"to_bank" | "from_bank">("to_bank");
   const [xferCur, setXferCur] = useState<Currency>("BBC");
@@ -122,8 +126,11 @@ export function MarketBankPanel() {
   }, [load, page]);
 
   const selectedRule = useMemo(
-    () => rates.find((r) => r.id === selectedRuleId) || null,
-    [rates, selectedRuleId],
+    () =>
+      customMode
+        ? null
+        : rates.find((r) => r.id === selectedRuleId) || null,
+    [rates, selectedRuleId, customMode],
   );
   const amount = selectedRule
     ? selectedRule.amount
@@ -135,6 +142,16 @@ export function MarketBankPanel() {
 
   const liveQuote = useMemo(() => {
     if (amount < 1 || days < 1) return null;
+    if (customMode) {
+      return {
+        ratePct: 0,
+        dailyPayment: Math.max(1, Math.ceil(amount / days)),
+        totalDue: amount,
+        individual: true,
+        title: "Своя сумма",
+        schedule: [] as Array<{ day: number; amount: number }>,
+      };
+    }
     const rule =
       selectedRule ||
       rates.find(
@@ -144,25 +161,19 @@ export function MarketBankPanel() {
           r.days === days,
       ) ||
       null;
-    const pct = rule ? rule.percent : 0;
+    if (!rule) return null;
+    const pct = rule.percent;
     const totalDue = Math.max(amount, Math.ceil((amount * (100 + pct)) / 100));
     const dailyPayment = Math.max(1, Math.ceil(totalDue / days));
-    const schedule: Array<{ day: number; amount: number }> = [];
-    let left = totalDue;
-    for (let d = 1; d <= Math.min(days, 60); d++) {
-      const pay = d === days ? left : Math.min(dailyPayment, left);
-      schedule.push({ day: d, amount: pay });
-      left -= pay;
-    }
     return {
       ratePct: pct,
       dailyPayment,
       totalDue,
-      individual: !rule,
-      title: rule?.title || null,
-      schedule,
+      individual: false,
+      title: rule.title,
+      schedule: [] as Array<{ day: number; amount: number }>,
     };
-  }, [amount, days, activeCurrency, rates, selectedRule]);
+  }, [amount, days, activeCurrency, rates, selectedRule, customMode]);
 
   useEffect(() => {
     setQuote(liveQuote);
@@ -182,7 +193,7 @@ export function MarketBankPanel() {
         const e = String(data.error || "");
         setErr(
           e === "pending"
-            ? "У тебя уже есть заявка на рассмотрении"
+            ? "У тебя уже есть заявка или оффер на рассмотрении"
             : e === "bank_low"
               ? "В кассе банка не хватает средств"
               : e === "insufficient"
@@ -191,13 +202,19 @@ export function MarketBankPanel() {
                   ? "Нужен комментарий отказа"
                   : e === "forbidden"
                     ? "Только банкир"
-                    : e === "no_miss"
-                      ? "Нужен хотя бы 1 пропуск платежа"
-                      : e === "staff_seat"
-                        ? "Глава и зам на счётчик не ставятся"
-                        : e === "currency"
-                          ? "Счётчик только для кредитов в $"
-                          : "Операция не выполнена",
+                    : e === "need_offer"
+                      ? "По своей сумме сначала выставь % и отправь оффер"
+                      : e === "rate"
+                        ? "Процент от 0 до 200"
+                        : e === "rule"
+                          ? "Выбери пакет или свою сумму"
+                          : e === "no_miss"
+                            ? "Нужен хотя бы 1 пропуск платежа"
+                            : e === "staff_seat"
+                              ? "Глава и зам на счётчик не ставятся"
+                              : e === "currency"
+                                ? "Счётчик только для кредитов в $"
+                                : "Операция не выполнена",
         );
         return false;
       }
@@ -218,8 +235,8 @@ export function MarketBankPanel() {
           <p className="market-cases-kicker">КАССА · КРЕДИТЫ</p>
           <h2>Банк</h2>
           <p className="muted">
-            Банкир — Pymba. Заявка на кредит → одобрение или отказ. Платежи
-            списываются каждый день в 01:00 МСК.
+            Банкир — Pymba. Пакет одобряет банкир; своя сумма — оффер с % →
+            ты принимаешь или отказываешься. Платежи в 01:00 МСК.
           </p>
         </div>
         <div className="market-bank-vault">
@@ -240,11 +257,15 @@ export function MarketBankPanel() {
           type="button"
           className="btn primary"
           onClick={() => {
+            setCustomMode(false);
             setSelectedRuleId(rates[0]?.id || null);
             if (rates[0]) {
               setCurrency(rates[0].currency);
               setAmountStr(String(rates[0].amount));
               setDaysStr(String(rates[0].days));
+            } else {
+              setAmountStr("50000");
+              setDaysStr("14");
             }
             setModal(true);
           }}
@@ -433,24 +454,67 @@ export function MarketBankPanel() {
               {pending.map((c) => (
                 <li key={c.id}>
                   <strong>{c.nick}</strong> · {money(c.amount)}{" "}
-                  {curMark(c.currency)} на {c.days} дн. · {c.ratePct}% · платёж{" "}
-                  {money(c.dailyPayment)}
+                  {curMark(c.currency)} на {c.days} дн.
+                  {c.customRequest ? (
+                    <> · <em>своя сумма</em> · ждёт %</>
+                  ) : (
+                    <>
+                      {" "}
+                      · {c.ratePct}% · платёж {money(c.dailyPayment)}
+                    </>
+                  )}
                   {c.payFrom === "treasury" ? " · казна фракции" : ""}
                   <div className="market-bank-actions">
-                    <button
-                      type="button"
-                      className="btn primary"
-                      disabled={busy}
-                      onClick={() =>
-                        void post({
-                          action: "decide",
-                          id: c.id,
-                          approve: true,
-                        })
-                      }
-                    >
-                      Одобрить
-                    </button>
+                    {c.customRequest ? (
+                      <>
+                        <input
+                          className="market-bank-offer-pct"
+                          value={offerPctById[c.id] ?? ""}
+                          onChange={(e) =>
+                            setOfferPctById((prev) => ({
+                              ...prev,
+                              [c.id]: e.target.value,
+                            }))
+                          }
+                          placeholder="%"
+                          inputMode="decimal"
+                          aria-label="Процент оффера"
+                        />
+                        <button
+                          type="button"
+                          className="btn primary"
+                          disabled={
+                            busy ||
+                            !String(offerPctById[c.id] ?? "").trim() ||
+                            Number(offerPctById[c.id]) < 0
+                          }
+                          onClick={() =>
+                            void post({
+                              action: "propose",
+                              id: c.id,
+                              ratePct: Number(offerPctById[c.id]),
+                            })
+                          }
+                        >
+                          Отправить оффер
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn primary"
+                        disabled={busy}
+                        onClick={() =>
+                          void post({
+                            action: "decide",
+                            id: c.id,
+                            approve: true,
+                          })
+                        }
+                      >
+                        Одобрить
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="btn"
@@ -493,6 +557,75 @@ export function MarketBankPanel() {
               ))}
             </ul>
           )}
+        </div>
+      ) : null}
+
+      {mine.filter((c) => c.status === "offered").length ? (
+        <div>
+          <h3>Предложение банкира</h3>
+          {mine
+            .filter((c) => c.status === "offered")
+            .map((c) => (
+              <div key={c.id} className="market-bank-mine">
+                <p>
+                  {money(c.amount)} {curMark(c.currency)} на {c.days} дн. ·{" "}
+                  <strong>{c.ratePct}%</strong> · к возврату{" "}
+                  {money(c.totalDue)} · ежедневно {money(c.dailyPayment)}
+                </p>
+                <p className="muted">
+                  Прими оффер — деньги зачислятся. Отказ закрывает заявку.
+                </p>
+                <div className="market-bank-actions">
+                  <button
+                    type="button"
+                    className="btn primary"
+                    disabled={busy}
+                    onClick={() =>
+                      void post({
+                        action: "respondOffer",
+                        id: c.id,
+                        accept: true,
+                      })
+                    }
+                  >
+                    Принять
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={busy}
+                    onClick={() =>
+                      void post({
+                        action: "respondOffer",
+                        id: c.id,
+                        accept: false,
+                      })
+                    }
+                  >
+                    Отказаться
+                  </button>
+                </div>
+              </div>
+            ))}
+        </div>
+      ) : null}
+
+      {mine.filter((c) => c.status === "pending").length ? (
+        <div>
+          <h3>Твоя заявка</h3>
+          {mine
+            .filter((c) => c.status === "pending")
+            .map((c) => (
+              <div key={c.id} className="market-bank-mine">
+                <p>
+                  {money(c.amount)} {curMark(c.currency)} на {c.days} дн.
+                  {c.customRequest
+                    ? " · своя сумма — банкир выставит %"
+                    : ` · ${c.ratePct}%`}
+                </p>
+                <p className="muted">Ожидает решения банкира.</p>
+              </div>
+            ))}
         </div>
       ) : null}
 
@@ -715,7 +848,7 @@ export function MarketBankPanel() {
           >
             <p className="market-wip-title">Заявка на кредит</p>
             <p className="muted" style={{ marginTop: 0 }}>
-              Выбери пакет по названию — сумма, срок и % подставятся сами.
+              Пакет — сумма/срок/% сразу. Своя сумма — банкир пришлёт оффер с %.
             </p>
             <div className="market-bank-packs" role="list">
               {rates.map((r) => (
@@ -724,9 +857,10 @@ export function MarketBankPanel() {
                   type="button"
                   role="listitem"
                   className={`market-bank-pack${
-                    selectedRuleId === r.id ? " is-on" : ""
+                    !customMode && selectedRuleId === r.id ? " is-on" : ""
                   }`}
                   onClick={() => {
+                    setCustomMode(false);
                     setSelectedRuleId(r.id);
                     setCurrency(r.currency);
                     setAmountStr(String(r.amount));
@@ -744,55 +878,93 @@ export function MarketBankPanel() {
               ))}
             </div>
             {!rates.length ? (
-              <p className="muted">Банкир ещё не выставил пакеты.</p>
+              <p className="muted">Банкир ещё не выставил пакеты — можно свою сумму.</p>
             ) : null}
-            {quote && selectedRuleId ? (
+            <div className="market-bank-custom">
+              <button
+                type="button"
+                className={`market-bank-pack${customMode ? " is-on" : ""}`}
+                onClick={() => {
+                  setCustomMode(true);
+                  setSelectedRuleId(null);
+                }}
+              >
+                <strong>Запросить свою сумму</strong>
+                <span>Сумма и дни — банкир выставит %</span>
+              </button>
+              {customMode ? (
+                <div className="market-bank-custom-row">
+                  <label>
+                    Валюта
+                    <select
+                      value={currency}
+                      onChange={(e) =>
+                        setCurrency(e.target.value as Currency)
+                      }
+                    >
+                      <option value="BBC">BBC</option>
+                      <option value="BD">$</option>
+                    </select>
+                  </label>
+                  <label>
+                    Сумма
+                    <input
+                      value={amountStr}
+                      onChange={(e) => setAmountStr(e.target.value)}
+                      inputMode="numeric"
+                    />
+                  </label>
+                  <label>
+                    Дней
+                    <input
+                      value={daysStr}
+                      onChange={(e) => setDaysStr(e.target.value)}
+                      inputMode="numeric"
+                    />
+                  </label>
+                </div>
+              ) : null}
+            </div>
+            {quote && (selectedRuleId || customMode) ? (
               <div className="market-bank-quote">
                 <p>
-                  Пакет:{" "}
+                  {customMode ? "Запрос" : "Пакет"}:{" "}
                   <strong>
-                    {selectedRule?.title || "—"}
+                    {customMode
+                      ? "своя сумма"
+                      : selectedRule?.title || "—"}
                   </strong>
                 </p>
                 <p>
-                  Ставка: <strong>{quote.ratePct}%</strong>
-                </p>
-                <p>
-                  К возврату: <strong>{money(quote.totalDue)}</strong>{" "}
-                  {curMark(activeCurrency)}
-                </p>
-                <p>
-                  Ежедневно в 01:00 МСК:{" "}
+                  Ставка:{" "}
                   <strong>
-                    {money(quote.dailyPayment)} {curMark(activeCurrency)}
+                    {customMode ? "выставит банкир" : `${quote.ratePct}%`}
                   </strong>
                 </p>
-                <div className="admin-table-wrap">
-                  <table className="admin-table">
-                    <thead>
-                      <tr>
-                        <th>День</th>
-                        <th>Платёж</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {quote.schedule.map((s) => (
-                        <tr key={s.day}>
-                          <td>{s.day}</td>
-                          <td>
-                            {money(s.amount)} {curMark(activeCurrency)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                {days > 60 ? (
-                  <p className="muted">Показаны первые 60 дней графика.</p>
-                ) : null}
+                {!customMode ? (
+                  <>
+                    <p>
+                      К возврату: <strong>{money(quote.totalDue)}</strong>{" "}
+                      {curMark(activeCurrency)}
+                    </p>
+                    <p>
+                      Ежедневно 01:00 МСК:{" "}
+                      <strong>
+                        {money(quote.dailyPayment)} {curMark(activeCurrency)}
+                      </strong>
+                    </p>
+                  </>
+                ) : (
+                  <p>
+                    Сумма / срок:{" "}
+                    <strong>
+                      {money(amount)} {curMark(activeCurrency)} · {days} дн.
+                    </strong>
+                  </p>
+                )}
               </div>
             ) : (
-              <p className="muted">Выбери пакет выше.</p>
+              <p className="muted">Выбери пакет или свою сумму.</p>
             )}
             <div className="market-bd-buy-actions">
               <button
@@ -806,22 +978,30 @@ export function MarketBankPanel() {
               <button
                 type="button"
                 className="btn primary"
-                disabled={busy || !quote || !selectedRuleId}
+                disabled={
+                  busy ||
+                  !quote ||
+                  (!selectedRuleId && !customMode) ||
+                  amount < 1 ||
+                  days < 1
+                }
                 onClick={async () => {
                   const ok = await post({
                     action: "apply",
                     currency: activeCurrency,
                     amount,
                     days,
-                    ruleId: selectedRuleId,
+                    ruleId: customMode ? null : selectedRuleId,
+                    custom: customMode,
                   });
                   if (ok) {
                     setModal(false);
                     setSelectedRuleId(null);
+                    setCustomMode(false);
                   }
                 }}
               >
-                Подать заявку
+                {customMode ? "Отправить банкиру" : "Подать заявку"}
               </button>
             </div>
           </div>
