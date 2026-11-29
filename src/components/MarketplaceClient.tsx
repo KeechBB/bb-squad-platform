@@ -14,8 +14,9 @@ import { MarketBdTransferModal } from "@/components/MarketBdTransferModal";
 import { MarketBdGiftModal } from "@/components/MarketBdGiftModal";
 import { MarketCurrencyExchangeModal } from "@/components/MarketCurrencyExchangeModal";
 import { MarketCasesPanel } from "@/components/MarketCasesPanel";
+import { MarketBankPanel } from "@/components/MarketBankPanel";
 
-type Tab = "patches" | "bg" | "font" | "cases";
+type Tab = "patches" | "bg" | "font" | "cases" | "bank";
 type MainTab = Tab;
 
 const MARKET_TAB_KEY = "bb-market-tab";
@@ -24,7 +25,14 @@ function readStoredMarketTab(): MainTab {
   if (typeof window === "undefined") return "patches";
   try {
     const v = window.localStorage.getItem(MARKET_TAB_KEY);
-    if (v === "patches" || v === "bg" || v === "font" || v === "cases") return v;
+    if (
+      v === "patches" ||
+      v === "bg" ||
+      v === "font" ||
+      v === "cases" ||
+      v === "bank"
+    )
+      return v;
   } catch {
     /* ignore */
   }
@@ -85,6 +93,7 @@ const MAIN_TABS: { id: MainTab; label: string }[] = [
   { id: "bg", label: "Фон" },
   { id: "font", label: "Шрифт" },
   { id: "cases", label: "Кейсы" },
+  { id: "bank", label: "Банк" },
 ];
 
 export function MarketplaceClient({ loggedIn }: Props) {
@@ -630,8 +639,8 @@ export function MarketplaceClient({ loggedIn }: Props) {
                 key={t.id}
                 type="button"
                 className={`${t.id === "cases" ? "market-tab-cases" : ""}${
-                  tab === t.id ? " is-active" : ""
-                }`}
+                  t.id === "bank" ? " market-tab-bank" : ""
+                }${tab === t.id ? " is-active" : ""}`}
                 aria-selected={tab === t.id}
                 onClick={() => selectMainTab(t.id)}
               >
@@ -1035,6 +1044,8 @@ export function MarketplaceClient({ loggedIn }: Props) {
               onRefreshCatalog={() => void load()}
             />
           ) : null}
+
+          {tab === "bank" ? <MarketBankPanel /> : null}
         </>
       )}
     </div>

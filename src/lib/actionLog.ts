@@ -10,7 +10,8 @@ export type ActionCategory =
   | "tournament"
   | "faction"
   | "cases"
-  | "market";
+  | "market"
+  | "bank";
 
 export type WriteActionLogInput = {
   category: ActionCategory;

@@ -1,0 +1,870 @@
+/**
+ * Банк площадки. Банкир — Pymba (Keech тоже может управлять).
+ * Кредит BBC/B$: заявка → одобрение → ежедневное списание в 01:00 МСК.
+ */
+import { prisma } from "@/lib/prisma";
+import { isBuiltinSuperAdmin } from "@/lib/admin";
+import { creditBbCoins, debitBbCoins } from "@/lib/bbCoins";
+import {
+  creditPersonalBd,
+  debitPersonalBd,
+  creditFactionBd,
+  debitFactionBd,
+} from "@/lib/marketFactionPay";
+import { personLabel, writeActionLog } from "@/lib/actionLog";
+import { BD_MARK } from "@/lib/blueberryDollar";
+import { notifyRewardUnlock } from "@/lib/rewardNotice";
+
+export const BANK_SEED_BBC = 10_000_000;
+export const BANK_SEED_BD = 2_000_000;
+export const BANKER_NICK = "Pymba";
+export const BANK_MISS_AUCTION_AFTER = 3;
+export const BANK_PAGE_SIZE = 20;
+
+export type BankCurrency = "BBC" | "BD";
+export type BankCreditStatus =
+  | "pending"
+  | "rejected"
+  | "active"
+  | "paid"
+  | "defaulted";
+
+export type BankRateRuleDto = {
+  id: string;
+  currency: BankCurrency;
+  minAmount: number;
+  maxAmount: number | null;
+  minDays: number;
+  maxDays: number;
+  percent: number;
+};
+
+export type BankQuote = {
+  ratePct: number;
+  dailyPayment: number;
+  totalDue: number;
+  matchedRuleId: string | null;
+  schedule: Array<{ day: number; amount: number }>;
+};
+
+function todayYmdMsk(d = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Moscow",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(d);
+}
+
+function nextMsk0100After(from = new Date()): Date {
+  const ymd = todayYmdMsk(from);
+  const today0100 = new Date(`${ymd}T01:00:00+03:00`);
+  if (from.getTime() < today0100.getTime()) return today0100;
+  const t = new Date(today0100.getTime() + 24 * 3600 * 1000);
+  return t;
+}
+
+function addMskDays(ymd: string, days: number): string {
+  const d = new Date(`${ymd}T12:00:00+03:00`);
+  d.setTime(d.getTime() + days * 24 * 3600 * 1000);
+  return todayYmdMsk(d);
+}
+
+export async function isBankerSteam(
+  steamId: string | null | undefined,
+): Promise<boolean> {
+  if (!steamId) return false;
+  if (isBuiltinSuperAdmin(steamId)) return true;
+  const u = await prisma.user.findUnique({
+    where: { steamId },
+    select: { nick: true, steamName: true, name: true },
+  });
+  const names = [u?.nick, u?.steamName, u?.name].filter(Boolean) as string[];
+  return names.some((n) => n.toLowerCase() === BANKER_NICK.toLowerCase());
+}
+
+export async function ensureBankPool() {
+  let row = await prisma.bankPool.upsert({
+    where: { id: "global" },
+    create: {
+      id: "global",
+      bbCoins: 0,
+      blueberryBalance: 0,
+    },
+    update: {},
+  });
+  if (!row.seededAt) {
+    row = await prisma.bankPool.update({
+      where: { id: "global" },
+      data: {
+        bbCoins: BANK_SEED_BBC,
+        blueberryBalance: BANK_SEED_BD,
+        seededAt: new Date(),
+      },
+    });
+  }
+  const rules = await prisma.bankRateRule.count();
+  if (rules === 0) {
+    await prisma.bankRateRule.createMany({
+      data: [
+        { currency: "BBC", minAmount: 1, maxAmount: 99_999, minDays: 1, maxDays: 90, percent: 5 },
+        { currency: "BBC", minAmount: 100_000, maxAmount: 999_999, minDays: 1, maxDays: 90, percent: 8 },
+        { currency: "BBC", minAmount: 1_000_000, maxAmount: null, minDays: 1, maxDays: 90, percent: 12 },
+        { currency: "BD", minAmount: 1, maxAmount: 49_999, minDays: 1, maxDays: 90, percent: 5 },
+        { currency: "BD", minAmount: 50_000, maxAmount: 499_999, minDays: 1, maxDays: 90, percent: 8 },
+        { currency: "BD", minAmount: 500_000, maxAmount: null, minDays: 1, maxDays: 90, percent: 12 },
+      ],
+    });
+  }
+  return row;
+}
+
+export async function listRateRules(): Promise<BankRateRuleDto[]> {
+  await ensureBankPool();
+  const rows = await prisma.bankRateRule.findMany({
+    orderBy: [{ currency: "asc" }, { minAmount: "asc" }],
+  });
+  return rows.map((r) => ({
+    id: r.id,
+    currency: r.currency === "BD" ? "BD" : "BBC",
+    minAmount: r.minAmount,
+    maxAmount: r.maxAmount,
+    minDays: r.minDays,
+    maxDays: r.maxDays,
+    percent: r.percent,
+  }));
+}
+
+export function matchRate(
+  rules: BankRateRuleDto[],
+  currency: BankCurrency,
+  amount: number,
+  days: number,
+): BankRateRuleDto | null {
+  const hits = rules.filter((r) => {
+    if (r.currency !== currency) return false;
+    if (amount < r.minAmount) return false;
+    if (r.maxAmount != null && amount > r.maxAmount) return false;
+    if (days < r.minDays || days > r.maxDays) return false;
+    return true;
+  });
+  if (!hits.length) return null;
+  hits.sort((a, b) => {
+    const spanA = (a.maxAmount ?? 9e15) - a.minAmount + (a.maxDays - a.minDays);
+    const spanB = (b.maxAmount ?? 9e15) - b.minAmount + (b.maxDays - b.minDays);
+    return spanA - spanB;
+  });
+  return hits[0];
+}
+
+export function quoteCredit(opts: {
+  amount: number;
+  days: number;
+  ratePct: number;
+}): BankQuote {
+  const amount = Math.max(1, Math.trunc(opts.amount));
+  const days = Math.max(1, Math.trunc(opts.days));
+  const ratePct = Math.max(0, Number(opts.ratePct) || 0);
+  const totalDue = Math.max(amount, Math.ceil((amount * (100 + ratePct)) / 100));
+  const dailyPayment = Math.max(1, Math.ceil(totalDue / days));
+  const schedule: Array<{ day: number; amount: number }> = [];
+  let left = totalDue;
+  for (let d = 1; d <= days; d++) {
+    const pay = d === days ? left : Math.min(dailyPayment, left);
+    schedule.push({ day: d, amount: pay });
+    left -= pay;
+  }
+  return {
+    ratePct,
+    dailyPayment,
+    totalDue,
+    matchedRuleId: null,
+    schedule,
+  };
+}
+
+async function factionSeat(userId: string) {
+  const m = await prisma.factionMember.findUnique({
+    where: { userId },
+    select: { factionId: true, seat: true, faction: { select: { name: true } } },
+  });
+  return m;
+}
+
+async function debitBank(currency: BankCurrency, amount: number) {
+  await ensureBankPool();
+  const n = Math.trunc(amount);
+  if (n < 1) return { ok: false as const, error: "amount" };
+  try {
+    await prisma.$transaction(async (tx) => {
+      const p = await tx.bankPool.findUnique({ where: { id: "global" } });
+      if (!p) throw new Error("pool");
+      if (currency === "BBC") {
+        if (p.bbCoins < n) throw new Error("insufficient");
+        await tx.bankPool.update({
+          where: { id: "global" },
+          data: { bbCoins: p.bbCoins - n },
+        });
+      } else {
+        if (p.blueberryBalance < n) throw new Error("insufficient");
+        await tx.bankPool.update({
+          where: { id: "global" },
+          data: { blueberryBalance: p.blueberryBalance - n },
+        });
+      }
+    });
+    return { ok: true as const };
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "";
+    if (msg === "insufficient") return { ok: false as const, error: "bank_low" };
+    return { ok: false as const, error: "bank" };
+  }
+}
+
+async function creditBank(currency: BankCurrency, amount: number) {
+  await ensureBankPool();
+  const n = Math.trunc(amount);
+  if (n < 1) return;
+  if (currency === "BBC") {
+    await prisma.bankPool.update({
+      where: { id: "global" },
+      data: { bbCoins: { increment: n } },
+    });
+  } else {
+    await prisma.bankPool.update({
+      where: { id: "global" },
+      data: { blueberryBalance: { increment: n } },
+    });
+  }
+}
+
+export async function applyForCredit(opts: {
+  userId: string;
+  steamId: string;
+  currency: BankCurrency;
+  amount: number;
+  days: number;
+}) {
+  const amount = Math.trunc(opts.amount);
+  const days = Math.trunc(opts.days);
+  if (amount < 1 || days < 1 || days > 365) {
+    return { ok: false as const, error: "amount" };
+  }
+  const pending = await prisma.bankCredit.findFirst({
+    where: { userId: opts.userId, status: "pending" },
+  });
+  if (pending) return { ok: false as const, error: "pending" };
+  const rules = await listRateRules();
+  const rule = matchRate(rules, opts.currency, amount, days);
+  const ratePct = rule ? rule.percent : 0;
+  const q = quoteCredit({ amount, days, ratePct });
+  const fac = await factionSeat(opts.userId);
+  const staff = fac?.seat === "LEADER" || fac?.seat === "DEPUTY";
+  const payFrom =
+    opts.currency === "BD" && staff ? "treasury" : "personal";
+  const row = await prisma.bankCredit.create({
+    data: {
+      userId: opts.userId,
+      factionId: fac?.factionId || null,
+      payFrom,
+      seat: fac?.seat || null,
+      currency: opts.currency,
+      amount,
+      days,
+      ratePct: q.ratePct,
+      dailyPayment: q.dailyPayment,
+      totalDue: q.totalDue,
+      remaining: 0,
+      status: "pending",
+    },
+  });
+  const actor = await prisma.user.findUnique({
+    where: { id: opts.userId },
+    select: { nick: true, steamName: true, steamId: true },
+  });
+  await writeActionLog({
+    category: "bank",
+    action: "bank_apply",
+    message: `${personLabel(actor || { steamId: opts.steamId })} подал заявку на ${amount.toLocaleString("ru-RU")} ${opts.currency === "BD" ? BD_MARK : "BBC"} на ${days} дн. (${q.ratePct}%)`,
+    actorId: opts.userId,
+    actorNick: personLabel(actor || { steamId: opts.steamId }),
+    meta: { creditId: row.id, amount, days, currency: opts.currency, ratePct: q.ratePct },
+  });
+  return { ok: true as const, credit: serializeCredit(row) };
+}
+
+export async function decideCredit(opts: {
+  bankerUserId: string;
+  bankerSteamId: string;
+  creditId: string;
+  approve: boolean;
+  comment?: string;
+}) {
+  if (!(await isBankerSteam(opts.bankerSteamId))) {
+    return { ok: false as const, error: "forbidden" };
+  }
+  const row = await prisma.bankCredit.findUnique({
+    where: { id: opts.creditId },
+    include: { user: { select: { nick: true, steamName: true, steamId: true } } },
+  });
+  if (!row || row.status !== "pending") {
+    return { ok: false as const, error: "not_pending" };
+  }
+  if (!opts.approve) {
+    const comment = String(opts.comment || "").trim();
+    if (!comment) return { ok: false as const, error: "comment" };
+    const updated = await prisma.bankCredit.update({
+      where: { id: row.id },
+      data: {
+        status: "rejected",
+        rejectComment: comment.slice(0, 800),
+        decidedById: opts.bankerUserId,
+        decidedAt: new Date(),
+      },
+    });
+    await notifyRewardUnlock({
+      userId: row.userId,
+      dedupeKey: `bank-reject-${row.id}`,
+      title: "Банк · заявка отклонена",
+      body: comment.slice(0, 400),
+      href: "/marketplace",
+      linkLabel: "В магазин",
+    }).catch(() => null);
+    await writeActionLog({
+      category: "bank",
+      action: "bank_reject",
+      message: `Банкир отклонил кредит ${personLabel(row.user)}: ${comment.slice(0, 120)}`,
+      actorId: opts.bankerUserId,
+      targetId: row.userId,
+      targetNick: personLabel(row.user),
+      meta: { creditId: row.id },
+    });
+    return { ok: true as const, credit: serializeCredit(updated) };
+  }
+
+  const out = await debitBank(row.currency as BankCurrency, row.amount);
+  if (!out.ok) return out;
+
+  const startedAt = new Date();
+  const nextDueAt = nextMsk0100After(startedAt);
+  try {
+    if (row.currency === "BBC") {
+      const cred = await creditBbCoins({
+        userId: row.userId,
+        amount: row.amount,
+        kind: "bank_loan",
+        ref: row.id,
+        note: `Кредит банка ${row.amount.toLocaleString("ru-RU")} BBC`,
+      });
+      if (!cred.ok) {
+        await creditBank("BBC", row.amount);
+        return { ok: false as const, error: "credit" };
+      }
+    } else if (row.payFrom === "treasury" && row.factionId) {
+      const cred = await creditFactionBd({
+        factionId: row.factionId,
+        amount: row.amount,
+        userId: row.userId,
+        note: `Кредит банка ${row.amount.toLocaleString("ru-RU")} ${BD_MARK}`,
+        sourceKey: `bank_loan:${row.id}`,
+      });
+      if (!cred.ok) {
+        await creditBank("BD", row.amount);
+        return { ok: false as const, error: "credit" };
+      }
+    } else {
+      const cred = await creditPersonalBd({
+        userId: row.userId,
+        amount: row.amount,
+      });
+      if (!cred.ok) {
+        await creditBank("BD", row.amount);
+        return { ok: false as const, error: "credit" };
+      }
+    }
+  } catch {
+    await creditBank(row.currency as BankCurrency, row.amount);
+    return { ok: false as const, error: "credit" };
+  }
+
+  const updated = await prisma.bankCredit.update({
+    where: { id: row.id },
+    data: {
+      status: "active",
+      remaining: row.totalDue,
+      startedAt,
+      nextDueAt,
+      decidedById: opts.bankerUserId,
+      decidedAt: startedAt,
+    },
+  });
+  await notifyRewardUnlock({
+    userId: row.userId,
+    dedupeKey: `bank-ok-${row.id}`,
+    title: "Банк · кредит одобрен",
+    body: `Зачислено ${row.amount.toLocaleString("ru-RU")} ${row.currency === "BD" ? BD_MARK : "BBC"}. Платёж ${row.dailyPayment.toLocaleString("ru-RU")} каждый день в 01:00 МСК.`,
+    href: "/marketplace",
+    linkLabel: "Банк",
+  }).catch(() => null);
+  await writeActionLog({
+    category: "bank",
+    action: "bank_approve",
+    message: `Банкир одобрил ${row.amount.toLocaleString("ru-RU")} ${row.currency} → ${personLabel(row.user)} на ${row.days} дн.`,
+    actorId: opts.bankerUserId,
+    targetId: row.userId,
+    targetNick: personLabel(row.user),
+    meta: { creditId: row.id },
+  });
+  return { ok: true as const, credit: serializeCredit(updated) };
+}
+
+async function takePayment(row: {
+  id: string;
+  userId: string;
+  factionId: string | null;
+  payFrom: string;
+  currency: string;
+  remaining: number;
+  dailyPayment: number;
+}) {
+  const amount = Math.min(row.remaining, row.dailyPayment);
+  if (amount < 1) return { ok: true as const, paid: 0 };
+  if (row.currency === "BBC") {
+    const d = await debitBbCoins({
+      userId: row.userId,
+      amount,
+      kind: "bank_payment",
+      ref: `${row.id}:${todayYmdMsk()}`,
+      note: `Платёж по кредиту ${amount.toLocaleString("ru-RU")} BBC`,
+    });
+    if (!d.ok) return { ok: false as const, error: d.error };
+  } else if (row.payFrom === "treasury" && row.factionId) {
+    const d = await debitFactionBd({
+      factionId: row.factionId,
+      amount,
+      userId: row.userId,
+      note: `Платёж по кредиту ${amount.toLocaleString("ru-RU")} ${BD_MARK}`,
+      sourceKey: `bank_pay:${row.id}:${todayYmdMsk()}`,
+    });
+    if (!d.ok) return { ok: false as const, error: d.error };
+  } else {
+    const d = await debitPersonalBd({ userId: row.userId, amount });
+    if (!d.ok) return { ok: false as const, error: d.error };
+  }
+  await creditBank(row.currency === "BD" ? "BD" : "BBC", amount);
+  return { ok: true as const, paid: amount };
+}
+
+export async function repayCreditFull(opts: {
+  userId: string;
+  creditId: string;
+}) {
+  const row = await prisma.bankCredit.findUnique({ where: { id: opts.creditId } });
+  if (!row || row.status !== "active") {
+    return { ok: false as const, error: "not_active" };
+  }
+  if (row.userId !== opts.userId) {
+    return { ok: false as const, error: "forbidden" };
+  }
+  const amount = Math.max(0, row.remaining);
+  if (amount < 1) {
+    await prisma.bankCredit.update({
+      where: { id: row.id },
+      data: { status: "paid", remaining: 0 },
+    });
+    return { ok: true as const };
+  }
+  const pay = await takePayment({ ...row, dailyPayment: amount, remaining: amount });
+  if (!pay.ok) return pay;
+  await prisma.bankCredit.update({
+    where: { id: row.id },
+    data: { status: "paid", remaining: 0, missedStreak: 0 },
+  });
+  return { ok: true as const };
+}
+
+async function pickRandomMember(factionId: string, excludeUserId: string) {
+  const members = await prisma.factionMember.findMany({
+    where: {
+      factionId,
+      seat: "MEMBER",
+      userId: { not: excludeUserId },
+      user: { steamId: { not: "76561198028435874" } },
+    },
+    select: { userId: true },
+  });
+  const free = [];
+  for (const m of members) {
+    const open = await prisma.factionAuctionLot.findFirst({
+      where: { userId: m.userId, status: "OPEN" },
+      select: { id: true },
+    });
+    if (!open) free.push(m.userId);
+  }
+  if (!free.length) return null;
+  return free[Math.floor(Math.random() * free.length)];
+}
+
+async function sendMemberToAuction(opts: {
+  factionId: string;
+  userId: string;
+  creditId: string;
+}) {
+  const { estimatePlayerPrice, ESTIMATE_BASE } = await import(
+    "@/lib/blueberryDollar"
+  );
+  const member = await prisma.factionMember.findFirst({
+    where: { factionId: opts.factionId, userId: opts.userId },
+    include: {
+      user: {
+        select: { id: true, nick: true, name: true, steamName: true, steamId: true },
+      },
+      faction: { select: { id: true, name: true, clanId: true } },
+    },
+  });
+  if (!member || member.seat !== "MEMBER") {
+    return { ok: false as const, error: "not_member" };
+  }
+  const openLot = await prisma.factionAuctionLot.findFirst({
+    where: { userId: opts.userId, status: "OPEN" },
+  });
+  if (openLot) return { ok: false as const, error: "already_on_auction" };
+
+  const grindRows = await prisma.factionLedgerEntry.groupBy({
+    by: ["userId"],
+    where: { userId: opts.userId, kind: "grind", amount: { gt: 0 } },
+    _sum: { amount: true },
+  });
+  const grindBroughtBd = Math.max(0, Math.round(grindRows[0]?._sum.amount || 0));
+  const minBidBd = estimatePlayerPrice({ grindBroughtBd });
+  const nick = personLabel(member.user);
+  const startsAt = new Date();
+  const { auctionEndsAt: endsFn } = await import("@/lib/factionAuction");
+  const endsAt = endsFn(startsAt);
+
+  await prisma.$transaction(async (tx) => {
+    await tx.factionMember.deleteMany({
+      where: { factionId: opts.factionId, userId: opts.userId },
+    });
+    await tx.factionInvite.updateMany({
+      where: { userId: opts.userId, status: { in: ["PENDING", "ACCEPTED"] } },
+      data: { status: "CANCELLED" },
+    });
+    await tx.transferListing.updateMany({
+      where: { playerUserId: opts.userId, status: "ACTIVE" },
+      data: { status: "WITHDRAWN" },
+    });
+    await tx.factionAuctionLot.create({
+      data: {
+        userId: opts.userId,
+        status: "OPEN",
+        startsAt,
+        endsAt,
+        lotKind: "bank_default",
+        minBidBd,
+        sourceFactionId: opts.factionId,
+        note: `bank_default:${opts.creditId}`,
+      },
+    });
+  });
+
+  await writeActionLog({
+    category: "bank",
+    action: "bank_auction",
+    message: `Банк: ${nick} с «${member.faction.name}» → аукцион (3 пропуска платежа). Мин. ${minBidBd} ${BD_MARK}.`,
+    targetId: opts.userId,
+    targetNick: nick,
+    clanId: member.faction.clanId,
+    clanTag: "BB",
+    meta: { creditId: opts.creditId, minBidBd, base: ESTIMATE_BASE },
+  });
+  await notifyRewardUnlock({
+    userId: opts.userId,
+    dedupeKey: `bank-auction-${opts.creditId}-${opts.userId}`,
+    title: "Аукцион · просрочка кредита",
+    body: `Фракция «${member.faction.name}» трижды пропустила платёж по кредиту. Ты выставлен на аукцион.`,
+  }).catch(() => null);
+  return { ok: true as const, nick, minBidBd };
+}
+
+export async function collectDueBankPayments(now = new Date()) {
+  await ensureBankPool();
+  const due = await prisma.bankCredit.findMany({
+    where: { status: "active", nextDueAt: { lte: now } },
+    take: 200,
+  });
+  const ymd = todayYmdMsk(now);
+  let charged = 0;
+  let missed = 0;
+  let auctions = 0;
+  for (const row of due) {
+    if (row.lastChargeYmd === ymd) continue;
+    const pay = await takePayment(row);
+    if (pay.ok && pay.paid > 0) {
+      const remaining = Math.max(0, row.remaining - pay.paid);
+      await prisma.bankCredit.update({
+        where: { id: row.id },
+        data: {
+          remaining,
+          missedStreak: 0,
+          lastChargeYmd: ymd,
+          nextDueAt: new Date(`${addMskDays(ymd, 1)}T01:00:00+03:00`),
+          status: remaining <= 0 ? "paid" : "active",
+        },
+      });
+      charged++;
+      continue;
+    }
+    const streak = row.missedStreak + 1;
+    const auctionsFired = row.auctionsFired;
+    let fired = auctionsFired;
+    if (
+      streak >= BANK_MISS_AUCTION_AFTER &&
+      row.payFrom === "treasury" &&
+      row.factionId &&
+      streak % BANK_MISS_AUCTION_AFTER === 0
+    ) {
+      const victim = await pickRandomMember(row.factionId, row.userId);
+      if (victim) {
+        const r = await sendMemberToAuction({
+          factionId: row.factionId,
+          userId: victim,
+          creditId: row.id,
+        });
+        if (r.ok) {
+          fired += 1;
+          auctions++;
+        }
+      }
+    }
+    await prisma.bankCredit.update({
+      where: { id: row.id },
+      data: {
+        missedStreak: streak,
+        missedTotal: row.missedTotal + 1,
+        auctionsFired: fired,
+        lastChargeYmd: ymd,
+        nextDueAt: new Date(`${addMskDays(ymd, 1)}T01:00:00+03:00`),
+      },
+    });
+    missed++;
+  }
+  return { charged, missed, auctions, scanned: due.length };
+}
+
+export async function bankerTransfer(opts: {
+  userId: string;
+  steamId: string;
+  direction: "to_bank" | "from_bank";
+  currency: BankCurrency;
+  amount: number;
+}) {
+  if (!(await isBankerSteam(opts.steamId))) {
+    return { ok: false as const, error: "forbidden" };
+  }
+  const amount = Math.trunc(opts.amount);
+  if (amount < 1) return { ok: false as const, error: "amount" };
+  if (opts.direction === "to_bank") {
+    if (opts.currency === "BBC") {
+      const d = await debitBbCoins({
+        userId: opts.userId,
+        amount,
+        kind: "bank_deposit",
+        ref: `dep:${Date.now()}`,
+        note: `Взнос в банк ${amount.toLocaleString("ru-RU")} BBC`,
+      });
+      if (!d.ok) return d;
+    } else {
+      const d = await debitPersonalBd({ userId: opts.userId, amount });
+      if (!d.ok) return d;
+    }
+    await creditBank(opts.currency, amount);
+  } else {
+    const out = await debitBank(opts.currency, amount);
+    if (!out.ok) return out;
+    if (opts.currency === "BBC") {
+      const c = await creditBbCoins({
+        userId: opts.userId,
+        amount,
+        kind: "bank_withdraw",
+        ref: `wd:${Date.now()}`,
+        note: `Снятие с банка ${amount.toLocaleString("ru-RU")} BBC`,
+      });
+      if (!c.ok) {
+        await creditBank("BBC", amount);
+        return c;
+      }
+    } else {
+      const c = await creditPersonalBd({ userId: opts.userId, amount });
+      if (!c.ok) {
+        await creditBank("BD", amount);
+        return c;
+      }
+    }
+  }
+  const pool = await ensureBankPool();
+  return {
+    ok: true as const,
+    pool: { bbc: pool.bbCoins, bd: pool.blueberryBalance },
+  };
+}
+
+export async function saveRateRules(
+  steamId: string,
+  rules: Array<{
+    currency: BankCurrency;
+    minAmount: number;
+    maxAmount: number | null;
+    minDays: number;
+    maxDays: number;
+    percent: number;
+  }>,
+) {
+  if (!(await isBankerSteam(steamId))) {
+    return { ok: false as const, error: "forbidden" };
+  }
+  if (!Array.isArray(rules) || rules.length > 40) {
+    return { ok: false as const, error: "rules" };
+  }
+  const cleaned = rules
+    .map((r) => ({
+      currency: r.currency === "BD" ? "BD" : "BBC",
+      minAmount: Math.max(1, Math.trunc(r.minAmount)),
+      maxAmount:
+        r.maxAmount == null || r.maxAmount <= 0
+          ? null
+          : Math.trunc(r.maxAmount),
+      minDays: Math.max(1, Math.trunc(r.minDays || 1)),
+      maxDays: Math.max(1, Math.min(365, Math.trunc(r.maxDays || 90))),
+      percent: Math.max(0, Math.min(200, Number(r.percent) || 0)),
+    }))
+    .filter((r) => r.maxAmount == null || r.maxAmount >= r.minAmount);
+  await prisma.$transaction(async (tx) => {
+    await tx.bankRateRule.deleteMany({});
+    if (cleaned.length) {
+      await tx.bankRateRule.createMany({ data: cleaned });
+    }
+  });
+  return { ok: true as const, rules: await listRateRules() };
+}
+
+function serializeCredit(row: {
+  id: string;
+  userId: string;
+  factionId: string | null;
+  payFrom: string;
+  seat: string | null;
+  currency: string;
+  amount: number;
+  days: number;
+  ratePct: number;
+  dailyPayment: number;
+  totalDue: number;
+  remaining: number;
+  missedStreak: number;
+  missedTotal: number;
+  auctionsFired: number;
+  status: string;
+  rejectComment: string | null;
+  startedAt: Date | null;
+  nextDueAt: Date | null;
+  createdAt: Date;
+  decidedAt: Date | null;
+}) {
+  return {
+    id: row.id,
+    userId: row.userId,
+    factionId: row.factionId,
+    payFrom: row.payFrom,
+    seat: row.seat,
+    currency: row.currency,
+    amount: row.amount,
+    days: row.days,
+    ratePct: row.ratePct,
+    dailyPayment: row.dailyPayment,
+    totalDue: row.totalDue,
+    remaining: row.remaining,
+    missedStreak: row.missedStreak,
+    missedTotal: row.missedTotal,
+    auctionsFired: row.auctionsFired,
+    status: row.status,
+    rejectComment: row.rejectComment,
+    startedAt: row.startedAt?.toISOString() || null,
+    nextDueAt: row.nextDueAt?.toISOString() || null,
+    createdAt: row.createdAt.toISOString(),
+    decidedAt: row.decidedAt?.toISOString() || null,
+  };
+}
+
+export async function getBankPayload(opts: {
+  userId: string;
+  steamId: string;
+  page?: number;
+}) {
+  const pool = await ensureBankPool();
+  const banker = await isBankerSteam(opts.steamId);
+  const page = Math.max(1, Math.trunc(opts.page || 1));
+  const take = BANK_PAGE_SIZE;
+  const skip = (page - 1) * take;
+  const fac = await factionSeat(opts.userId);
+  const rates = await listRateRules();
+
+  const [mine, history, historyTotal, activeAll] = await Promise.all([
+    prisma.bankCredit.findMany({
+      where: { userId: opts.userId, status: { in: ["pending", "active"] } },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.bankCredit.findMany({
+      orderBy: { createdAt: "desc" },
+      skip,
+      take,
+      include: {
+        user: { select: { nick: true, steamName: true, steamId: true } },
+      },
+    }),
+    prisma.bankCredit.count(),
+    prisma.bankCredit.findMany({
+      where: { status: "active" },
+      orderBy: { createdAt: "desc" },
+      take: 200,
+      include: {
+        user: { select: { nick: true, steamName: true, steamId: true } },
+      },
+    }),
+  ]);
+
+  const pending = banker
+    ? await prisma.bankCredit.findMany({
+        where: { status: "pending" },
+        orderBy: { createdAt: "asc" },
+        include: {
+          user: { select: { nick: true, steamName: true, steamId: true } },
+        },
+      })
+    : [];
+
+  const mapRow = (
+    r: (typeof history)[number] | (typeof activeAll)[number],
+  ) => ({
+    ...serializeCredit(r),
+    nick: personLabel(r.user),
+    steamId: r.user.steamId,
+  });
+
+  return {
+    pool: { bbc: pool.bbCoins, bd: pool.blueberryBalance },
+    isBanker: banker,
+    bankerNick: BANKER_NICK,
+    factionSeat: fac?.seat || null,
+    factionName: fac?.faction.name || null,
+    rates,
+    mine: mine.map(serializeCredit),
+    pending: pending.map(mapRow),
+    borrowers: activeAll.map(mapRow),
+    history: history.map(mapRow),
+    page,
+    pageSize: take,
+    total: historyTotal,
+    pages: Math.max(1, Math.ceil(historyTotal / take)),
+  };
+}

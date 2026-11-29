@@ -440,6 +440,18 @@ chmod 644 /etc/cron.d/bb-angel-steam-verify
 touch /var/log/bb-angel-steam-verify.log
 chmod 644 /var/log/bb-angel-steam-verify.log
 
+echo "==> bank daily collect cron (01:05 MSK)"
+chmod +x "$ROOT/scripts/collect_bank_cron.sh" || true
+cat >/etc/cron.d/bb-bank-collect <<EOF
+CRON_TZ=Europe/Moscow
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+5 1 * * * root flock -n /tmp/bb-bank-collect.lock bash $ROOT/scripts/collect_bank_cron.sh >>/var/log/bb-bank-collect.log 2>&1
+EOF
+chmod 644 /etc/cron.d/bb-bank-collect
+touch /var/log/bb-bank-collect.log
+chmod 644 /var/log/bb-bank-collect.log
+
 echo "==> night bets settle cron (01:02 MSK)"
 chmod +x "$ROOT/scripts/settle_night_bets_cron.sh" || true
 cat >/etc/cron.d/bb-night-bets-settle <<EOF

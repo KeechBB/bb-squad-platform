@@ -142,6 +142,8 @@ model User {
   auctionBidsPlaced          FactionAuctionBid[] @relation("AuctionBidder")
   bbCoinTxs                  BbCoinTx[]
   bbCoinOrders               BbCoinOrder[]
+  bankCredits                BankCredit[]
+  bankReviews                BankCredit[] @relation("BankReviewer")
   nickPatchStocks            NickPatchStock[]
   profileBgStocks            ProfileBgStock[]
   nickStyleStocks            NickStyleStock[]
@@ -1878,6 +1880,69 @@ model CaseSpinPending {
 
   @@index([userId, createdAt])
   @@index([batchId])
+}
+
+/// Банк площадки (Pymba): касса кредитов BBC / B$.
+model BankPool {
+  id               String    @id @default("global")
+  bbCoins          Int       @default(0)
+  blueberryBalance Int       @default(0)
+  seededAt         DateTime?
+  updatedAt        DateTime  @updatedAt
+}
+
+/// Ставки банкира: интервал суммы × срок → %.
+model BankRateRule {
+  id        String   @id @default(cuid())
+  /// BBC | BD
+  currency  String
+  minAmount Int
+  maxAmount Int?
+  minDays   Int      @default(1)
+  maxDays   Int      @default(90)
+  percent   Float
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([currency, minAmount])
+}
+
+/// Заявка / кредит. История не удаляется.
+model BankCredit {
+  id             String    @id @default(cuid())
+  userId         String
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  factionId      String?
+  /// personal | treasury
+  payFrom        String    @default("personal")
+  /// LEADER | DEPUTY | MEMBER
+  seat           String?
+  /// BBC | BD
+  currency       String
+  amount         Int
+  days           Int
+  ratePct        Float
+  dailyPayment   Int
+  totalDue       Int
+  remaining      Int       @default(0)
+  missedStreak   Int       @default(0)
+  missedTotal    Int       @default(0)
+  auctionsFired  Int       @default(0)
+  /// pending | rejected | active | paid | defaulted
+  status         String    @default("pending")
+  rejectComment  String?
+  decidedById    String?
+  decidedBy      User?     @relation("BankReviewer", fields: [decidedById], references: [id], onDelete: SetNull)
+  decidedAt      DateTime?
+  startedAt      DateTime?
+  nextDueAt      DateTime?
+  lastChargeYmd  String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
+  @@index([status, nextDueAt])
 }
 
 /// Прогноз на турнир. Один бланк на игрока. Верный ответ = 100 BB Points.
