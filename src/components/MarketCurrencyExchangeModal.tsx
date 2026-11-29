@@ -136,6 +136,8 @@ export function MarketCurrencyExchangeModal({
   const [bdSupply, setBdSupply] = useState(0);
   const [bbcCash, setBbcCash] = useState(0);
   const [bdCash, setBdCash] = useState(0);
+  const [bbcBank, setBbcBank] = useState(0);
+  const [bdBank, setBdBank] = useState(0);
   const [bbcAssets, setBbcAssets] = useState(0);
   const [bdAssets, setBdAssets] = useState(0);
   const [bbcBalance, setBbcBalance] = useState(0);
@@ -169,6 +171,8 @@ export function MarketCurrencyExchangeModal({
       setBdSupply(Number(data.bdSupply) || 0);
       setBbcCash(Number(data.bbcCash) || 0);
       setBdCash(Number(data.bdCash) || 0);
+      setBbcBank(Number(data.bbcBank) || 0);
+      setBdBank(Number(data.bdBank) || 0);
       setBbcAssets(Number(data.bbcAssets) || 0);
       setBdAssets(Number(data.bdAssets) || 0);
       setBbcBalance(Number(data.bbcBalance) || 0);
@@ -289,6 +293,8 @@ export function MarketCurrencyExchangeModal({
         setBdSupply(data.supply.bdSupply);
         setBbcCash(Number(data.supply.bbcCash) || 0);
         setBdCash(Number(data.supply.bdCash) || 0);
+        setBbcBank(Number(data.supply.bbcBank) || 0);
+        setBdBank(Number(data.supply.bdBank) || 0);
         setBbcAssets(Number(data.supply.bbcAssets) || 0);
         setBdAssets(Number(data.supply.bdAssets) || 0);
       }
@@ -338,10 +344,12 @@ export function MarketCurrencyExchangeModal({
               <div className="market-fx-rate-meta muted">
                 база {baseRate} при равных массах · налог {taxPct}% · масса BBC{" "}
                 {bbcSupply.toLocaleString("ru-RU")} (кэш{" "}
-                {bbcCash.toLocaleString("ru-RU")} + предметы{" "}
+                {bbcCash.toLocaleString("ru-RU")} + банк{" "}
+                {bbcBank.toLocaleString("ru-RU")} + предметы{" "}
                 {bbcAssets.toLocaleString("ru-RU")}) · масса ${" "}
                 {bdSupply.toLocaleString("ru-RU")} (кэш{" "}
-                {bdCash.toLocaleString("ru-RU")} + предметы{" "}
+                {bdCash.toLocaleString("ru-RU")} + банк{" "}
+                {bdBank.toLocaleString("ru-RU")} + предметы{" "}
                 {bdAssets.toLocaleString("ru-RU")})
               </div>
             </div>

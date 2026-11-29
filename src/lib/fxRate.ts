@@ -2,7 +2,8 @@
  * Курс Черничный доллар ($) ↔ BBC.
  * База: при равных массах валют 1 $ = 40 BBC.
  * Дальше rate = 40 × (BBC_supply / BD_supply).
- * Масса = кэш (кошельки + казны) + активы инвентаря (нашивки/фоны по цене продажи).
+ * Масса = кэш (кошельки + казны) + касса банка + активы инвентаря
+ * (нашивки/фоны/шрифты по цене продажи).
  * Keech не входит в массу (как в экономике маркета).
  * Налог 5% с обмена → FxTaxPool (не в массе; баланс видит только Keech).
  */
@@ -42,6 +43,9 @@ export type FxMoneySupply = {
   bdSupply: number;
   bbcCash: number;
   bdCash: number;
+  /** Касса банка площадки (BankPool). */
+  bbcBank: number;
+  bdBank: number;
   bbcAssets: number;
   bdAssets: number;
   /** BBC за 1 $ */
@@ -158,7 +162,7 @@ export async function readMoneySupply(
     return supplyCache.value;
   }
 
-  const [users, factions, assets] = await Promise.all([
+  const [users, factions, bank, assets] = await Promise.all([
     prisma.user.aggregate({
       where: excludeKeech(),
       _sum: { bbCoins: true, blueberryBalance: true },
@@ -166,21 +170,29 @@ export async function readMoneySupply(
     prisma.faction.aggregate({
       _sum: { blueberryBalance: true },
     }),
+    prisma.bankPool.findUnique({
+      where: { id: "global" },
+      select: { bbCoins: true, blueberryBalance: true },
+    }),
     inventoryAssetValue(),
   ]);
   const bbcCash = Math.max(0, users._sum.bbCoins || 0);
   const bdPersonal = Math.max(0, users._sum.blueberryBalance || 0);
   const bdTreasury = Math.max(0, factions._sum.blueberryBalance || 0);
   const bdCash = bdPersonal + bdTreasury;
+  const bbcBank = Math.max(0, bank?.bbCoins || 0);
+  const bdBank = Math.max(0, bank?.blueberryBalance || 0);
   const bbcAssets = Math.max(0, assets.bbc);
   const bdAssets = Math.max(0, assets.bd);
-  const bbcSupply = bbcCash + bbcAssets;
-  const bdSupply = bdCash + bdAssets;
+  const bbcSupply = bbcCash + bbcBank + bbcAssets;
+  const bdSupply = bdCash + bdBank + bdAssets;
   const value: FxMoneySupply = {
     bbcSupply,
     bdSupply,
     bbcCash,
     bdCash,
+    bbcBank,
+    bdBank,
     bbcAssets,
     bdAssets,
     rate: computeFxRate(bbcSupply, bdSupply),
@@ -542,6 +554,8 @@ export async function getFxExchangePayload(userId: string, steamId?: string | nu
     bdSupply: supply.bdSupply,
     bbcCash: supply.bbcCash,
     bdCash: supply.bdCash,
+    bbcBank: supply.bbcBank,
+    bdBank: supply.bdBank,
     bbcAssets: supply.bbcAssets,
     bdAssets: supply.bdAssets,
     bbcBalance,

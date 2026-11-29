@@ -15,6 +15,7 @@ import {
 import { personLabel, writeActionLog } from "@/lib/actionLog";
 import { BD_MARK } from "@/lib/blueberryDollar";
 import { notifyRewardUnlock } from "@/lib/rewardNotice";
+import { invalidateFxSupplyCache } from "@/lib/fxRate";
 
 export const BANK_SEED_BBC = 10_000_000;
 export const BANK_SEED_BD = 2_000_000;
@@ -223,6 +224,7 @@ async function debitBank(currency: BankCurrency, amount: number) {
         });
       }
     });
+    invalidateFxSupplyCache();
     return { ok: true as const };
   } catch (e) {
     const msg = e instanceof Error ? e.message : "";
@@ -246,6 +248,7 @@ async function creditBank(currency: BankCurrency, amount: number) {
       data: { blueberryBalance: { increment: n } },
     });
   }
+  invalidateFxSupplyCache();
 }
 
 export async function applyForCredit(opts: {
