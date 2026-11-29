@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-AGENT_VERSION = "2026-11-29-chat-cmds-v3.8"
+AGENT_VERSION = "2026-11-29-chat-cmds-v3.9"
 LISTEN_HOST = "127.0.0.1"
 LISTEN_PORT = 18765
 KEYS = ("TR1", "TR2", "TR3", "TR4", "TR5", "PB1")
@@ -63,10 +63,10 @@ ADMINS_BROADCAST = (
     "Админы всегда следят за сервером через бота. Пиши репорт: !r ник причина"
 )
 HELP_BROADCAST_PB1 = (
-    "Команды: !roll · !дудонька · !сдаться · !admins · !r ник причина · !help"
+    "Команды: !roll · !дудонька · !пиво · !сдаться · !admins · !r ник причина · !help"
 )
 HELP_BROADCAST_TR = (
-    "Команды: !roll · !дудонька · !GG · !admins · !r ник причина · !help"
+    "Команды: !roll · !дудонька · !пиво · !GG · !admins · !r ник причина · !help"
 )
 # Голосование: «+» за конец матча, «-» против (порог только по «+»).
 SKIP_NEED_YES = 25  # PB1 !сдаться
@@ -93,6 +93,7 @@ _seen_chat: dict[str, float] = {}
 _last_admins: dict[str, float] = {}
 _last_roll: dict[str, float] = {}
 _last_dudka: dict[str, float] = {}
+_last_pivo: dict[str, float] = {}
 _last_report: dict[str, float] = {}
 _last_help: dict[str, float] = {}
 _last_skip_start: dict[str, float] = {}
@@ -732,6 +733,20 @@ def maybe_reply_dudka(key: str, steam_id: str, name: str, worker: KeyWorker) -> 
         _cmd_cooldown_clear(_last_dudka, sid)
 
 
+def maybe_reply_pivo(key: str, steam_id: str, name: str, worker: KeyWorker) -> None:
+    sid = steam_id or f"name:{name}"
+    if not _cmd_cooldown(_last_pivo, sid, 10.0):
+        return
+    n = random.randint(1, 100)
+    msg = f"Игрок {name} выпил {n} кружек пива"
+    try:
+        reply = _announce(key, msg, worker)
+        _admins_log(f"{key} pivo steam={steam_id} name={name!r} n={n} reply={str(reply)[:80]!r}")
+    except Exception as exc:
+        _admins_log(f"{key} PIVO-FAIL steam={steam_id} err={exc}")
+        _cmd_cooldown_clear(_last_pivo, sid)
+
+
 def _skip_clear(key: str) -> None:
     with _skip_lock:
         _skip_votes.pop(key, None)
@@ -1090,6 +1105,14 @@ def handle_chat(key: str, body: str, worker: KeyWorker) -> None:
     if low_head == "!дудонька" or low == "!дудонька":
         threading.Thread(
             target=maybe_reply_dudka,
+            args=(key, steam_id, name, worker),
+            daemon=True,
+        ).start()
+        return
+
+    if low_head == "!пиво" or low == "!пиво":
+        threading.Thread(
+            target=maybe_reply_pivo,
             args=(key, steam_id, name, worker),
             daemon=True,
         ).start()
