@@ -2849,8 +2849,22 @@ def _parse_roster_payload(data: dict) -> dict:
             )
     staff = data.get("staff") if isinstance(data.get("staff"), dict) else {}
     health = data.get("health") if isinstance(data.get("health"), dict) else {}
+    people = parse_player_rows(data.get("players") or "")
+    # Если ListSquads пустой/упал — всё равно покажем людей по Team ID из ListPlayers.
+    if not teams and people:
+        for person in people:
+            tid = str(person.get("team") or "")
+            if tid not in ("1", "2") or tid in teams:
+                continue
+            teams[tid] = {
+                "id": tid,
+                "name": f"Команда {tid}",
+                "tickets": 0,
+                "squads": [],
+                "loose": [],
+            }
     by_squad = {(team["id"], squad["id"]): squad for team in teams.values() for squad in team["squads"]}
-    for person in parse_player_rows(data.get("players") or ""):
+    for person in people:
         team = teams.get(person["team"])
         if not team:
             continue

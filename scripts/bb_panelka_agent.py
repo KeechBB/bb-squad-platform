@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-AGENT_VERSION = "2026-11-29-chat-cmds-v3.11"
+AGENT_VERSION = "2026-11-29-chat-cmds-v3.12"
 LISTEN_HOST = "127.0.0.1"
 LISTEN_PORT = 18765
 KEYS = ("TR1", "TR2", "TR3", "TR4", "TR5", "PB1")
@@ -1303,11 +1303,10 @@ def do_roster(key: str, light: bool = True) -> dict[str, Any]:
     t0 = time.time()
 
     def _fetch() -> dict[str, Any]:
-        # Short timeout: never sit on listen for 15s+ while !roll pile up.
-        players_text = source_rcon(key, "ListPlayers", timeout=4.0)
-        squads_text = ""
-        if not light:
-            squads_text = source_rcon(key, "ListSquads", timeout=4.0)
+        # ListSquads обязателен: без него панелька рисует «пустые команды».
+        # Короткие таймауты — очередь chat-bcast не должна голодать.
+        players_text = source_rcon(key, "ListPlayers", timeout=5.0)
+        squads_text = source_rcon(key, "ListSquads", timeout=5.0)
         steams = re.findall(r"steam:\s*(7656\d{13})", players_text, re.I)
         return {
             "ok": True,
