@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-AGENT_VERSION = "2026-11-29-chat-cmds-v1"
+AGENT_VERSION = "2026-11-29-chat-cmds-v2"
 LISTEN_HOST = "127.0.0.1"
 LISTEN_PORT = 18765
 KEYS = ("TR1", "TR2", "TR3", "TR4", "TR5", "PB1")
@@ -61,6 +61,12 @@ BLOCKED_CMDS = re.compile(
 ADMINS_BROADCAST = (
     "Админы всегда следят за сервером через бота. Пиши репорт: !r ник причина"
 )
+HELP_BROADCAST = (
+    "Команды: !roll · !дудонька · !сдаться · !admins · !r ник причина · !help"
+)
+# Голосование !сдаться: нужно столько «+» (минус «-» не отменяет порог, только в счётчике).
+SKIP_NEED_YES = 25
+SKIP_TTL_SEC = 120.0
 
 P0 = 0
 P1 = 1
@@ -70,8 +76,14 @@ _chat_lock = threading.Lock()
 _seen_chat: dict[str, float] = {}
 _last_admins: dict[str, float] = {}
 _last_roll: dict[str, float] = {}
+_last_dudka: dict[str, float] = {}
 _last_report: dict[str, float] = {}
+_last_help: dict[str, float] = {}
+_last_skip_start: dict[str, float] = {}
 _cmd_cd_lock = threading.Lock()
+_skip_lock = threading.Lock()
+# key -> {plus: set[steam], minus: set[steam], started: float, by: str, last_status: float}
+_skip_votes: dict[str, dict[str, Any]] = {}
 
 _metrics_lock = threading.Lock()
 _metrics: dict[str, Any] = {
@@ -477,22 +489,40 @@ def _resolve_nick_steam(key: str, nick: str) -> str:
     return ""
 
 
+def _announce(key: str, msg: str, worker: KeyWorker, timeout: float = 15) -> str:
+    """Yellow server message. Squad has no 'chat-only yellow' over RCON — AdminBroadcast."""
+    text = _safe_rcon_text(msg, 200)
+
+    def _send() -> str:
+        return source_rcon(key, f"AdminBroadcast {text}")
+
+    return worker.submit(P0, _send, timeout=timeout)
+
+
 def maybe_reply_admins(key: str, steam_id: str, name: str, worker: KeyWorker) -> None:
     if not steam_id:
         return
     if not _cmd_cooldown(_last_admins, steam_id, 30.0):
         return
-    msg = _safe_rcon_text(ADMINS_BROADCAST, 200)
-
-    def _send() -> str:
-        return source_rcon(key, f"AdminBroadcast {msg}")
-
     try:
-        reply = worker.submit(P0, _send, timeout=15)
+        reply = _announce(key, ADMINS_BROADCAST, worker)
         _admins_log(f"{key} admins steam={steam_id} name={name!r} reply={str(reply)[:120]!r}")
     except Exception as exc:
         _admins_log(f"{key} ADMINS-FAIL steam={steam_id} err={exc}")
         _cmd_cooldown_clear(_last_admins, steam_id)
+
+
+def maybe_reply_help(key: str, steam_id: str, name: str, worker: KeyWorker) -> None:
+    if not steam_id:
+        return
+    if not _cmd_cooldown(_last_help, steam_id, 15.0):
+        return
+    try:
+        reply = _announce(key, HELP_BROADCAST, worker)
+        _admins_log(f"{key} help steam={steam_id} name={name!r} reply={str(reply)[:80]!r}")
+    except Exception as exc:
+        _admins_log(f"{key} HELP-FAIL steam={steam_id} err={exc}")
+        _cmd_cooldown_clear(_last_help, steam_id)
 
 
 def maybe_reply_roll(key: str, steam_id: str, name: str, worker: KeyWorker) -> None:
@@ -501,17 +531,187 @@ def maybe_reply_roll(key: str, steam_id: str, name: str, worker: KeyWorker) -> N
     if not _cmd_cooldown(_last_roll, steam_id, 8.0):
         return
     n = random.randint(1, 100)
-    msg = _safe_rcon_text(f"{name} — {n} (1–100)", 120)
-
-    def _send() -> str:
-        return source_rcon(key, f"AdminBroadcast {msg}")
-
+    msg = f"{name} — {n} (1–100)"
     try:
-        reply = worker.submit(P0, _send, timeout=15)
+        reply = _announce(key, msg, worker)
         _admins_log(f"{key} roll steam={steam_id} name={name!r} n={n} reply={str(reply)[:80]!r}")
     except Exception as exc:
         _admins_log(f"{key} ROLL-FAIL steam={steam_id} err={exc}")
         _cmd_cooldown_clear(_last_roll, steam_id)
+
+
+def maybe_reply_dudka(key: str, steam_id: str, name: str, worker: KeyWorker) -> None:
+    if not steam_id:
+        return
+    if not _cmd_cooldown(_last_dudka, steam_id, 10.0):
+        return
+    n = random.randint(1, 50)
+    msg = f"У игрока {name} Дудонька {n} см"
+    try:
+        reply = _announce(key, msg, worker)
+        _admins_log(f"{key} dudka steam={steam_id} name={name!r} n={n} reply={str(reply)[:80]!r}")
+    except Exception as exc:
+        _admins_log(f"{key} DUDKA-FAIL steam={steam_id} err={exc}")
+        _cmd_cooldown_clear(_last_dudka, steam_id)
+
+
+def _skip_clear(key: str) -> None:
+    with _skip_lock:
+        _skip_votes.pop(key, None)
+
+
+def _skip_snapshot(key: str) -> dict[str, Any] | None:
+    with _skip_lock:
+        vote = _skip_votes.get(key)
+        if not vote:
+            return None
+        return {
+            "plus": set(vote["plus"]),
+            "minus": set(vote["minus"]),
+            "started": float(vote["started"]),
+            "by": str(vote.get("by") or ""),
+            "last_status": float(vote.get("last_status") or 0),
+        }
+
+
+def _skip_status_line(plus_n: int, minus_n: int) -> str:
+    return (
+        f"Голос за сдачу карты: ЗА {plus_n} / ПРОТИВ {minus_n} "
+        f"(нужно {SKIP_NEED_YES} за). Пиши + или -"
+    )
+
+
+def maybe_start_skip(key: str, steam_id: str, name: str, worker: KeyWorker) -> None:
+    if not steam_id:
+        return
+    if not _cmd_cooldown(_last_skip_start, steam_id, 20.0):
+        return
+    now = time.time()
+    busy_plus = busy_minus = 0
+    started_fresh = False
+    with _skip_lock:
+        cur = _skip_votes.get(key)
+        if cur and now - float(cur["started"]) < SKIP_TTL_SEC:
+            busy_plus = len(cur["plus"])
+            busy_minus = len(cur["minus"])
+        else:
+            _skip_votes[key] = {
+                "plus": {steam_id},
+                "minus": set(),
+                "started": now,
+                "by": name,
+                "last_status": 0.0,
+            }
+            started_fresh = True
+
+    if not started_fresh:
+        _cmd_cooldown_clear(_last_skip_start, steam_id)
+        try:
+            _announce(
+                key,
+                f"Голосование уже идёт. {_skip_status_line(busy_plus, busy_minus)}",
+                worker,
+            )
+        except Exception as exc:
+            _admins_log(f"{key} SKIP-BUSY-FAIL err={exc}")
+        return
+
+    try:
+        _announce(
+            key,
+            f"{name} предложил сдаться. {_skip_status_line(1, 0)}",
+            worker,
+        )
+        _admins_log(f"{key} skip-start by={steam_id}/{name!r}")
+    except Exception as exc:
+        _admins_log(f"{key} SKIP-START-FAIL err={exc}")
+        _skip_clear(key)
+        _cmd_cooldown_clear(_last_skip_start, steam_id)
+        return
+
+    _skip_maybe_finish(key, worker)
+
+
+def _skip_maybe_finish(key: str, worker: KeyWorker) -> None:
+    snap = _skip_snapshot(key)
+    if not snap:
+        return
+    plus_n = len(snap["plus"])
+    minus_n = len(snap["minus"])
+    age = time.time() - snap["started"]
+    if age >= SKIP_TTL_SEC:
+        _skip_clear(key)
+        try:
+            _announce(
+                key,
+                f"Голосование за сдачу окончено: ЗА {plus_n} / ПРОТИВ {minus_n}. Карта продолжается.",
+                worker,
+            )
+        except Exception as exc:
+            _admins_log(f"{key} SKIP-EXPIRE-FAIL err={exc}")
+        return
+    if plus_n < SKIP_NEED_YES:
+        return
+    _skip_clear(key)
+    try:
+        _announce(
+            key,
+            f"Набрано {plus_n} за сдачу (порог {SKIP_NEED_YES}). Завершаю матч.",
+            worker,
+        )
+        # Keech explicitly authorized EndMatch via !сдаться vote (2026-11-29).
+        def _end() -> str:
+            return source_rcon(key, "AdminEndMatch")
+
+        reply = worker.submit(P0, _end, timeout=20)
+        _admins_log(f"{key} SKIP-ENDMATCH plus={plus_n} minus={minus_n} reply={str(reply)[:120]!r}")
+    except Exception as exc:
+        _admins_log(f"{key} SKIP-ENDMATCH-FAIL err={exc}")
+
+
+def maybe_skip_ballot(
+    key: str,
+    steam_id: str,
+    name: str,
+    yes: bool,
+    worker: KeyWorker,
+) -> None:
+    if not steam_id:
+        return
+    now = time.time()
+    with _skip_lock:
+        vote = _skip_votes.get(key)
+        if not vote:
+            return
+        if now - float(vote["started"]) >= SKIP_TTL_SEC:
+            expired = True
+        else:
+            expired = False
+            if yes:
+                vote["minus"].discard(steam_id)
+                vote["plus"].add(steam_id)
+            else:
+                vote["plus"].discard(steam_id)
+                vote["minus"].add(steam_id)
+            plus_n = len(vote["plus"])
+            minus_n = len(vote["minus"])
+            # status broadcast at most every 8s unless near/over threshold
+            do_status = False
+            if plus_n >= SKIP_NEED_YES or now - float(vote.get("last_status") or 0) >= 8.0:
+                vote["last_status"] = now
+                do_status = True
+
+    if expired:
+        _skip_maybe_finish(key, worker)
+        return
+
+    if do_status:
+        try:
+            _announce(key, _skip_status_line(plus_n, minus_n), worker)
+        except Exception as exc:
+            _admins_log(f"{key} SKIP-STATUS-FAIL err={exc}")
+
+    _skip_maybe_finish(key, worker)
 
 
 def maybe_handle_report(
@@ -601,7 +801,19 @@ def handle_chat(key: str, body: str, worker: KeyWorker) -> None:
         }
     )
     bang = _normalize_bang(text)
-    low_head = bang.lower().split(None, 1)[0] if bang else ""
+    low = bang.lower().strip()
+    low_head = low.split(None, 1)[0] if low else ""
+    plain = text.strip()
+
+    # Голосование !сдаться: только «+» / «-» в чат
+    if plain in ("+", "＋", "-", "−", "—", "–"):
+        yes = plain in ("+", "＋")
+        threading.Thread(
+            target=maybe_skip_ballot,
+            args=(key, steam_id, name, yes, worker),
+            daemon=True,
+        ).start()
+        return
 
     if is_admins_command(text):
         threading.Thread(
@@ -611,9 +823,33 @@ def handle_chat(key: str, body: str, worker: KeyWorker) -> None:
         ).start()
         return
 
-    if low_head in ("!roll", "roll") or bang.lower().strip() in ("!roll", "roll"):
+    if low_head in ("!help", "help") or low in ("!help", "help"):
+        threading.Thread(
+            target=maybe_reply_help,
+            args=(key, steam_id, name, worker),
+            daemon=True,
+        ).start()
+        return
+
+    if low_head in ("!roll", "roll") or low in ("!roll", "roll"):
         threading.Thread(
             target=maybe_reply_roll,
+            args=(key, steam_id, name, worker),
+            daemon=True,
+        ).start()
+        return
+
+    if low_head in ("!дудонька", "дудонька") or low in ("!дудонька", "дудонька"):
+        threading.Thread(
+            target=maybe_reply_dudka,
+            args=(key, steam_id, name, worker),
+            daemon=True,
+        ).start()
+        return
+
+    if low_head in ("!сдаться", "сдаться") or low in ("!сдаться", "сдаться"):
+        threading.Thread(
+            target=maybe_start_skip,
             args=(key, steam_id, name, worker),
             daemon=True,
         ).start()
