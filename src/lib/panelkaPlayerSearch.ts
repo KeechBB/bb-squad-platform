@@ -1,6 +1,7 @@
 /**
  * Поиск игроков панели: ник / Steam ID по всем, кто заходил (сессии + история ников).
  * Индекс на диске + in-memory; fuzzy через foldSearch (латиница≈кириллица).
+ * В выдаче — ник с клан-тегом, если такой видели.
  */
 import fs from "fs";
 import path from "path";
@@ -9,9 +10,10 @@ import { foldSearch, fuzzyScore } from "@/lib/adminFuzzyList";
 import { cleanNick, nickKeyOf, recordSteamNick } from "@/lib/steamNickHistory";
 
 const STEAM_RE = /^7656\d{13}$/;
-const INDEX_REL = path.join("data", "cache", "panelka-player-search-index.json");
+const INDEX_REL = path.join("data", "cache", "panelka-player-search-index-v2.json");
 const TTL_MS = 30 * 60_000;
 const MAX_ROWS = 80_000;
+const MAX_ALIASES = 12;
 
 export type PanelkaSearchHit = {
   steamId: string;
@@ -20,10 +22,12 @@ export type PanelkaSearchHit = {
   lastSeenAt: string | null;
 };
 
+type Alias = { nick: string; seen: number };
+
 type IndexRow = {
   steamId: string;
   nick: string;
-  nickFold: string;
+  aliases: Alias[];
   lastSeenAt: number;
 };
 
@@ -38,6 +42,22 @@ let rebuildLock: Promise<IndexDoc> | null = null;
 
 function indexPath(): string {
   return path.join(process.cwd(), INDEX_REL);
+}
+
+function hasClanTag(nick: string): boolean {
+  const s = String(nick || "");
+  return (
+    /\[[^\]]{1,16}\]/.test(s) ||
+    /↯[^↯]{1,16}↯/.test(s) ||
+    /『[^』]{1,16}』/.test(s)
+  );
+}
+
+function pickDisplayNick(aliases: Alias[], latest: string): string {
+  const tagged = aliases.filter((a) => hasClanTag(a.nick));
+  if (!tagged.length) return latest || aliases[0]?.nick || "";
+  tagged.sort((a, b) => b.seen - a.seen);
+  return tagged[0].nick;
 }
 
 function readDisk(): IndexDoc | null {
@@ -73,20 +93,32 @@ function upsertMap(
   const nick = cleanNick(nickRaw);
   if (!nick || nickKeyOf(nick).length < 1) return;
   const prev = map.get(steamId);
-  if (!prev || seenMs >= prev.lastSeenAt) {
+  if (!prev) {
     map.set(steamId, {
       steamId,
       nick,
-      nickFold: foldSearch(nick),
+      aliases: [{ nick, seen: seenMs }],
       lastSeenAt: seenMs,
     });
+    return;
   }
+  const key = nickKeyOf(nick);
+  const aliases = prev.aliases.filter((a) => nickKeyOf(a.nick) !== key);
+  aliases.push({ nick, seen: seenMs });
+  aliases.sort((a, b) => b.seen - a.seen);
+  if (aliases.length > MAX_ALIASES) aliases.length = MAX_ALIASES;
+  const lastSeenAt = Math.max(prev.lastSeenAt, seenMs);
+  map.set(steamId, {
+    steamId,
+    nick: pickDisplayNick(aliases, aliases[0]?.nick || nick),
+    aliases,
+    lastSeenAt,
+  });
 }
 
 async function buildIndex(): Promise<IndexDoc> {
   const map = new Map<string, IndexRow>();
 
-  // 1) История ников — все варианты, берём самый свежий как основной ник
   const hist = await prisma.steamNickHistory.findMany({
     select: { steamId: true, nick: true, lastSeenAt: true },
     take: MAX_ROWS,
@@ -95,14 +127,13 @@ async function buildIndex(): Promise<IndexDoc> {
     upsertMap(map, h.steamId, h.nick, h.lastSeenAt.getTime());
   }
 
-  // 2) Сессии серверов — кто когда-либо заходил
   const sessions = await prisma.$queryRawUnsafe<
     { steamId: string; nickAtJoin: string | null; joinedAt: Date }[]
   >(
-    `SELECT DISTINCT ON ("steamId") "steamId", "nickAtJoin", "joinedAt"
+    `SELECT "steamId", "nickAtJoin", MAX("joinedAt") AS "joinedAt"
      FROM "SquadServerSession"
      WHERE "steamId" LIKE '7656%' AND "nickAtJoin" IS NOT NULL AND "nickAtJoin" <> ''
-     ORDER BY "steamId", "joinedAt" DESC
+     GROUP BY "steamId", "nickAtJoin"
      LIMIT ${MAX_ROWS}`,
   );
   for (const s of sessions) {
@@ -111,7 +142,6 @@ async function buildIndex(): Promise<IndexDoc> {
     }
   }
 
-  // 3) EOS↔Steam карта
   const eos = await prisma.squadEosSteamMap.findMany({
     where: { nick: { not: null } },
     select: { steamId: true, nick: true, updatedAt: true },
@@ -121,7 +151,6 @@ async function buildIndex(): Promise<IndexDoc> {
     if (e.nick) upsertMap(map, e.steamId, e.nick, e.updatedAt.getTime());
   }
 
-  // 4) Аккаунты сайта
   const users = await prisma.user.findMany({
     where: { steamId: { startsWith: "7656" } },
     select: {
@@ -141,6 +170,10 @@ async function buildIndex(): Promise<IndexDoc> {
     if (nick) upsertMap(map, u.steamId, nick, seen);
   }
 
+  for (const row of map.values()) {
+    row.nick = pickDisplayNick(row.aliases, row.nick);
+  }
+
   const rows = [...map.values()].sort((a, b) => b.lastSeenAt - a.lastSeenAt);
   const doc: IndexDoc = {
     updatedAt: Date.now(),
@@ -150,11 +183,12 @@ async function buildIndex(): Promise<IndexDoc> {
   writeDisk(doc);
   mem = doc;
 
-  // Фоном докинем свежие ники из сессий в SteamNickHistory (не блокируем поиск)
   void (async () => {
     for (const s of sessions.slice(0, 5000)) {
       if (s.nickAtJoin) {
-        await recordSteamNick(s.steamId, s.nickAtJoin, "session").catch(() => undefined);
+        await recordSteamNick(s.steamId, s.nickAtJoin, "session").catch(
+          () => undefined,
+        );
       }
     }
   })();
@@ -176,6 +210,15 @@ async function getIndex(force = false): Promise<IndexDoc> {
     rebuildLock = null;
   });
   return rebuildLock;
+}
+
+function rowScore(r: IndexRow, q: string): number {
+  let best = r.steamId.includes(q) ? 70 : 0;
+  best = Math.max(best, fuzzyScore(r.nick, q));
+  for (const a of r.aliases) {
+    best = Math.max(best, fuzzyScore(a.nick, q));
+  }
+  return best;
 }
 
 export async function searchPanelkaPlayers(
@@ -210,9 +253,7 @@ export async function searchPanelkaPlayers(
 
   const scored: PanelkaSearchHit[] = [];
   for (const r of index.rows) {
-    const byNick = fuzzyScore(r.nick, q);
-    const bySteam = r.steamId.includes(q) ? 70 : 0;
-    const score = Math.max(byNick, bySteam);
+    const score = rowScore(r, q);
     if (score <= 0) continue;
     scored.push({
       steamId: r.steamId,
