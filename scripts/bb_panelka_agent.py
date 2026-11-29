@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-AGENT_VERSION = "2026-11-29-chat-cmds-v3.7"
+AGENT_VERSION = "2026-11-29-chat-cmds-v3.8"
 LISTEN_HOST = "127.0.0.1"
 LISTEN_PORT = 18765
 KEYS = ("TR1", "TR2", "TR3", "TR4", "TR5", "PB1")
@@ -278,13 +278,18 @@ def source_rcon(
         last_exc: Exception | None = None
         # Broadcasts: never open a second RCON login — that kills chat listen and
         # the next players' !дудонька / !roll vanish until reconnect.
-        attempts = 5 if is_broadcast else 2
+        attempts = 4 if is_broadcast else 2
+        exec_timeout = min(timeout, 3.5) if is_broadcast else timeout
         for _attempt in range(attempts):
             try:
-                return worker.exec_on_listen(cmd, timeout=timeout)
+                return worker.exec_on_listen(
+                    cmd,
+                    timeout=exec_timeout,
+                    urgent=is_broadcast,
+                )
             except Exception as exc:
                 last_exc = exc
-                time.sleep(0.45 if is_broadcast else 0.35)
+                time.sleep(0.25 if is_broadcast else 0.35)
         if is_broadcast:
             _admins_log(
                 f"{key} broadcast-listen-fail (no exclusive): "
@@ -371,13 +376,42 @@ class KeyWorker:
                 return
             pending["done"].set()
 
-    def exec_on_listen(self, cmd: str, timeout: float = 6.0) -> str:
-        """Send command on the persistent Source-RCON chat socket (matched by req id)."""
-        with self._exec_gate:
+    def exec_on_listen(
+        self,
+        cmd: str,
+        timeout: float = 6.0,
+        *,
+        urgent: bool = False,
+    ) -> str:
+        """Send command on the persistent Source-RCON chat socket (matched by req id).
+
+        urgent=True (chat AdminBroadcast): don't wait forever behind ListPlayers —
+        preempt by breaking the listen socket so chat cmds stay alive.
+        """
+        gate_wait = 0.85 if urgent else 25.0
+        got = self._exec_gate.acquire(timeout=gate_wait)
+        if not got and urgent:
+            # Roster/ListPlayers hogging the gate — drop socket so it aborts.
+            _admins_log(f"{self.key} preempt-listen for chat broadcast")
+            self._finish_pending("preempt")
+            self._break_sock()
+            got = self._exec_gate.acquire(timeout=3.0)
+        if not got:
+            raise TimeoutError("exec gate busy")
+        try:
             with self._sock_lock:
                 sock = self._sock
             if sock is None:
-                raise RuntimeError("listen socket down")
+                # Brief wait for reconnect after preempt / flap
+                if urgent:
+                    for _ in range(12):
+                        time.sleep(0.15)
+                        with self._sock_lock:
+                            sock = self._sock
+                        if sock is not None:
+                            break
+                if sock is None:
+                    raise RuntimeError("listen socket down")
             with self._seq_lock:
                 self._rcon_count = (self._rcon_count + 1) & 0x7FFFFFFF
                 if self._rcon_count < 2:
@@ -405,6 +439,8 @@ class KeyWorker:
             if not ok and not parts:
                 raise TimeoutError("listen rcon timeout")
             return "".join(parts)
+        finally:
+            self._exec_gate.release()
 
     def _run(self) -> None:
         while True:
@@ -625,14 +661,19 @@ def _resolve_nick_steam(key: str, nick: str) -> str:
     return ""
 
 
+_announce_lock = threading.Lock()
+
+
 def _announce(key: str, msg: str, worker: KeyWorker, timeout: float = 15) -> str:
-    """Yellow server message. Squad has no 'chat-only yellow' over RCON — AdminBroadcast."""
+    """Yellow server message via listen socket — never waits behind ListPlayers queue.
+
+    Squad has no 'chat-only yellow' over RCON — AdminBroadcast.
+    """
     text = _safe_rcon_text(msg, 200)
-
-    def _send() -> str:
-        return source_rcon(key, f"AdminBroadcast {text}")
-
-    return worker.submit(P0, _send, timeout=timeout)
+    cmd = f"AdminBroadcast {text}"
+    # Serialize chat replies; bypass PriorityQueue so roster P1 can't starve !roll.
+    with _announce_lock:
+        return source_rcon(key, cmd, timeout=min(timeout, 4.0))
 
 
 def maybe_reply_admins(key: str, steam_id: str, name: str, worker: KeyWorker) -> None:
@@ -1143,7 +1184,8 @@ def read_chat(key: str) -> list[dict[str, Any]]:
 
 def do_roster(key: str, light: bool = True) -> dict[str, Any]:
     worker = WORKERS[key]
-    cache_ttl = 4.0
+    # Longer cache — ListPlayers on full PB1 blocks chat listen for many seconds.
+    cache_ttl = 12.0
     if worker._roster_cache and time.time() - worker._roster_cache[0] < cache_ttl:
         cached = dict(worker._roster_cache[1])
         cached["cached"] = True
@@ -1152,8 +1194,11 @@ def do_roster(key: str, light: bool = True) -> dict[str, Any]:
     t0 = time.time()
 
     def _fetch() -> dict[str, Any]:
-        players_text = source_rcon(key, "ListPlayers")
-        squads_text = source_rcon(key, "ListSquads")
+        # Short timeout: never sit on listen for 15s+ while !roll pile up.
+        players_text = source_rcon(key, "ListPlayers", timeout=4.0)
+        squads_text = ""
+        if not light:
+            squads_text = source_rcon(key, "ListSquads", timeout=4.0)
         steams = re.findall(r"steam:\s*(7656\d{13})", players_text, re.I)
         return {
             "ok": True,
@@ -1167,7 +1212,7 @@ def do_roster(key: str, light: bool = True) -> dict[str, Any]:
         }
 
     try:
-        data = worker.submit(P1, _fetch, timeout=18)
+        data = worker.submit(P1, _fetch, timeout=10)
         ms = int((time.time() - t0) * 1000)
         data["ms"] = ms
         data["cached"] = False
@@ -1176,6 +1221,13 @@ def do_roster(key: str, light: bool = True) -> dict[str, Any]:
         return data
     except Exception as exc:
         _metric("roster_fail", key=key)
+        # Prefer stale roster over empty — avoids stampede retries killing chat.
+        if worker._roster_cache:
+            stale = dict(worker._roster_cache[1])
+            stale["cached"] = True
+            stale["stale"] = True
+            stale["error"] = str(exc)
+            return stale
         return {"ok": False, "error": str(exc)}
 
 
