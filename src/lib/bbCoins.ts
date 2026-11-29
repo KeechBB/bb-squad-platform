@@ -140,6 +140,20 @@ export async function ensureTournamentBbCoinGrant(opts: {
   if (!amount) {
     return { granted: 0, balance: await getBbCoinBalance(opts.userId) };
   }
+  const existing = await prisma.bbCoinTx.findUnique({
+    where: {
+      userId_kind_ref: {
+        userId: opts.userId,
+        kind: "tournament_grant",
+        ref: opts.tournamentId,
+      },
+    },
+    select: { id: true },
+  });
+  if (existing) {
+    // Уже зачислено раньше — не показывать плашку в магазине снова.
+    return { granted: 0, balance: await getBbCoinBalance(opts.userId) };
+  }
   const res = await creditBbCoins({
     userId: opts.userId,
     amount,
