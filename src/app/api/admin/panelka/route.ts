@@ -158,6 +158,13 @@ export async function GET(req: Request) {
       const data = await runPanelka(["leaves", key], 8000);
       return NextResponse.json(data);
     }
+    if (op === "player-search") {
+      const q = url.searchParams.get("q") || "";
+      const limit = Number(url.searchParams.get("limit") || 25);
+      const { searchPanelkaPlayers } = await import("@/lib/panelkaPlayerSearch");
+      const data = await searchPanelkaPlayers(q, limit);
+      return NextResponse.json({ ok: true, ...data });
+    }
     if (op === "layers") {
       const data = await runPanelka(["layers"], 45000);
       return NextResponse.json(data);

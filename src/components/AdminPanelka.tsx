@@ -206,6 +206,14 @@ export function AdminPanelka({
   const [modsOpen, setModsOpen] = useState(() => initialPlace.modsOpen);
   const [leavesOpen, setLeavesOpen] = useState(true);
   const [leaves, setLeaves] = useState<LeaveRow[]>([]);
+  const [searchOpen, setSearchOpen] = useState(true);
+  const [searchQ, setSearchQ] = useState("");
+  const [searchHits, setSearchHits] = useState<
+    { steamId: string; nick: string; score: number; lastSeenAt: string | null }[]
+  >([]);
+  const [searchBusy, setSearchBusy] = useState(false);
+  const [searchMeta, setSearchMeta] = useState<{ indexed: number } | null>(null);
+  const searchTimer = useRef<number | null>(null);
   const restoreScrollY = useRef(initialPlace.scrollY);
   const didRestoreScroll = useRef(false);
   const paintCacheRef = useRef<Map<string, { rights?: string; clanColor?: string | null }>>(
@@ -952,6 +960,112 @@ export function AdminPanelka({
         ) : null}
 
         {current ? (
+          <div className="panelka-search panelka-mods-fold">
+            <button
+              type="button"
+              className={`panelka-fold-head${searchOpen ? " is-open" : ""}`}
+              onClick={() => setSearchOpen((v) => !v)}
+              aria-expanded={searchOpen}
+            >
+              <h3>Поиск игроков</h3>
+              <span>{searchOpen ? "свернуть" : "открыть"}</span>
+            </button>
+            {searchOpen ? (
+              <div className="panelka-fold-body">
+                <p className="panelka-picked" style={{ margin: "0 0 8px" }}>
+                  Ник или Steam ID — подбор похожих букв (латиница/кириллица). База: все, кто
+                  когда-либо заходил на сервера. Клик — карточка игрока.
+                  {searchMeta?.indexed
+                    ? ` В индексе ${searchMeta.indexed.toLocaleString("ru-RU")}.`
+                    : ""}
+                </p>
+                <div className="panelka-search-bar">
+                  <input
+                    type="search"
+                    value={searchQ}
+                    placeholder="Начни вводить ник или вставь Steam ID…"
+                    autoComplete="off"
+                    spellCheck={false}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setSearchQ(v);
+                      if (searchTimer.current) window.clearTimeout(searchTimer.current);
+                      const q = v.trim();
+                      if (q.length < 2 && !/^7656\d{13}$/.test(q)) {
+                        setSearchHits([]);
+                        setSearchBusy(false);
+                        return;
+                      }
+                      setSearchBusy(true);
+                      searchTimer.current = window.setTimeout(() => {
+                        void (async () => {
+                          try {
+                            const res = await fetch(
+                              `/api/admin/panelka?op=player-search&q=${encodeURIComponent(q)}&limit=25`,
+                              { cache: "no-store" },
+                            );
+                            const data = (await res.json()) as {
+                              ok?: boolean;
+                              hits?: {
+                                steamId: string;
+                                nick: string;
+                                score: number;
+                                lastSeenAt: string | null;
+                              }[];
+                              indexed?: number;
+                            };
+                            if (!res.ok || !data.ok) {
+                              setSearchHits([]);
+                              return;
+                            }
+                            setSearchHits(data.hits || []);
+                            if (typeof data.indexed === "number") {
+                              setSearchMeta({ indexed: data.indexed });
+                            }
+                          } catch {
+                            setSearchHits([]);
+                          } finally {
+                            setSearchBusy(false);
+                          }
+                        })();
+                      }, 220);
+                    }}
+                  />
+                </div>
+                <div className="panelka-leaves-log panelka-search-hits" role="listbox">
+                  {searchBusy && !searchHits.length ? (
+                    <p className="panelka-chat-empty">Ищу…</p>
+                  ) : null}
+                  {!searchBusy && searchQ.trim().length >= 2 && !searchHits.length ? (
+                    <p className="panelka-chat-empty">Никого не нашёл по этому запросу.</p>
+                  ) : null}
+                  {searchHits.map((hit) => (
+                    <button
+                      key={hit.steamId}
+                      type="button"
+                      className="panelka-search-hit"
+                      role="option"
+                      onClick={() =>
+                        setModPlayer({
+                          id: 0,
+                          name: hit.nick || hit.steamId,
+                          steamId: hit.steamId,
+                          leader: false,
+                          role: "",
+                        })
+                      }
+                    >
+                      <span className="panelka-leaves-nick">{hit.nick}</span>
+                      <span className="panelka-leaves-sid">{hit.steamId}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
+        {current ? (
           <div className="panelka-leaves panelka-mods-fold">
             <button
               type="button"
@@ -966,8 +1080,8 @@ export function AdminPanelka({
               <div className="panelka-fold-body">
                 <div className="panelka-live-head">
                   <p className="panelka-picked" style={{ margin: 0 }}>
-                    Живой лог выходов. Ник — ссылка в Steam. Записи старше 30 мин сами
-                    пропадают.
+                    Живой лог выходов. Ник — карточка игрока, Steam ID — профиль Steam.
+                    Записи старше 30 мин сами пропадают.
                   </p>
                   <button type="button" onClick={() => void loadLeaves(current.key)}>
                     Обновить
@@ -978,16 +1092,31 @@ export function AdminPanelka({
                     leaves.map((row) => (
                       <p key={`${row.steamId}-${row.at}`}>
                         <span>{row.at}</span>
-                        <a
+                        <button
+                          type="button"
                           className="panelka-leaves-nick"
+                          title="Открыть карточку"
+                          onClick={() =>
+                            setModPlayer({
+                              id: 0,
+                              name: row.nick || row.steamId,
+                              steamId: row.steamId,
+                              leader: false,
+                              role: "",
+                            })
+                          }
+                        >
+                          {row.nick}
+                        </button>
+                        <a
+                          className="panelka-leaves-sid"
                           href={row.steamUrl}
                           target="_blank"
                           rel="noreferrer"
-                          title={row.steamId}
+                          title="Steam"
                         >
-                          {row.nick}
+                          {row.steamId}
                         </a>
-                        <span className="panelka-leaves-sid">{row.steamId}</span>
                       </p>
                     ))
                   ) : (
