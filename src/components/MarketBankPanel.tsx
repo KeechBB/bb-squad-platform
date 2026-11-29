@@ -517,24 +517,22 @@ export function MarketBankPanel() {
       ) : null}
 
       <h3>Кто взял кредит</h3>
-      {!borrowers.length ? (
-        <p className="muted">Активных кредитов нет.</p>
-      ) : (
-        <div className="admin-table-wrap">
-          <table className="admin-table">
-            <thead>
-              <tr>
-                <th>Игрок</th>
-                <th>Сумма</th>
-                <th>Срок</th>
-                <th>%</th>
-                <th>Платёж / день</th>
-                <th>Остаток</th>
-                <th>Пропуски</th>
-              </tr>
-            </thead>
-            <tbody>
-              {borrowers.map((c) => (
+      <div className="admin-table-wrap">
+        <table className="admin-table">
+          <thead>
+            <tr>
+              <th>Игрок</th>
+              <th>Сумма</th>
+              <th>Срок</th>
+              <th>%</th>
+              <th>Платёж / день</th>
+              <th>Остаток</th>
+              <th>Пропуски</th>
+            </tr>
+          </thead>
+          <tbody>
+            {borrowers.length ? (
+              borrowers.map((c) => (
                 <tr key={c.id}>
                   <td>
                     <strong>{c.nick}</strong>
@@ -553,30 +551,34 @@ export function MarketBankPanel() {
                     {c.missedStreak} подряд / {c.missedTotal}
                   </td>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+              ))
+            ) : (
+              <tr>
+                <td colSpan={7} className="muted">
+                  Активных кредитов нет.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
 
       <h3>История заявок</h3>
-      {!history.length ? (
-        <p className="muted">Пока пусто.</p>
-      ) : (
-        <div className="admin-table-wrap">
-          <table className="admin-table">
-            <thead>
-              <tr>
-                <th>Когда</th>
-                <th>Игрок</th>
-                <th>Сумма</th>
-                <th>Срок</th>
-                <th>Статус</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {history.map((c) => (
+      <div className="admin-table-wrap">
+        <table className="admin-table">
+          <thead>
+            <tr>
+              <th>Когда</th>
+              <th>Игрок</th>
+              <th>Сумма</th>
+              <th>Срок</th>
+              <th>Статус</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {history.length ? (
+              history.map((c) => (
                 <tr key={c.id}>
                   <td className="muted">
                     {new Date(c.createdAt).toLocaleString("ru-RU", {
@@ -601,11 +603,17 @@ export function MarketBankPanel() {
                     ) : null}
                   </td>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+              ))
+            ) : (
+              <tr>
+                <td colSpan={6} className="muted">
+                  Пока пусто.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
       {pages > 1 ? (
         <div className="market-bank-pager">
           <button
