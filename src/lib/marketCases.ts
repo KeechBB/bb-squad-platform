@@ -523,24 +523,27 @@ export function injectCaseSpecials(
   return next.sort((a, b) => b.chancePct - a.chancePct);
 }
 
-function v2PatchLootEntry(
+async function v2PatchLootEntry(
   id: ProfilePatchId,
   rarity: "rare" | "immortal",
   chancePct: number
-): CaseLootEntry {
-  const sell =
+): Promise<CaseLootEntry> {
+  const fallback =
     rarity === "immortal" ? FACTION_SAD_V2_IMMORTAL_SELL : FACTION_SAD_V2_RARE_SELL;
   if (isMarketPatchId(id)) {
     const meta = marketPatchMeta(id);
+    const live = await resolveListingPrice("patch", id);
+    const sell = Math.max(0, Math.trunc(live?.sell ?? meta.sell ?? fallback));
+    const buy = Math.max(0, Math.trunc(live?.buy ?? meta.buy ?? fallback));
     return {
       key: `patch:${id}`,
       kind: "patch",
       itemId: id,
       title: meta.title,
       image: meta.image,
-      price: meta.buy,
-      sellPrice: meta.sell,
-      sellCurrency: patchDefaultCurrency(id),
+      price: buy,
+      sellPrice: sell,
+      sellCurrency: live?.currency ?? patchDefaultCurrency(id),
       chancePct,
       rarity,
     };
@@ -551,8 +554,8 @@ function v2PatchLootEntry(
     itemId: id,
     title: profilePatchLabel(id),
     image: profilePatchUrl(id),
-    price: sell,
-    sellPrice: sell,
+    price: fallback,
+    sellPrice: fallback,
     sellCurrency: "BD",
     chancePct,
     rarity,
@@ -562,17 +565,18 @@ function v2PatchLootEntry(
 /**
  * Жатва v2: Rare по 2%, Immortal QBZ по 0.5%, джекпот 0.02% (общий BD с v1),
  * остаток — 500/1000/2000/3000 $ в долях 40/30/20/10.
+ * Цены продажи = живые с торговой площадки (resolveListingPrice).
  */
-export function buildFactionSadV2LootTable(): CaseLootEntry[] {
+export async function buildFactionSadV2LootTable(): Promise<CaseLootEntry[]> {
   const entries: CaseLootEntry[] = [];
   for (const id of FACTION_SAD_V2_RARE_PATCH_IDS) {
     entries.push(
-      v2PatchLootEntry(id, "rare", FACTION_SAD_V2_RARE_CHANCE_PCT)
+      await v2PatchLootEntry(id, "rare", FACTION_SAD_V2_RARE_CHANCE_PCT)
     );
   }
   for (const id of FACTION_SAD_V2_IMMORTAL_PATCH_IDS) {
     entries.push(
-      v2PatchLootEntry(id, "immortal", FACTION_SAD_V2_IMMORTAL_CHANCE_PCT)
+      await v2PatchLootEntry(id, "immortal", FACTION_SAD_V2_IMMORTAL_CHANCE_PCT)
     );
   }
   const weaponsPct = entries.reduce((a, e) => a + e.chancePct, 0);
@@ -602,7 +606,7 @@ export function buildFactionSadV2LootTable(): CaseLootEntry[] {
 export async function getCaseLootTable(caseId: MarketCaseId): Promise<CaseLootEntry[]> {
   const def = getMarketCase(caseId);
   if (!def) return [];
-  if (caseId === "faction-sad-v2") return buildFactionSadV2LootTable();
+  if (caseId === "faction-sad-v2") return await buildFactionSadV2LootTable();
   const pool = await loadCasePool(def.currency);
   return injectCaseSpecials(buildLootChances(pool, def.currency), def.currency);
 }
