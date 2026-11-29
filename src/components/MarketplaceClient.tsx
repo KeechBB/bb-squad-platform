@@ -392,12 +392,15 @@ export function MarketplaceClient({ loggedIn }: Props) {
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
-        setErr(dealErr[data.error] || "Не удалось продать всё");
+        const e = dealErr[data.error] || "Не удалось продать всё";
+        setErr(e);
+        alert(e);
         return;
       }
       await applySellAllResult(data);
     } catch {
       setErr("Сеть недоступна");
+      alert("Сеть недоступна");
     } finally {
       setBusy(null);
     }
@@ -438,7 +441,9 @@ export function MarketplaceClient({ loggedIn }: Props) {
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
-        setErr(dealErr[data.error] || "Не удалось выполнить сделку");
+        const e = dealErr[data.error] || "Не удалось выполнить сделку";
+        setErr(e);
+        alert(e);
         return;
       }
       const n = Number(data.sold) || sellQty;
@@ -454,6 +459,7 @@ export function MarketplaceClient({ loggedIn }: Props) {
       await load();
     } catch {
       setErr("Сеть недоступна");
+      alert("Сеть недоступна");
     } finally {
       setBusy(null);
     }
@@ -490,7 +496,9 @@ export function MarketplaceClient({ loggedIn }: Props) {
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
-        setErr(dealErr[data.error] || "Не удалось выполнить сделку");
+        const e = dealErr[data.error] || "Не удалось выполнить сделку";
+        setErr(e);
+        alert(e);
         return;
       }
       const n = Number(data.sold) || sellQty;
@@ -506,6 +514,7 @@ export function MarketplaceClient({ loggedIn }: Props) {
       await load();
     } catch {
       setErr("Сеть недоступна");
+      alert("Сеть недоступна");
     } finally {
       setBusy(null);
     }
@@ -546,7 +555,9 @@ export function MarketplaceClient({ loggedIn }: Props) {
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
-        setErr(dealErr[data.error] || "Не удалось выполнить сделку");
+        const e = dealErr[data.error] || "Не удалось выполнить сделку";
+        setErr(e);
+        alert(e);
         return;
       }
       const n = Number(data.sold) || sellQty;
@@ -562,6 +573,7 @@ export function MarketplaceClient({ loggedIn }: Props) {
       await load();
     } catch {
       setErr("Сеть недоступна");
+      alert("Сеть недоступна");
     } finally {
       setBusy(null);
     }

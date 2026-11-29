@@ -173,12 +173,8 @@ export async function creditMarketSell(opts: {
     return { ok: true, balance: credited.balance, currency: "BBC" };
   }
 
-  // Продажа за $: на личный баланс (покупка себе тоже с личного; казна — только подарок).
-  const ctx = await getFactionPayCtx(opts.userId, opts.steamId);
-  if (!ctx) {
-    await opts.rollback();
-    return { ok: false, error: "no_faction" };
-  }
+  // Продажа за $ → личный B$. Фракция не нужна (раньше no_faction ломал продажу вне состава).
+  void opts.steamId;
   const credited = await creditPersonalBd({
     userId: opts.userId,
     amount: price.sell,
