@@ -26,6 +26,8 @@ type CreditRow = {
   remaining: number;
   missedStreak: number;
   missedTotal: number;
+  trainingGarnish?: boolean;
+  canTrainingGarnish?: boolean;
   status: string;
   rejectComment: string | null;
   payFrom: string;
@@ -189,7 +191,13 @@ export function MarketBankPanel() {
                   ? "Нужен комментарий отказа"
                   : e === "forbidden"
                     ? "Только банкир"
-                    : "Операция не выполнена",
+                    : e === "no_miss"
+                      ? "Нужен хотя бы 1 пропуск платежа"
+                      : e === "staff_seat"
+                        ? "Глава и зам на счётчик не ставятся"
+                        : e === "currency"
+                          ? "Счётчик только для кредитов в $"
+                          : "Операция не выполнена",
         );
         return false;
       }
@@ -504,6 +512,9 @@ export function MarketBankPanel() {
                   Ежедневно {money(c.dailyPayment)} {curMark(c.currency)} в 01:00
                   МСК
                   {c.payFrom === "treasury" ? " · с казны фракции" : ""}
+                  {c.trainingGarnish
+                    ? " · на счётчике: ЗП с тренировок → в долг"
+                    : ""}
                 </p>
                 <button
                   type="button"
@@ -530,6 +541,7 @@ export function MarketBankPanel() {
               <th>Платёж / день</th>
               <th>Остаток</th>
               <th>Пропуски</th>
+              {isBanker ? <th></th> : null}
             </tr>
           </thead>
           <tbody>
@@ -540,6 +552,9 @@ export function MarketBankPanel() {
                     <strong>{c.nick}</strong>
                     {c.payFrom === "treasury" ? (
                       <div className="muted">казна · {c.seat}</div>
+                    ) : null}
+                    {c.trainingGarnish ? (
+                      <div className="muted">на счётчике · ЗП → долг</div>
                     ) : null}
                   </td>
                   <td className="mono">
@@ -552,11 +567,48 @@ export function MarketBankPanel() {
                   <td>
                     {c.missedStreak} подряд / {c.missedTotal}
                   </td>
+                  {isBanker ? (
+                    <td>
+                      {c.trainingGarnish ? (
+                        <button
+                          type="button"
+                          className="btn"
+                          disabled={busy}
+                          title="Снять со счётчика"
+                          onClick={() =>
+                            void post({
+                              action: "garnish",
+                              id: c.id,
+                              enabled: false,
+                            })
+                          }
+                        >
+                          снять
+                        </button>
+                      ) : c.canTrainingGarnish ? (
+                        <button
+                          type="button"
+                          className="btn primary"
+                          disabled={busy}
+                          title="ЗП с тренировок → в погашение долга"
+                          onClick={() =>
+                            void post({
+                              action: "garnish",
+                              id: c.id,
+                              enabled: true,
+                            })
+                          }
+                        >
+                          на счётчик
+                        </button>
+                      ) : null}
+                    </td>
+                  ) : null}
                 </tr>
               ))
             ) : (
               <tr>
-                <td colSpan={7} className="muted">
+                <td colSpan={isBanker ? 8 : 7} className="muted">
                   Активных кредитов нет.
                 </td>
               </tr>

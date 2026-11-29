@@ -10,6 +10,7 @@ import {
   quoteCredit,
   repayCreditFull,
   saveRateRules,
+  setTrainingGarnish,
   type BankCurrency,
 } from "@/lib/bank";
 
@@ -162,6 +163,19 @@ export async function POST(req: Request) {
     }
     const res = await collectDueBankPayments();
     return NextResponse.json({ ok: true, ...res });
+  }
+
+  if (action === "garnish") {
+    const res = await setTrainingGarnish({
+      bankerSteamId: gate.user.steamId,
+      creditId: String(body.id || ""),
+      enabled: body.enabled !== false,
+    });
+    if (!res.ok) {
+      const status = res.error === "forbidden" ? 403 : 400;
+      return NextResponse.json(res, { status });
+    }
+    return NextResponse.json(res);
   }
 
   return NextResponse.json({ ok: false, error: "action" }, { status: 400 });

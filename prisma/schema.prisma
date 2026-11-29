@@ -1928,6 +1928,8 @@ model BankCredit {
   missedStreak   Int       @default(0)
   missedTotal    Int       @default(0)
   auctionsFired  Int       @default(0)
+  /// Банкир: ЗП с тренировок → в погашение долга (пока remaining > 0).
+  trainingGarnish Boolean  @default(false)
   /// pending | rejected | active | paid | defaulted
   status         String    @default("pending")
   rejectComment  String?

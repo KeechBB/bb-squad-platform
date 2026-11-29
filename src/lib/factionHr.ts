@@ -7,6 +7,7 @@
 import { prisma } from "@/lib/prisma";
 import { BD_MARK } from "@/lib/blueberryDollar";
 import type { NightBetWindowBounds } from "@/lib/factionNightBets";
+import { applySalaryGarnishInTx } from "@/lib/bank";
 
 export const SALARY_PRESETS = [10, 20, 30, 40, 50, 60, 70] as const;
 export type SalaryPct = (typeof SALARY_PRESETS)[number] | 0;
@@ -275,20 +276,35 @@ async function mailSalaryPaid(opts: {
   pct: number;
   grindBd: number;
   paidBd: number;
+  toPersonal: number;
+  toDebt: number;
   windowId: string;
   sourceKey: string;
 }) {
   const paidLabel = opts.paidBd.toLocaleString("ru-RU");
   const grindLabel = opts.grindBd.toLocaleString("ru-RU");
+  const personalLabel = opts.toPersonal.toLocaleString("ru-RU");
+  const debtLabel = opts.toDebt.toLocaleString("ru-RU");
+  const garnishLines =
+    opts.toDebt > 0
+      ? [
+          `В погашение кредита (счётчик банка): ${debtLabel} ${BD_MARK}`,
+          `На личный баланс: ${personalLabel} ${BD_MARK}`,
+          "",
+          "Банкир включил «на счётчик»: ЗП с тренировок идёт в долг, пока кредит не погашен.",
+        ]
+      : [
+          `На личный баланс зачислено: ${paidLabel} ${BD_MARK}`,
+          "",
+          "Деньги уже на личном B$. Проверить можно в профиле / балансах.",
+        ];
   const body = [
     `Штаб фракции «${opts.factionName}» начислил тебе зарплату.`,
     "",
     `Ночь тренировки: ${opts.windowId}`,
     `Твой гринд за окно: ${grindLabel} ${BD_MARK}`,
     `Ставка зарплаты: ${opts.pct}%`,
-    `На личный баланс зачислено: ${paidLabel} ${BD_MARK}`,
-    "",
-    "Деньги уже на личном B$. Проверить можно в профиле / балансах.",
+    ...garnishLines,
     "",
     `— Штаб · ${opts.factionName}`,
   ].join("\n");
@@ -296,7 +312,10 @@ async function mailSalaryPaid(opts: {
   try {
     await prisma.profileMail.create({
       data: {
-        title: `Зарплата · ${opts.factionName} · +${paidLabel} ${BD_MARK}`,
+        title:
+          opts.toDebt > 0
+            ? `Зарплата · долг −${debtLabel} ${BD_MARK}`
+            : `Зарплата · ${opts.factionName} · +${paidLabel} ${BD_MARK}`,
         body,
         senderKind: "faction",
         senderLabel: `Штаб · ${opts.factionName}`,
@@ -410,6 +429,8 @@ export async function paySalariesForNightWindow(
     }
     const sourceKey = `salary:${bounds.id}:${s.userId}`;
     let didPay = false;
+    let garnishToDebt = 0;
+    let garnishToPersonal = paidBd;
     try {
       await prisma.$transaction(async (tx) => {
         const exists = await tx.factionSalaryPayout.findUnique({
@@ -425,21 +446,31 @@ export async function paySalariesForNightWindow(
           throw new Error("treasury_low");
         }
 
+        const garnish = await applySalaryGarnishInTx(tx, s.userId, paidBd);
+        garnishToDebt = garnish.toDebt;
+        garnishToPersonal = garnish.toPersonal;
+
         await tx.faction.update({
           where: { id: s.factionId },
           data: { blueberryBalance: { decrement: paidBd } },
         });
-        await tx.user.update({
-          where: { id: s.userId },
-          data: { blueberryBalance: { increment: paidBd } },
-        });
+        if (garnish.toPersonal > 0) {
+          await tx.user.update({
+            where: { id: s.userId },
+            data: { blueberryBalance: { increment: garnish.toPersonal } },
+          });
+        }
+        const noteExtra =
+          garnish.toDebt > 0
+            ? ` · на долг ${garnish.toDebt.toLocaleString("ru-RU")} · лично ${garnish.toPersonal.toLocaleString("ru-RU")}`
+            : "";
         await tx.factionLedgerEntry.create({
           data: {
             factionId: s.factionId,
             amount: -paidBd,
             kind: "salary_out",
             sourceKey: `salary_ledger:${bounds.id}:${s.userId}`,
-            note: `Зарплата ${s.pct}% (−${paidBd.toLocaleString("ru-RU")} ${BD_MARK}, ночь ${bounds.id})`,
+            note: `Зарплата ${s.pct}% (−${paidBd.toLocaleString("ru-RU")} ${BD_MARK}, ночь ${bounds.id})${noteExtra}`,
             userId: s.userId,
           },
         });
@@ -467,6 +498,8 @@ export async function paySalariesForNightWindow(
             pct: s.pct,
             grindBd,
             paidBd,
+            toPersonal: garnishToPersonal,
+            toDebt: garnishToDebt,
             windowId: bounds.id,
             sourceKey: `salary_mail:${bounds.id}:${s.userId}`,
           });

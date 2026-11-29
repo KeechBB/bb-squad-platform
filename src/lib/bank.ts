@@ -2,6 +2,7 @@
  * Банк площадки. Банкир — Pymba (Keech тоже может управлять).
  * Кредит BBC/B$: заявка → одобрение → ежедневное списание в 01:00 МСК.
  */
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { isBuiltinSuperAdmin } from "@/lib/admin";
 import { creditBbCoins, debitBbCoins } from "@/lib/bbCoins";
@@ -489,7 +490,7 @@ export async function repayCreditFull(opts: {
   if (amount < 1) {
     await prisma.bankCredit.update({
       where: { id: row.id },
-      data: { status: "paid", remaining: 0 },
+      data: { status: "paid", remaining: 0, trainingGarnish: false },
     });
     return { ok: true as const };
   }
@@ -497,9 +498,123 @@ export async function repayCreditFull(opts: {
   if (!pay.ok) return pay;
   await prisma.bankCredit.update({
     where: { id: row.id },
-    data: { status: "paid", remaining: 0, missedStreak: 0 },
+    data: {
+      status: "paid",
+      remaining: 0,
+      missedStreak: 0,
+      trainingGarnish: false,
+    },
   });
   return { ok: true as const };
+}
+
+/** Банкир ставит обычного бойца «на счётчик»: ЗП с TR → в долг. */
+export async function setTrainingGarnish(opts: {
+  bankerSteamId: string;
+  creditId: string;
+  enabled: boolean;
+}) {
+  if (!(await isBankerSteam(opts.bankerSteamId))) {
+    return { ok: false as const, error: "forbidden" };
+  }
+  const row = await prisma.bankCredit.findUnique({
+    where: { id: opts.creditId },
+    include: {
+      user: { select: { nick: true, steamName: true, steamId: true } },
+    },
+  });
+  if (!row || row.status !== "active") {
+    return { ok: false as const, error: "not_active" };
+  }
+  if (row.currency !== "BD") {
+    return { ok: false as const, error: "currency" };
+  }
+  if (opts.enabled) {
+    if (row.missedTotal < 1 && row.missedStreak < 1) {
+      return { ok: false as const, error: "no_miss" };
+    }
+    const seat = await factionSeat(row.userId);
+    const liveSeat = seat?.seat || row.seat || "MEMBER";
+    if (liveSeat === "LEADER" || liveSeat === "DEPUTY") {
+      return { ok: false as const, error: "staff_seat" };
+    }
+  }
+  const updated = await prisma.bankCredit.update({
+    where: { id: row.id },
+    data: { trainingGarnish: Boolean(opts.enabled) },
+  });
+  await writeActionLog({
+    category: "bank",
+    action: opts.enabled ? "bank_garnish_on" : "bank_garnish_off",
+    message: opts.enabled
+      ? `Банкир поставил ${personLabel(row.user)} на счётчик (кредит ${row.id})`
+      : `Банкир снял ${personLabel(row.user)} со счётчика (кредит ${row.id})`,
+    targetId: row.userId,
+    targetNick: personLabel(row.user),
+    meta: { creditId: row.id },
+  });
+  return { ok: true as const, credit: serializeCredit(updated) };
+}
+
+/**
+ * ЗП с тренировок: часть (или всё) → погашение BD-кредитов с trainingGarnish.
+ * Вызывать внутри prisma.$transaction.
+ */
+export async function applySalaryGarnishInTx(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  paidBd: number,
+): Promise<{ toDebt: number; toPersonal: number }> {
+  let left = Math.max(0, Math.trunc(paidBd));
+  if (left < 1) return { toDebt: 0, toPersonal: 0 };
+
+  const credits = await tx.bankCredit.findMany({
+    where: {
+      userId,
+      status: "active",
+      currency: "BD",
+      trainingGarnish: true,
+      remaining: { gt: 0 },
+    },
+    orderBy: { createdAt: "asc" },
+    select: { id: true, remaining: true },
+  });
+
+  let toDebt = 0;
+  for (const c of credits) {
+    if (left < 1) break;
+    const take = Math.min(Math.max(0, c.remaining), left);
+    if (take < 1) continue;
+    const newRem = c.remaining - take;
+    await tx.bankCredit.update({
+      where: { id: c.id },
+      data:
+        newRem < 1
+          ? {
+              remaining: 0,
+              status: "paid",
+              trainingGarnish: false,
+              missedStreak: 0,
+            }
+          : { remaining: newRem },
+    });
+    left -= take;
+    toDebt += take;
+  }
+
+  if (toDebt > 0) {
+    await tx.bankPool.upsert({
+      where: { id: "global" },
+      create: {
+        id: "global",
+        bbCoins: 0,
+        blueberryBalance: toDebt,
+      },
+      update: { blueberryBalance: { increment: toDebt } },
+    });
+  }
+
+  return { toDebt, toPersonal: left };
 }
 
 async function pickRandomMember(factionId: string, excludeUserId: string) {
@@ -621,6 +736,7 @@ export async function collectDueBankPayments(now = new Date()) {
     const pay = await takePayment(row);
     if (pay.ok && pay.paid > 0) {
       const remaining = Math.max(0, row.remaining - pay.paid);
+      const paidOff = remaining <= 0;
       await prisma.bankCredit.update({
         where: { id: row.id },
         data: {
@@ -628,7 +744,8 @@ export async function collectDueBankPayments(now = new Date()) {
           missedStreak: 0,
           lastChargeYmd: ymd,
           nextDueAt: new Date(`${addMskDays(ymd, 1)}T01:00:00+03:00`),
-          status: remaining <= 0 ? "paid" : "active",
+          status: paidOff ? "paid" : "active",
+          ...(paidOff ? { trainingGarnish: false } : {}),
         },
       });
       charged++;
@@ -778,6 +895,7 @@ function serializeCredit(row: {
   missedStreak: number;
   missedTotal: number;
   auctionsFired: number;
+  trainingGarnish?: boolean;
   status: string;
   rejectComment: string | null;
   startedAt: Date | null;
@@ -801,6 +919,7 @@ function serializeCredit(row: {
     missedStreak: row.missedStreak,
     missedTotal: row.missedTotal,
     auctionsFired: row.auctionsFired,
+    trainingGarnish: Boolean(row.trainingGarnish),
     status: row.status,
     rejectComment: row.rejectComment,
     startedAt: row.startedAt?.toISOString() || null,
@@ -857,12 +976,37 @@ export async function getBankPayload(opts: {
       })
     : [];
 
+  const borrowerIds = activeAll.map((r) => r.userId);
+  const seats = borrowerIds.length
+    ? await prisma.factionMember.findMany({
+        where: { userId: { in: borrowerIds } },
+        select: { userId: true, seat: true },
+      })
+    : [];
+  const seatByUser = new Map(seats.map((s) => [s.userId, s.seat]));
+
   const mapRow = (
     r: (typeof history)[number] | (typeof activeAll)[number],
+    extra?: { canTrainingGarnish?: boolean },
   ) => ({
     ...serializeCredit(r),
     nick: personLabel(r.user),
     steamId: r.user.steamId,
+    ...extra,
+  });
+
+  const borrowers = activeAll.map((r) => {
+    const liveSeat = seatByUser.get(r.userId) || r.seat || "MEMBER";
+    const isStaff = liveSeat === "LEADER" || liveSeat === "DEPUTY";
+    const hasMiss = r.missedTotal >= 1 || r.missedStreak >= 1;
+    const canTrainingGarnish =
+      banker &&
+      r.currency === "BD" &&
+      !isStaff &&
+      hasMiss &&
+      r.status === "active" &&
+      r.remaining > 0;
+    return mapRow(r, { canTrainingGarnish: Boolean(canTrainingGarnish) });
   });
 
   return {
@@ -873,9 +1017,9 @@ export async function getBankPayload(opts: {
     factionName: fac?.faction.name || null,
     rates,
     mine: mine.map(serializeCredit),
-    pending: pending.map(mapRow),
-    borrowers: activeAll.map(mapRow),
-    history: history.map(mapRow),
+    pending: pending.map((r) => mapRow(r)),
+    borrowers,
+    history: history.map((r) => mapRow(r)),
     page,
     pageSize: take,
     total: historyTotal,
