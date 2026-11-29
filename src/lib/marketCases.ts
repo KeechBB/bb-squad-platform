@@ -28,6 +28,7 @@ import {
   restoreCaseJackpotIfFloor,
   type CaseJackpotPools,
 } from "@/lib/caseJackpotPool";
+import { consumeForceJackpot } from "@/lib/caseForceJackpot";
 import {
   creditPersonalBd,
   getFactionPayCtx,
@@ -1183,7 +1184,23 @@ export async function openMarketCase(opts: {
     ? boostedRollTable(table, boostKind, def.id)
     : table;
   const pityForced = Boolean(pityHit && pityPick);
-  let result = pityForced && pityPick ? pityPick : pickWeighted(rollTable);
+  const jackpotEntry = rollTable.find(
+    (e) => e.kind === "currency" && e.itemId === jackpotItemId(def.currency)
+  );
+  const forceJackpot =
+    Boolean(jackpotEntry) &&
+    consumeForceJackpot({
+      userId: opts.userId,
+      steamId: opts.steamId,
+    });
+  let result: CaseLootEntry;
+  if (forceJackpot && jackpotEntry) {
+    result = jackpotEntry;
+  } else if (pityForced && pityPick) {
+    result = pityPick;
+  } else {
+    result = pickWeighted(rollTable);
+  }
   const rolledChance =
     rollTable.find((e) => e.key === result.key)?.chancePct ?? result.chancePct;
   const jackpotHit =
