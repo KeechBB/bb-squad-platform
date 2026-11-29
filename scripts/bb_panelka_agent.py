@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-AGENT_VERSION = "2026-11-29-chat-cmds-v3.6"
+AGENT_VERSION = "2026-11-29-chat-cmds-v3.7"
 LISTEN_HOST = "127.0.0.1"
 LISTEN_PORT = 18765
 KEYS = ("TR1", "TR2", "TR3", "TR4", "TR5", "PB1")
@@ -72,21 +72,17 @@ HELP_BROADCAST_TR = (
 SKIP_NEED_YES = 25  # PB1 !сдаться
 GG_NEED_YES = 5  # TR1–TR5 !GG
 SKIP_TTL_SEC = 120.0
-# PB1 surrender
+# PB1 surrender — только с «!»
 SKIP_COMMAND_HEADS = frozenset(
     {
         "!сдаться",
-        "сдаться",
         "!сдатся",
-        "сдатся",
         "!skip",
-        "skip",
         "!surrender",
-        "surrender",
     }
 )
-# TR1–TR5 end-match vote
-GG_COMMAND_HEADS = frozenset({"!gg", "gg"})
+# TR1–TR5 end-match vote — только с «!»
+GG_COMMAND_HEADS = frozenset({"!gg"})
 
 P0 = 0
 P1 = 1
@@ -557,28 +553,21 @@ def _normalize_bang(text: str) -> str:
 
 
 def is_admins_command(text: str) -> bool:
-    """!admin / !admins / !админ / !админы — один ответ."""
+    """!admin / !admins / !админ / !админы — только с «!»."""
     bang = _normalize_bang(text)
-    # Exact head after ! (allow trailing junk / punctuation)
-    m = re.match(
-        r"^!(admins|admin|админы|админ)\b",
-        bang,
-        re.I | re.UNICODE,
+    return bool(
+        re.match(
+            r"^!(admins|admin|админы|админ)\b",
+            bang,
+            re.I | re.UNICODE,
+        )
     )
-    if m:
-        return True
-    # Without bang / after strip junk
-    low = bang.lower().strip(" !?.…")
-    if not low:
-        return False
-    head = low.split(None, 1)[0].rstrip("!?.…")
-    return head in ("admins", "admin", "админ", "админы")
 
 
 def is_roll_command(text: str) -> bool:
     low = _normalize_bang(text).lower().strip()
     head = low.split(None, 1)[0] if low else ""
-    return head in ("!roll", "roll") or head == "roll"
+    return head == "!roll"
 
 
 def parse_report_command(text: str) -> tuple[str, str] | None:
@@ -1037,7 +1026,11 @@ def handle_chat(key: str, body: str, worker: KeyWorker) -> None:
         ).start()
         return
 
-    if low_head in ("!help", "help") or low in ("!help", "help"):
+    # Все команды — только с ведущим «!» (голоса +/− без «!» остаются).
+    if not low.startswith("!"):
+        return
+
+    if low_head in ("!help",) or low == "!help":
         threading.Thread(
             target=maybe_reply_help,
             args=(key, steam_id, name, worker),
@@ -1045,7 +1038,7 @@ def handle_chat(key: str, body: str, worker: KeyWorker) -> None:
         ).start()
         return
 
-    if low_head in ("!roll", "roll") or low in ("!roll", "roll"):
+    if low_head == "!roll" or low == "!roll":
         threading.Thread(
             target=maybe_reply_roll,
             args=(key, steam_id, name, worker),
@@ -1053,7 +1046,7 @@ def handle_chat(key: str, body: str, worker: KeyWorker) -> None:
         ).start()
         return
 
-    if low_head in ("!дудонька", "дудонька") or low in ("!дудонька", "дудонька"):
+    if low_head == "!дудонька" or low == "!дудонька":
         threading.Thread(
             target=maybe_reply_dudka,
             args=(key, steam_id, name, worker),
