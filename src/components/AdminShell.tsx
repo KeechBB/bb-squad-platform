@@ -21,6 +21,7 @@ import { AdminFxLogPanel } from "@/components/AdminFxLogPanel";
 import { AdminCasesLogPanel } from "@/components/AdminCasesLogPanel";
 import { AdminTransfersPanel } from "@/components/AdminTransfersPanel";
 import { AdminModLogPanel } from "@/components/AdminModLogPanel";
+import { AdminReportsPanel } from "@/components/AdminReportsPanel";
 import { AdminPublicVipsPanel } from "@/components/AdminPublicVipsPanel";
 import { AdminPublicCamerasPanel } from "@/components/AdminPublicCamerasPanel";
 import { AdminServerBansPanel } from "@/components/AdminServerBansPanel";
@@ -61,6 +62,7 @@ type Tab =
   | "cases"
   | "transfers"
   | "modlog"
+  | "reports"
   | "vips"
   | "cameras"
   | "serverbans"
@@ -96,6 +98,8 @@ const TAB_LEAD: Record<Tab, string> = {
     "Трансферное окно фракций: открыть/закрыть, даты паузы, прогон гринда Черничных Долларов с тренировок.",
   modlog:
     "Лог всех админов и модераторов паблика: кто кого кикнул/забанил/варнул и когда. Кликни ник — карточка игрока.",
+  reports:
+    "Жалобы с серверов: игроки пишут !r ник причина. Кто написал и на кого — клик открывает карточку.",
   vips:
     "Випки паблика (QueuePriority): действующие приоритеты очереди, поиск, выдача со сроком и кто выдал.",
   cameras:
@@ -114,6 +118,7 @@ const PUBLIC_TABS: Tab[] = [
   "visits",
   "load",
   "modlog",
+  "reports",
   "vips",
   "cameras",
   "serverbans",
@@ -124,6 +129,7 @@ const SERVER_TABS: Tab[] = [
   "vips",
   "cameras",
   "modlog",
+  "reports",
   "serverbans",
   "analytics",
 ];
@@ -378,6 +384,7 @@ export function AdminShell({
         { kind: "tab", tab: "vips", label: "Випки с паблика" },
         { kind: "tab", tab: "cameras", label: "Камеры (лог)" },
         { kind: "tab", tab: "modlog", label: "Лог модерации" },
+        { kind: "tab", tab: "reports", label: "Жалобы" },
         { kind: "link", href: "/admin/panelka", label: "Серверы" },
         { kind: "tab", tab: "serverbans", label: "Баны серверов" },
         { kind: "tab", tab: "analytics", label: "Аналитика" },
@@ -466,6 +473,8 @@ export function AdminShell({
     content = <AdminVisitsPanel />;
   } else if (tab === "modlog" && showServers) {
     content = <AdminModLogPanel />;
+  } else if (tab === "reports" && showServers) {
+    content = <AdminReportsPanel />;
   } else if (tab === "vips" && showServers) {
     content = <AdminPublicVipsPanel />;
   } else if (tab === "cameras" && showServers) {

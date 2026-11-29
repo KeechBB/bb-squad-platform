@@ -6,7 +6,7 @@ Owns Squad RCON (one client per port) with a priority queue:
   P1 = roster ListPlayers/ListSquads
   P2 = background (unused)
 
-Also listens for chat and answers !admins.
+Also listens for chat: !admins / !roll / !r (reports).
 
 HTTP API on 127.0.0.1:18765 only — never binds public interfaces.
 Does NOT restart/stop the game server process.
@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import random
 import re
 import socket
 import struct
@@ -28,12 +29,13 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-AGENT_VERSION = "2026-11-21-agent-v1"
+AGENT_VERSION = "2026-11-29-chat-cmds-v1"
 LISTEN_HOST = "127.0.0.1"
 LISTEN_PORT = 18765
 KEYS = ("TR1", "TR2", "TR3", "TR4", "TR5", "PB1")
 HOST = {"PB1": "TPUB1"}
 CHAT_OUT = Path("/home/squad/bb-panelka-chat.jsonl")
+ACTIONS_OUT = Path("/home/squad/bb-panelka-actions.jsonl")
 ADMINS_LOG = Path("/tmp/bb_panelka_admins.log")
 METRICS_PATH = Path("/tmp/bb_panelka_agent_metrics.json")
 PID_PATH = Path("/tmp/bb_panelka_agent.pid")
@@ -56,9 +58,8 @@ BLOCKED_CMDS = re.compile(
     re.I,
 )
 
-ADMINS_REPLY_PARTS = (
-    "Увидел нарушение? Зафиксируй откат! Создай тикет на сайте bb-squad.ru.",
-    "Сервер работает в автоматическом режиме. Мы сразу разберёмся в ситуации.",
+ADMINS_BROADCAST = (
+    "Админы всегда следят за сервером через бота. Пиши репорт: !r ник причина"
 )
 
 P0 = 0
@@ -68,7 +69,9 @@ P2 = 2
 _chat_lock = threading.Lock()
 _seen_chat: dict[str, float] = {}
 _last_admins: dict[str, float] = {}
-_admins_lock = threading.Lock()
+_last_roll: dict[str, float] = {}
+_last_report: dict[str, float] = {}
+_cmd_cd_lock = threading.Lock()
 
 _metrics_lock = threading.Lock()
 _metrics: dict[str, Any] = {
@@ -374,38 +377,200 @@ def append_chat(row: dict[str, Any]) -> None:
             CHAT_OUT.write_text("\n".join(kept) + ("\n" if kept else ""), encoding="utf-8")
 
 
+def _safe_rcon_text(s: str, limit: int = 180) -> str:
+    out = re.sub(r"[\r\n\t]+", " ", (s or "").strip())
+    out = out.replace('"', "'")
+    return out[:limit]
+
+
+def _cmd_cooldown(store: dict[str, float], steam_id: str, sec: float) -> bool:
+    """True = allowed (and mark). False = still cooling down."""
+    if not steam_id:
+        return False
+    now = time.time()
+    with _cmd_cd_lock:
+        prev = store.get(steam_id, 0.0)
+        if now - prev < sec:
+            return False
+        store[steam_id] = now
+        return True
+
+
+def _cmd_cooldown_clear(store: dict[str, float], steam_id: str) -> None:
+    with _cmd_cd_lock:
+        store.pop(steam_id, None)
+
+
+def _normalize_bang(text: str) -> str:
+    raw = (text or "").strip()
+    raw = re.sub(r"^[!！]+", "!", raw)
+    return raw
+
+
 def is_admins_command(text: str) -> bool:
-    low = (text or "").strip().lower()
+    low = _normalize_bang(text).lower().strip(" !?.…")
     if not low:
         return False
-    low = re.sub(r"[!！]+", "!", low).strip(" !?.…")
-    return low in ("admins", "admin") or low.startswith(("admins ", "admin "))
+    # !admins / !admin / !админ (+ optional junk after)
+    head = low.split(None, 1)[0]
+    return head in ("admins", "admin", "админ", "админы")
 
 
-def maybe_reply_admins(key: str, steam_id: str, name: str, text: str, worker: KeyWorker) -> None:
-    if not is_admins_command(text) or not steam_id:
+def is_roll_command(text: str) -> bool:
+    low = _normalize_bang(text).lower().strip()
+    head = low.split(None, 1)[0] if low else ""
+    return head in ("!roll", "roll") or head == "roll"
+
+
+def parse_report_command(text: str) -> tuple[str, str] | None:
+    """Return (target_nick, reason) or None if not a report command."""
+    raw = _normalize_bang(text)
+    m = re.match(r"^!(?:r|report)\s+(\S+)(?:\s+(.+))?$", raw, re.I | re.S)
+    if not m:
+        return None
+    target = (m.group(1) or "").strip()[:48]
+    reason = (m.group(2) or "").strip()[:200]
+    if not target:
+        return None
+    return target, reason
+
+
+def append_action(row: dict[str, Any]) -> None:
+    try:
+        line = json.dumps(row, ensure_ascii=False)
+        with ACTIONS_OUT.open("a", encoding="utf-8") as handle:
+            handle.write(line + "\n")
+        if ACTIONS_OUT.stat().st_size > 2_000_000:
+            kept = ACTIONS_OUT.read_text(encoding="utf-8", errors="replace").splitlines()[-800:]
+            ACTIONS_OUT.write_text("\n".join(kept) + ("\n" if kept else ""), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _resolve_nick_steam(key: str, nick: str) -> str:
+    """Best-effort Steam ID from recent ListPlayers cache / live query."""
+    needle = (nick or "").strip().lower()
+    if not needle:
+        return ""
+    worker = WORKERS.get(key)
+    if not worker:
+        return ""
+    blob = ""
+    if worker._roster_cache and isinstance(worker._roster_cache[1], dict):
+        blob = str(worker._roster_cache[1].get("players") or "")
+    if not blob:
+        try:
+            blob = worker.submit(P1, lambda: source_rcon(key, "ListPlayers"), timeout=8)
+        except Exception:
+            blob = ""
+    # ID: 12 | Online IDs: EOS: … steam: 7656… | Name: Foo | Team ID: 1 | ...
+    for block in re.split(r"(?=-----|\nID:\s*\d+)", blob):
+        if not block.strip():
+            continue
+        name_m = re.search(r"Name:\s*(.+?)(?:\s*\|\s*Team|\s*$)", block, re.I | re.M)
+        steam_m = STEAM_RE.search(block)
+        if not name_m or not steam_m:
+            continue
+        nm = name_m.group(1).strip().lower()
+        if nm == needle or needle in nm or nm in needle:
+            return steam_m.group(1)
+    return ""
+
+
+def maybe_reply_admins(key: str, steam_id: str, name: str, worker: KeyWorker) -> None:
+    if not steam_id:
         return
-    now = time.time()
-    with _admins_lock:
-        prev = _last_admins.get(steam_id, 0.0)
-        if now - prev < 30:
-            return
-        _last_admins[steam_id] = now
+    if not _cmd_cooldown(_last_admins, steam_id, 30.0):
+        return
+    msg = _safe_rcon_text(ADMINS_BROADCAST, 200)
 
     def _send() -> str:
-        replies = []
-        for part in ADMINS_REPLY_PARTS:
-            replies.append(source_rcon(key, f"AdminWarn {steam_id} {part}"))
-            time.sleep(0.2)
-        return " | ".join(replies)
+        return source_rcon(key, f"AdminBroadcast {msg}")
 
     try:
-        reply = worker.submit(P0, _send, timeout=25)
-        _admins_log(f"{key} warn steam={steam_id} name={name!r} reply={str(reply)[:160]!r}")
+        reply = worker.submit(P0, _send, timeout=15)
+        _admins_log(f"{key} admins steam={steam_id} name={name!r} reply={str(reply)[:120]!r}")
     except Exception as exc:
-        _admins_log(f"{key} WARN-FAIL steam={steam_id} err={exc}")
-        with _admins_lock:
-            _last_admins.pop(steam_id, None)
+        _admins_log(f"{key} ADMINS-FAIL steam={steam_id} err={exc}")
+        _cmd_cooldown_clear(_last_admins, steam_id)
+
+
+def maybe_reply_roll(key: str, steam_id: str, name: str, worker: KeyWorker) -> None:
+    if not steam_id:
+        return
+    if not _cmd_cooldown(_last_roll, steam_id, 8.0):
+        return
+    n = random.randint(1, 100)
+    msg = _safe_rcon_text(f"{name} — {n} (1–100)", 120)
+
+    def _send() -> str:
+        return source_rcon(key, f"AdminBroadcast {msg}")
+
+    try:
+        reply = worker.submit(P0, _send, timeout=15)
+        _admins_log(f"{key} roll steam={steam_id} name={name!r} n={n} reply={str(reply)[:80]!r}")
+    except Exception as exc:
+        _admins_log(f"{key} ROLL-FAIL steam={steam_id} err={exc}")
+        _cmd_cooldown_clear(_last_roll, steam_id)
+
+
+def maybe_handle_report(
+    key: str,
+    steam_id: str,
+    name: str,
+    target: str,
+    reason: str,
+    worker: KeyWorker,
+) -> None:
+    if not steam_id:
+        return
+    if not _cmd_cooldown(_last_report, steam_id, 12.0):
+        return
+    if not reason:
+        def _hint() -> str:
+            return source_rcon(
+                key,
+                f"AdminWarn {steam_id} {_safe_rcon_text('Формат: !r ник причина', 80)}",
+            )
+
+        try:
+            worker.submit(P0, _hint, timeout=12)
+        except Exception:
+            pass
+        _cmd_cooldown_clear(_last_report, steam_id)
+        return
+
+    target_steam = _resolve_nick_steam(key, target)
+    now = datetime.now(MSK)
+    append_action(
+        {
+            "kind": "report",
+            "key": key,
+            "date": now.strftime("%Y-%m-%d"),
+            "clock": now.strftime("%H:%M:%S"),
+            "steamId": target_steam,
+            "name": target[:48],
+            "reason": reason[:200],
+            "duration": "",
+            "byNick": name[:48],
+            "bySteamId": steam_id,
+            "source": "chat",
+        }
+    )
+
+    confirm = _safe_rcon_text(f"Репорт принят: {target} — смотрим", 120)
+
+    def _send() -> str:
+        return source_rcon(key, f"AdminWarn {steam_id} {confirm}")
+
+    try:
+        reply = worker.submit(P0, _send, timeout=15)
+        _admins_log(
+            f"{key} report by={steam_id}/{name!r} target={target!r} "
+            f"sid={target_steam or '-'} reply={str(reply)[:80]!r}"
+        )
+    except Exception as exc:
+        _admins_log(f"{key} REPORT-FAIL steam={steam_id} err={exc}")
 
 
 def handle_chat(key: str, body: str, worker: KeyWorker) -> None:
@@ -435,10 +600,31 @@ def handle_chat(key: str, body: str, worker: KeyWorker) -> None:
             "text": text,
         }
     )
+    bang = _normalize_bang(text)
+    low_head = bang.lower().split(None, 1)[0] if bang else ""
+
     if is_admins_command(text):
         threading.Thread(
             target=maybe_reply_admins,
-            args=(key, steam_id, name, text, worker),
+            args=(key, steam_id, name, worker),
+            daemon=True,
+        ).start()
+        return
+
+    if low_head in ("!roll", "roll") or bang.lower().strip() in ("!roll", "roll"):
+        threading.Thread(
+            target=maybe_reply_roll,
+            args=(key, steam_id, name, worker),
+            daemon=True,
+        ).start()
+        return
+
+    parsed = parse_report_command(text)
+    if parsed is not None:
+        target, reason = parsed
+        threading.Thread(
+            target=maybe_handle_report,
+            args=(key, steam_id, name, target, reason, worker),
             daemon=True,
         ).start()
 
