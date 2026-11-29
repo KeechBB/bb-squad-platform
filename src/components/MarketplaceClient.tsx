@@ -21,18 +21,27 @@ type MainTab = Tab;
 
 const MARKET_TAB_KEY = "bb-market-tab";
 
+function isMainTab(v: string | null | undefined): v is MainTab {
+  return (
+    v === "patches" ||
+    v === "bg" ||
+    v === "font" ||
+    v === "cases" ||
+    v === "bank"
+  );
+}
+
 function readStoredMarketTab(): MainTab {
   if (typeof window === "undefined") return "patches";
   try {
+    const q = new URLSearchParams(window.location.search).get("tab");
+    if (isMainTab(q)) return q;
+  } catch {
+    /* ignore */
+  }
+  try {
     const v = window.localStorage.getItem(MARKET_TAB_KEY);
-    if (
-      v === "patches" ||
-      v === "bg" ||
-      v === "font" ||
-      v === "cases" ||
-      v === "bank"
-    )
-      return v;
+    if (isMainTab(v)) return v;
   } catch {
     /* ignore */
   }
@@ -188,6 +197,14 @@ export function MarketplaceClient({ loggedIn }: Props) {
   function selectMainTab(id: MainTab) {
     setTab(id);
     writeStoredMarketTab(id);
+    try {
+      const url = new URL(window.location.href);
+      if (id === "patches") url.searchParams.delete("tab");
+      else url.searchParams.set("tab", id);
+      window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+    } catch {
+      /* ignore */
+    }
   }
 
   const dealErr: Record<string, string> = {

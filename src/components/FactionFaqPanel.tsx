@@ -4,9 +4,26 @@ import { useMemo, useState, type ReactNode } from "react";
 import { FAQ_TOPICS, type FaqTopicId } from "@/lib/factionFaq";
 
 function renderGuideLine(text: string): ReactNode {
-  // *важное* → жёлтая пометка; иначе целиком как есть
-  const parts = text.split(/(\*[^*]+\*)/g);
+  // [текст](/url) → ссылка; *важное* → жёлтая пометка
+  const parts = text.split(/(\[[^\]]+\]\([^)]+\)|\*[^*]+\*)/g);
   return parts.map((p, i) => {
+    const link = p.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+    if (link) {
+      const href = link[2];
+      const external = href.startsWith("http");
+      return (
+        <a
+          key={i}
+          href={href}
+          className="faction-faq-link"
+          {...(external
+            ? { target: "_blank", rel: "noopener noreferrer" }
+            : {})}
+        >
+          {link[1]}
+        </a>
+      );
+    }
     if (p.startsWith("*") && p.endsWith("*") && p.length > 2) {
       return (
         <mark key={i} className="faction-guide-hi">

@@ -30444,6 +30444,15 @@ body:has(.faction-mgmt-denied-page) .site-footer {
   color: #94a3b8;
   line-height: 1.25;
 }
+.faction-faq-link {
+  color: #c4b5fd;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  font-weight: 600;
+}
+.faction-faq-link:hover {
+  color: #e9d5ff;
+}
 
 /* —— Балансы (кнопка 9) —— */
 .faction-balances {
