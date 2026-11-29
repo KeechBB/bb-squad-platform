@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-AGENT_VERSION = "2026-11-29-chat-cmds-v3.4"
+AGENT_VERSION = "2026-11-29-chat-cmds-v3.5"
 LISTEN_HOST = "127.0.0.1"
 LISTEN_PORT = 18765
 KEYS = ("TR1", "TR2", "TR3", "TR4", "TR5", "PB1")
@@ -545,11 +545,21 @@ def _normalize_bang(text: str) -> str:
 
 
 def is_admins_command(text: str) -> bool:
-    low = _normalize_bang(text).lower().strip(" !?.…")
+    """!admin / !admins / !админ / !админы — один ответ."""
+    bang = _normalize_bang(text)
+    # Exact head after ! (allow trailing junk / punctuation)
+    m = re.match(
+        r"^!(admins|admin|админы|админ)\b",
+        bang,
+        re.I | re.UNICODE,
+    )
+    if m:
+        return True
+    # Without bang / after strip junk
+    low = bang.lower().strip(" !?.…")
     if not low:
         return False
-    # !admins / !admin / !админ (+ optional junk after)
-    head = low.split(None, 1)[0]
+    head = low.split(None, 1)[0].rstrip("!?.…")
     return head in ("admins", "admin", "админ", "админы")
 
 
@@ -625,16 +635,17 @@ def _announce(key: str, msg: str, worker: KeyWorker, timeout: float = 15) -> str
 
 
 def maybe_reply_admins(key: str, steam_id: str, name: str, worker: KeyWorker) -> None:
-    if not steam_id:
-        return
-    if not _cmd_cooldown(_last_admins, steam_id, 30.0):
+    # steamId optional — still answer (ChatAdmin sometimes thin on IDs)
+    sid = steam_id or f"name:{name}"
+    if not _cmd_cooldown(_last_admins, sid, 8.0):
+        _admins_log(f"{key} admins-cd steam={steam_id} name={name!r}")
         return
     try:
         reply = _announce(key, ADMINS_BROADCAST, worker)
         _admins_log(f"{key} admins steam={steam_id} name={name!r} reply={str(reply)[:120]!r}")
     except Exception as exc:
         _admins_log(f"{key} ADMINS-FAIL steam={steam_id} err={exc}")
-        _cmd_cooldown_clear(_last_admins, steam_id)
+        _cmd_cooldown_clear(_last_admins, sid)
 
 
 def maybe_reply_help(key: str, steam_id: str, name: str, worker: KeyWorker) -> None:
