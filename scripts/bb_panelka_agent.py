@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-AGENT_VERSION = "2026-11-29-chat-cmds-v3.9"
+AGENT_VERSION = "2026-11-29-chat-cmds-v3.10"
 LISTEN_HOST = "127.0.0.1"
 LISTEN_PORT = 18765
 KEYS = ("TR1", "TR2", "TR3", "TR4", "TR5", "PB1")
@@ -662,19 +662,84 @@ def _resolve_nick_steam(key: str, nick: str) -> str:
     return ""
 
 
-_announce_lock = threading.Lock()
+# Исходящие жёлтые ответы: очередь на игрока — никто не теряется при пачке !пиво/!roll.
+_bcast_q: queue.Queue[tuple[str, str, str]] = queue.Queue(maxsize=500)
+_bcast_worker_started = threading.Event()
+# Пауза между AdminBroadcast — иначе Squad глотает часть сообщений.
+_BCAST_GAP_SEC = 0.65
+
+
+def _bcast_worker_loop() -> None:
+    while True:
+        key, text, tag = _bcast_q.get()
+        worker = WORKERS.get(key)
+        if worker is None:
+            _admins_log(f"{key} bcast-drop no-worker tag={tag!r}")
+            _bcast_q.task_done()
+            continue
+        reply = ""
+        last_exc: Exception | None = None
+        delivered = False
+        for attempt in range(8):
+            try:
+                reply = worker.exec_on_listen(
+                    f"AdminBroadcast {text}",
+                    timeout=3.5,
+                    urgent=True,
+                )
+                # Пустой ack иногда ок; пустой + exception path — ретрай.
+                if reply or attempt >= 3:
+                    delivered = True
+                    break
+                time.sleep(0.2)
+            except Exception as exc:
+                last_exc = exc
+                time.sleep(0.35 + 0.1 * attempt)
+        if delivered:
+            _admins_log(
+                f"{key} bcast-ok q={_bcast_q.qsize()} tag={tag!r} "
+                f"reply={str(reply)[:80]!r}"
+            )
+        else:
+            _admins_log(
+                f"{key} bcast-FAIL q={_bcast_q.qsize()} tag={tag!r} "
+                f"err={type(last_exc).__name__ if last_exc else 'empty'}:{last_exc}"
+            )
+        _bcast_q.task_done()
+        time.sleep(_BCAST_GAP_SEC)
+
+
+def _ensure_bcast_worker() -> None:
+    if _bcast_worker_started.is_set():
+        return
+    _bcast_worker_started.set()
+    threading.Thread(
+        target=_bcast_worker_loop,
+        name="chat-bcast",
+        daemon=True,
+    ).start()
+
+
+def enqueue_broadcast(key: str, msg: str, tag: str = "") -> bool:
+    """Поставить жёлтый ответ в очередь. True = принято (будет отправлено)."""
+    _ensure_bcast_worker()
+    text = _safe_rcon_text(msg, 200)
+    try:
+        _bcast_q.put_nowait((key, text, tag))
+        _admins_log(f"{key} bcast-q q={_bcast_q.qsize()} tag={tag!r}")
+        return True
+    except queue.Full:
+        _admins_log(f"{key} bcast-q-FULL tag={tag!r} msg={text[:60]!r}")
+        return False
 
 
 def _announce(key: str, msg: str, worker: KeyWorker, timeout: float = 15) -> str:
-    """Yellow server message via listen socket — never waits behind ListPlayers queue.
-
-    Squad has no 'chat-only yellow' over RCON — AdminBroadcast.
-    """
-    text = _safe_rcon_text(msg, 200)
-    cmd = f"AdminBroadcast {text}"
-    # Serialize chat replies; bypass PriorityQueue so roster P1 can't starve !roll.
-    with _announce_lock:
-        return source_rcon(key, cmd, timeout=min(timeout, 4.0))
+    """Совместимость: голосования и т.п. тоже через очередь (ждём слот кратко)."""
+    tag = f"sync:{msg[:40]}"
+    if not enqueue_broadcast(key, msg, tag):
+        raise RuntimeError("broadcast queue full")
+    # Не блокируем chat-listen на полный drain — только зафиксировали в очереди.
+    return "queued"
 
 
 def maybe_reply_admins(key: str, steam_id: str, name: str, worker: KeyWorker) -> None:
@@ -683,11 +748,9 @@ def maybe_reply_admins(key: str, steam_id: str, name: str, worker: KeyWorker) ->
     if not _cmd_cooldown(_last_admins, sid, 8.0):
         _admins_log(f"{key} admins-cd steam={steam_id} name={name!r}")
         return
-    try:
-        reply = _announce(key, ADMINS_BROADCAST, worker)
-        _admins_log(f"{key} admins steam={steam_id} name={name!r} reply={str(reply)[:120]!r}")
-    except Exception as exc:
-        _admins_log(f"{key} ADMINS-FAIL steam={steam_id} err={exc}")
+    if not enqueue_broadcast(
+        key, ADMINS_BROADCAST, f"admins steam={steam_id} name={name!r}"
+    ):
         _cmd_cooldown_clear(_last_admins, sid)
 
 
@@ -697,53 +760,45 @@ def maybe_reply_help(key: str, steam_id: str, name: str, worker: KeyWorker) -> N
     if not _cmd_cooldown(_last_help, sid, 15.0):
         return
     help_text = HELP_BROADCAST_TR if key in TRAIN_KEYS else HELP_BROADCAST_PB1
-    try:
-        reply = _announce(key, help_text, worker)
-        _admins_log(f"{key} help steam={steam_id} name={name!r} reply={str(reply)[:80]!r}")
-    except Exception as exc:
-        _admins_log(f"{key} HELP-FAIL steam={steam_id} err={exc}")
+    if not enqueue_broadcast(
+        key, help_text, f"help steam={steam_id} name={name!r}"
+    ):
         _cmd_cooldown_clear(_last_help, sid)
 
 
 def maybe_reply_roll(key: str, steam_id: str, name: str, worker: KeyWorker) -> None:
     sid = steam_id or f"name:{name}"
-    if not _cmd_cooldown(_last_roll, sid, 8.0):
+    if not _cmd_cooldown(_last_roll, sid, 5.0):
         return
     n = random.randint(1, 100)
     msg = f"{name} — {n} (1–100)"
-    try:
-        reply = _announce(key, msg, worker)
-        _admins_log(f"{key} roll steam={steam_id} name={name!r} n={n} reply={str(reply)[:80]!r}")
-    except Exception as exc:
-        _admins_log(f"{key} ROLL-FAIL steam={steam_id} err={exc}")
+    if not enqueue_broadcast(
+        key, msg, f"roll steam={steam_id} name={name!r} n={n}"
+    ):
         _cmd_cooldown_clear(_last_roll, sid)
 
 
 def maybe_reply_dudka(key: str, steam_id: str, name: str, worker: KeyWorker) -> None:
     sid = steam_id or f"name:{name}"
-    if not _cmd_cooldown(_last_dudka, sid, 10.0):
+    if not _cmd_cooldown(_last_dudka, sid, 5.0):
         return
     n = random.randint(1, 50)
     msg = f"У игрока {name} Дудонька {n} см"
-    try:
-        reply = _announce(key, msg, worker)
-        _admins_log(f"{key} dudka steam={steam_id} name={name!r} n={n} reply={str(reply)[:80]!r}")
-    except Exception as exc:
-        _admins_log(f"{key} DUDKA-FAIL steam={steam_id} err={exc}")
+    if not enqueue_broadcast(
+        key, msg, f"dudka steam={steam_id} name={name!r} n={n}"
+    ):
         _cmd_cooldown_clear(_last_dudka, sid)
 
 
 def maybe_reply_pivo(key: str, steam_id: str, name: str, worker: KeyWorker) -> None:
     sid = steam_id or f"name:{name}"
-    if not _cmd_cooldown(_last_pivo, sid, 10.0):
+    if not _cmd_cooldown(_last_pivo, sid, 5.0):
         return
     n = random.randint(1, 100)
     msg = f"Игрок {name} выпил {n} кружек пива"
-    try:
-        reply = _announce(key, msg, worker)
-        _admins_log(f"{key} pivo steam={steam_id} name={name!r} n={n} reply={str(reply)[:80]!r}")
-    except Exception as exc:
-        _admins_log(f"{key} PIVO-FAIL steam={steam_id} err={exc}")
+    if not enqueue_broadcast(
+        key, msg, f"pivo steam={steam_id} name={name!r} n={n}"
+    ):
         _cmd_cooldown_clear(_last_pivo, sid)
 
 
@@ -1434,6 +1489,7 @@ def main() -> None:
     _metrics["startedAt"] = datetime.now(MSK).isoformat()
     for worker in WORKERS.values():
         worker.start()
+    _ensure_bcast_worker()
     _admins_log(f"agent-boot {AGENT_VERSION} pid={os.getpid()}")
     server = ThreadingHTTPServer((LISTEN_HOST, LISTEN_PORT), Handler)
     try:
