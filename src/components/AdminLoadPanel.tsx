@@ -170,8 +170,13 @@ export function AdminLoadPanel() {
 
   useEffect(() => {
     void load(range, true);
-    const id = window.setInterval(() => void load(range, true), 30_000);
-    return () => window.clearInterval(id);
+    // GameState-карточки: чаще; семпл CPU/RAM — раз в 30с, чтобы не раздувать историю
+    const pollId = window.setInterval(() => void load(range, false), 8_000);
+    const sampleId = window.setInterval(() => void load(range, true), 30_000);
+    return () => {
+      window.clearInterval(pollId);
+      window.clearInterval(sampleId);
+    };
   }, [range, load]);
 
   const now = data?.now;

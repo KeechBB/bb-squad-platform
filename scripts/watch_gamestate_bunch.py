@@ -24,6 +24,7 @@ STATE_PATH = HERE / "_tmp_gamestate_bunch_state.json"
 UI_PATH = HERE.parent / "data" / "ops" / "gamestate-bunch.json"
 QUIET_SEC = 600
 MAX_EVENTS = 80
+DEFAULT_LOOP_SEC = 8
 NEEDLE = "exceeding max allowed size"
 LAYER_RE = re.compile(r"Gameplay_Layers/([A-Za-z0-9_]+)")
 SIZE_RE = re.compile(r"BunchSize=(\d+)")
@@ -241,6 +242,17 @@ def announce_restart(ok: bool, detail: str) -> int:
     return 0
 
 
+def loop_forever(interval: float) -> int:
+    sec = max(3.0, float(interval))
+    print(f"gamestate watch loop every {sec:.0f}s → {UI_PATH}", flush=True)
+    while True:
+        try:
+            watch()
+        except Exception as exc:
+            print(f"watch error: {exc}", flush=True)
+        time.sleep(sec)
+
+
 def main() -> int:
     if len(sys.argv) > 1 and sys.argv[1] == "--announce-restart":
         ok = sys.argv[2] == "ok" if len(sys.argv) > 2 else False
@@ -250,6 +262,14 @@ def main() -> int:
         write_ui(load_state())
         print(f"wrote {UI_PATH}")
         return 0
+    if len(sys.argv) > 1 and sys.argv[1] == "--loop":
+        interval = DEFAULT_LOOP_SEC
+        if len(sys.argv) > 2:
+            try:
+                interval = float(sys.argv[2])
+            except ValueError:
+                interval = DEFAULT_LOOP_SEC
+        return loop_forever(interval)
     return watch()
 
 

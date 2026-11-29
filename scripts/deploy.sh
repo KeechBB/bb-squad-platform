@@ -518,16 +518,32 @@ chmod 644 /var/log/bb-panelka-teamkills.log
     || echo "teamkills boot skipped (lock busy or warm failed)"
 ) >/tmp/bb-panelka-teamkills-boot.log 2>&1 &
 
-echo "==> PB1/TR game-state load alert (every minute, same ops chat)"
+echo "==> PB1/TR game-state load alert (systemd loop ~8s, same ops chat)"
 chmod +x "$ROOT/scripts/watch_gamestate_bunch.py" || true
-cat >/etc/cron.d/bb-gamestate-bunch <<EOF
-SHELL=/bin/bash
-PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-* * * * * root flock -n /tmp/bb-gamestate-bunch.lock python3 $ROOT/scripts/watch_gamestate_bunch.py >>/var/log/bb-gamestate-bunch.log 2>&1
-EOF
-chmod 644 /etc/cron.d/bb-gamestate-bunch
+# Старый минутный cron больше не нужен — сервис крутит --loop 8
+rm -f /etc/cron.d/bb-gamestate-bunch
 touch /var/log/bb-gamestate-bunch.log
 chmod 644 /var/log/bb-gamestate-bunch.log
+cat >/etc/systemd/system/bb-gamestate-bunch.service <<EOF
+[Unit]
+Description=BB Squad GameState >64KB watcher
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=$ROOT
+ExecStart=/usr/bin/python3 $ROOT/scripts/watch_gamestate_bunch.py --loop 8
+Restart=always
+RestartSec=2
+StandardOutput=append:/var/log/bb-gamestate-bunch.log
+StandardError=append:/var/log/bb-gamestate-bunch.log
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable bb-gamestate-bunch.service >/dev/null 2>&1 || true
+systemctl restart bb-gamestate-bunch.service || true
 
 echo "==> nginx security headers (F-01…F-05)"
 chmod +x "$ROOT/scripts/apply_nginx_security_headers.sh" || true
