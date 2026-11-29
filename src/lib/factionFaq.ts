@@ -14,12 +14,12 @@ import {
   SEASON_AUCTION_TIERS,
   formatTierRangeRu,
 } from "@/lib/factionSeasons";
-import {
-  BANK_MISS_AUCTION_AFTER,
-  BANK_SEED_BBC,
-  BANK_SEED_BD,
-  BANKER_NICK,
-} from "@/lib/bank";
+
+/** Синхрон с src/lib/bank.ts — без импорта bank (клиентский FAQ). */
+const BANK_SEED_BBC = 10_000_000;
+const BANK_SEED_BD = 2_000_000;
+const BANKER_NICK = "Pymba";
+const BANK_MISS_AUCTION_AFTER = 3;
 
 export type FaqTopicId =
   | "mgmt"
