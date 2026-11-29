@@ -1891,20 +1891,20 @@ model BankPool {
   updatedAt        DateTime  @updatedAt
 }
 
-/// Ставки банкира: интервал суммы × срок → %.
+/// Именные кредитные пакеты банкира (название → сумма / дни / %).
 model BankRateRule {
   id        String   @id @default(cuid())
+  /// Название пакета для игрока
+  title     String   @default("Кредит")
   /// BBC | BD
   currency  String
-  minAmount Int
-  maxAmount Int?
-  minDays   Int      @default(1)
-  maxDays   Int      @default(90)
+  amount    Int      @default(0)
+  days      Int      @default(14)
   percent   Float
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@index([currency, minAmount])
+  @@index([currency, amount])
 }
 
 /// Заявка / кредит. История не удаляется.

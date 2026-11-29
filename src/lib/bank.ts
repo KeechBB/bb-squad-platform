@@ -31,11 +31,10 @@ export type BankCreditStatus =
 
 export type BankRateRuleDto = {
   id: string;
+  title: string;
   currency: BankCurrency;
-  minAmount: number;
-  maxAmount: number | null;
-  minDays: number;
-  maxDays: number;
+  amount: number;
+  days: number;
   percent: number;
 };
 
@@ -103,16 +102,20 @@ export async function ensureBankPool() {
       },
     });
   }
-  const rules = await prisma.bankRateRule.count();
-  if (rules === 0) {
+  const existing = await prisma.bankRateRule.findMany({ take: 20 });
+  const needSeed =
+    existing.length === 0 ||
+    existing.every((r) => !String(r.title || "").trim() || !r.amount);
+  if (needSeed) {
+    await prisma.bankRateRule.deleteMany({});
     await prisma.bankRateRule.createMany({
       data: [
-        { currency: "BBC", minAmount: 1, maxAmount: 99_999, minDays: 1, maxDays: 90, percent: 5 },
-        { currency: "BBC", minAmount: 100_000, maxAmount: 999_999, minDays: 1, maxDays: 90, percent: 8 },
-        { currency: "BBC", minAmount: 1_000_000, maxAmount: null, minDays: 1, maxDays: 90, percent: 12 },
-        { currency: "BD", minAmount: 1, maxAmount: 49_999, minDays: 1, maxDays: 90, percent: 5 },
-        { currency: "BD", minAmount: 50_000, maxAmount: 499_999, minDays: 1, maxDays: 90, percent: 8 },
-        { currency: "BD", minAmount: 500_000, maxAmount: null, minDays: 1, maxDays: 90, percent: 12 },
+        { title: "Мелкий BBC", currency: "BBC", amount: 50_000, days: 14, percent: 5 },
+        { title: "Средний BBC", currency: "BBC", amount: 250_000, days: 30, percent: 8 },
+        { title: "Крупный BBC", currency: "BBC", amount: 1_000_000, days: 60, percent: 12 },
+        { title: "Мелкий $", currency: "BD", amount: 20_000, days: 14, percent: 5 },
+        { title: "Средний $", currency: "BD", amount: 100_000, days: 30, percent: 8 },
+        { title: "Крупный $", currency: "BD", amount: 500_000, days: 60, percent: 12 },
       ],
     });
   }
@@ -122,15 +125,14 @@ export async function ensureBankPool() {
 export async function listRateRules(): Promise<BankRateRuleDto[]> {
   await ensureBankPool();
   const rows = await prisma.bankRateRule.findMany({
-    orderBy: [{ currency: "asc" }, { minAmount: "asc" }],
+    orderBy: [{ currency: "asc" }, { amount: "asc" }],
   });
   return rows.map((r) => ({
     id: r.id,
+    title: r.title || "Кредит",
     currency: r.currency === "BD" ? "BD" : "BBC",
-    minAmount: r.minAmount,
-    maxAmount: r.maxAmount,
-    minDays: r.minDays,
-    maxDays: r.maxDays,
+    amount: r.amount,
+    days: r.days,
     percent: r.percent,
   }));
 }
@@ -141,20 +143,26 @@ export function matchRate(
   amount: number,
   days: number,
 ): BankRateRuleDto | null {
-  const hits = rules.filter((r) => {
-    if (r.currency !== currency) return false;
-    if (amount < r.minAmount) return false;
-    if (r.maxAmount != null && amount > r.maxAmount) return false;
-    if (days < r.minDays || days > r.maxDays) return false;
-    return true;
-  });
-  if (!hits.length) return null;
-  hits.sort((a, b) => {
-    const spanA = (a.maxAmount ?? 9e15) - a.minAmount + (a.maxDays - a.minDays);
-    const spanB = (b.maxAmount ?? 9e15) - b.minAmount + (b.maxDays - b.minDays);
-    return spanA - spanB;
-  });
-  return hits[0];
+  const exact = rules.find(
+    (r) => r.currency === currency && r.amount === amount && r.days === days,
+  );
+  if (exact) return exact;
+  const sameCur = rules
+    .filter((r) => r.currency === currency)
+    .sort(
+      (a, b) =>
+        Math.abs(a.amount - amount) + Math.abs(a.days - days) * 1000 -
+        (Math.abs(b.amount - amount) + Math.abs(b.days - days) * 1000),
+    );
+  return sameCur[0] || null;
+}
+
+export function findRateById(
+  rules: BankRateRuleDto[],
+  id: string | null | undefined,
+): BankRateRuleDto | null {
+  if (!id) return null;
+  return rules.find((r) => r.id === id) || null;
 }
 
 export function quoteCredit(opts: {
@@ -244,9 +252,13 @@ export async function applyForCredit(opts: {
   currency: BankCurrency;
   amount: number;
   days: number;
+  ruleId?: string | null;
 }) {
-  const amount = Math.trunc(opts.amount);
-  const days = Math.trunc(opts.days);
+  const rules = await listRateRules();
+  const byId = findRateById(rules, opts.ruleId);
+  const amount = Math.trunc(byId ? byId.amount : opts.amount);
+  const days = Math.trunc(byId ? byId.days : opts.days);
+  const currency = (byId ? byId.currency : opts.currency) as BankCurrency;
   if (amount < 1 || days < 1 || days > 365) {
     return { ok: false as const, error: "amount" };
   }
@@ -254,21 +266,19 @@ export async function applyForCredit(opts: {
     where: { userId: opts.userId, status: "pending" },
   });
   if (pending) return { ok: false as const, error: "pending" };
-  const rules = await listRateRules();
-  const rule = matchRate(rules, opts.currency, amount, days);
+  const rule = byId || matchRate(rules, currency, amount, days);
   const ratePct = rule ? rule.percent : 0;
   const q = quoteCredit({ amount, days, ratePct });
   const fac = await factionSeat(opts.userId);
   const staff = fac?.seat === "LEADER" || fac?.seat === "DEPUTY";
-  const payFrom =
-    opts.currency === "BD" && staff ? "treasury" : "personal";
+  const payFrom = currency === "BD" && staff ? "treasury" : "personal";
   const row = await prisma.bankCredit.create({
     data: {
       userId: opts.userId,
       factionId: fac?.factionId || null,
       payFrom,
       seat: fac?.seat || null,
-      currency: opts.currency,
+      currency,
       amount,
       days,
       ratePct: q.ratePct,
@@ -282,13 +292,22 @@ export async function applyForCredit(opts: {
     where: { id: opts.userId },
     select: { nick: true, steamName: true, steamId: true },
   });
+  const pack = rule?.title ? ` «${rule.title}»` : "";
   await writeActionLog({
     category: "bank",
     action: "bank_apply",
-    message: `${personLabel(actor || { steamId: opts.steamId })} подал заявку на ${amount.toLocaleString("ru-RU")} ${opts.currency === "BD" ? BD_MARK : "BBC"} на ${days} дн. (${q.ratePct}%)`,
+    message: `${personLabel(actor || { steamId: opts.steamId })} подал заявку${pack} на ${amount.toLocaleString("ru-RU")} ${currency === "BD" ? BD_MARK : "BBC"} на ${days} дн. (${q.ratePct}%)`,
     actorId: opts.userId,
     actorNick: personLabel(actor || { steamId: opts.steamId }),
-    meta: { creditId: row.id, amount, days, currency: opts.currency, ratePct: q.ratePct },
+    meta: {
+      creditId: row.id,
+      amount,
+      days,
+      currency,
+      ratePct: q.ratePct,
+      ruleId: rule?.id || null,
+      title: rule?.title || null,
+    },
   });
   return { ok: true as const, credit: serializeCredit(row) };
 }
@@ -712,11 +731,10 @@ export async function bankerTransfer(opts: {
 export async function saveRateRules(
   steamId: string,
   rules: Array<{
+    title: string;
     currency: BankCurrency;
-    minAmount: number;
-    maxAmount: number | null;
-    minDays: number;
-    maxDays: number;
+    amount: number;
+    days: number;
     percent: number;
   }>,
 ) {
@@ -728,17 +746,13 @@ export async function saveRateRules(
   }
   const cleaned = rules
     .map((r) => ({
+      title: String(r.title || "").trim().slice(0, 64) || "Кредит",
       currency: r.currency === "BD" ? "BD" : "BBC",
-      minAmount: Math.max(1, Math.trunc(r.minAmount)),
-      maxAmount:
-        r.maxAmount == null || r.maxAmount <= 0
-          ? null
-          : Math.trunc(r.maxAmount),
-      minDays: Math.max(1, Math.trunc(r.minDays || 1)),
-      maxDays: Math.max(1, Math.min(365, Math.trunc(r.maxDays || 90))),
+      amount: Math.max(1, Math.trunc(r.amount)),
+      days: Math.max(1, Math.min(365, Math.trunc(r.days || 1))),
       percent: Math.max(0, Math.min(200, Number(r.percent) || 0)),
     }))
-    .filter((r) => r.maxAmount == null || r.maxAmount >= r.minAmount);
+    .filter((r) => r.amount >= 1 && r.days >= 1);
   await prisma.$transaction(async (tx) => {
     await tx.bankRateRule.deleteMany({});
     if (cleaned.length) {

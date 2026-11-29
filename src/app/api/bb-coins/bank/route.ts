@@ -41,17 +41,22 @@ export async function POST(req: Request) {
   const action = String(body.action || "");
 
   if (action === "quote") {
-    const currency = asCurrency(body.currency);
-    const amount = Math.trunc(Number(body.amount) || 0);
-    const days = Math.trunc(Number(body.days) || 0);
-    if (!currency || amount < 1 || days < 1) {
-      return NextResponse.json({ ok: false, error: "amount" }, { status: 400 });
-    }
     const payload = await getBankPayload({
       userId: gate.user.id,
       steamId: gate.user.steamId,
     });
-    const rule = matchRate(payload.rates, currency, amount, days);
+    const byId =
+      body.ruleId != null
+        ? payload.rates.find((r) => r.id === String(body.ruleId))
+        : null;
+    const currency = byId?.currency || asCurrency(body.currency);
+    const amount = Math.trunc(byId ? byId.amount : Number(body.amount) || 0);
+    const days = Math.trunc(byId ? byId.days : Number(body.days) || 0);
+    if (!currency || amount < 1 || days < 1) {
+      return NextResponse.json({ ok: false, error: "amount" }, { status: 400 });
+    }
+    const rule =
+      byId || matchRate(payload.rates, currency, amount, days);
     const q = quoteCredit({
       amount,
       days,
@@ -61,21 +66,20 @@ export async function POST(req: Request) {
       ok: true,
       ...q,
       matchedRuleId: rule?.id || null,
+      title: rule?.title || null,
       individual: !rule,
     });
   }
 
   if (action === "apply") {
-    const currency = asCurrency(body.currency);
-    if (!currency) {
-      return NextResponse.json({ ok: false, error: "currency" }, { status: 400 });
-    }
+    const currency = asCurrency(body.currency) || "BBC";
     const res = await applyForCredit({
       userId: gate.user.id,
       steamId: gate.user.steamId,
       currency,
       amount: Number(body.amount),
       days: Number(body.days),
+      ruleId: body.ruleId != null ? String(body.ruleId) : null,
     });
     if (!res.ok) {
       return NextResponse.json(res, { status: 400 });
@@ -137,14 +141,10 @@ export async function POST(req: Request) {
       rules.map((r) => {
         const row = r as Record<string, unknown>;
         return {
+          title: String(row.title || ""),
           currency: asCurrency(row.currency) || "BBC",
-          minAmount: Number(row.minAmount),
-          maxAmount:
-            row.maxAmount == null || row.maxAmount === ""
-              ? null
-              : Number(row.maxAmount),
-          minDays: Number(row.minDays),
-          maxDays: Number(row.maxDays),
+          amount: Number(row.amount),
+          days: Number(row.days),
           percent: Number(row.percent),
         };
       }),

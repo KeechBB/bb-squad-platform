@@ -6,11 +6,10 @@ type Currency = "BBC" | "BD";
 
 type RateRule = {
   id: string;
+  title: string;
   currency: Currency;
-  minAmount: number;
-  maxAmount: number | null;
-  minDays: number;
-  maxDays: number;
+  amount: number;
+  days: number;
   percent: number;
 };
 
@@ -40,6 +39,7 @@ type Quote = {
   dailyPayment: number;
   totalDue: number;
   individual?: boolean;
+  title?: string | null;
   schedule: Array<{ day: number; amount: number }>;
 };
 
@@ -77,6 +77,7 @@ export function MarketBankPanel() {
   const [currency, setCurrency] = useState<Currency>("BBC");
   const [amountStr, setAmountStr] = useState("10000");
   const [daysStr, setDaysStr] = useState("14");
+  const [selectedRuleId, setSelectedRuleId] = useState<string | null>(null);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [rejectId, setRejectId] = useState<string | null>(null);
   const [rejectComment, setRejectComment] = useState("");
@@ -118,18 +119,29 @@ export function MarketBankPanel() {
     void load(page);
   }, [load, page]);
 
-  const amount = Math.trunc(Number(String(amountStr).replace(/\s/g, "")) || 0);
-  const days = Math.trunc(Number(String(daysStr).replace(/\s/g, "")) || 0);
+  const selectedRule = useMemo(
+    () => rates.find((r) => r.id === selectedRuleId) || null,
+    [rates, selectedRuleId],
+  );
+  const amount = selectedRule
+    ? selectedRule.amount
+    : Math.trunc(Number(String(amountStr).replace(/\s/g, "")) || 0);
+  const days = selectedRule
+    ? selectedRule.days
+    : Math.trunc(Number(String(daysStr).replace(/\s/g, "")) || 0);
+  const activeCurrency = selectedRule ? selectedRule.currency : currency;
 
   const liveQuote = useMemo(() => {
     if (amount < 1 || days < 1) return null;
-    const rule = rates.find((r) => {
-      if (r.currency !== currency) return false;
-      if (amount < r.minAmount) return false;
-      if (r.maxAmount != null && amount > r.maxAmount) return false;
-      if (days < r.minDays || days > r.maxDays) return false;
-      return true;
-    });
+    const rule =
+      selectedRule ||
+      rates.find(
+        (r) =>
+          r.currency === activeCurrency &&
+          r.amount === amount &&
+          r.days === days,
+      ) ||
+      null;
     const pct = rule ? rule.percent : 0;
     const totalDue = Math.max(amount, Math.ceil((amount * (100 + pct)) / 100));
     const dailyPayment = Math.max(1, Math.ceil(totalDue / days));
@@ -145,9 +157,10 @@ export function MarketBankPanel() {
       dailyPayment,
       totalDue,
       individual: !rule,
+      title: rule?.title || null,
       schedule,
     };
-  }, [amount, days, currency, rates]);
+  }, [amount, days, activeCurrency, rates, selectedRule]);
 
   useEffect(() => {
     setQuote(liveQuote);
@@ -218,7 +231,15 @@ export function MarketBankPanel() {
         <button
           type="button"
           className="btn primary"
-          onClick={() => setModal(true)}
+          onClick={() => {
+            setSelectedRuleId(rates[0]?.id || null);
+            if (rates[0]) {
+              setCurrency(rates[0].currency);
+              setAmountStr(String(rates[0].amount));
+              setDaysStr(String(rates[0].days));
+            }
+            setModal(true);
+          }}
           disabled={busy}
         >
           Взять кредит
@@ -268,16 +289,15 @@ export function MarketBankPanel() {
             </button>
           </div>
 
-          <h3>Ставки (% от суммы за весь срок)</h3>
+          <h3>Кредитные пакеты (название → сумма / дни / %)</h3>
           <div className="admin-table-wrap">
             <table className="admin-table">
               <thead>
                 <tr>
+                  <th>Название</th>
                   <th>Валюта</th>
-                  <th>От</th>
-                  <th>До</th>
-                  <th>Дней от</th>
-                  <th>Дней до</th>
+                  <th>Сумма</th>
+                  <th>Дней</th>
                   <th>%</th>
                   <th></th>
                 </tr>
@@ -285,6 +305,17 @@ export function MarketBankPanel() {
               <tbody>
                 {editRates.map((r, i) => (
                   <tr key={r.id || i}>
+                    <td>
+                      <input
+                        value={r.title}
+                        placeholder="Название"
+                        onChange={(e) => {
+                          const next = [...editRates];
+                          next[i] = { ...r, title: e.target.value };
+                          setEditRates(next);
+                        }}
+                      />
+                    </td>
                     <td>
                       <select
                         value={r.currency}
@@ -303,12 +334,12 @@ export function MarketBankPanel() {
                     </td>
                     <td>
                       <input
-                        value={r.minAmount}
+                        value={r.amount}
                         onChange={(e) => {
                           const next = [...editRates];
                           next[i] = {
                             ...r,
-                            minAmount: Number(e.target.value) || 0,
+                            amount: Number(e.target.value) || 0,
                           };
                           setEditRates(next);
                         }}
@@ -316,40 +347,12 @@ export function MarketBankPanel() {
                     </td>
                     <td>
                       <input
-                        value={r.maxAmount ?? ""}
-                        placeholder="∞"
-                        onChange={(e) => {
-                          const next = [...editRates];
-                          const v = e.target.value.trim();
-                          next[i] = {
-                            ...r,
-                            maxAmount: v === "" ? null : Number(v) || null,
-                          };
-                          setEditRates(next);
-                        }}
-                      />
-                    </td>
-                    <td>
-                      <input
-                        value={r.minDays}
+                        value={r.days}
                         onChange={(e) => {
                           const next = [...editRates];
                           next[i] = {
                             ...r,
-                            minDays: Number(e.target.value) || 1,
-                          };
-                          setEditRates(next);
-                        }}
-                      />
-                    </td>
-                    <td>
-                      <input
-                        value={r.maxDays}
-                        onChange={(e) => {
-                          const next = [...editRates];
-                          next[i] = {
-                            ...r,
-                            maxDays: Number(e.target.value) || 1,
+                            days: Number(e.target.value) || 1,
                           };
                           setEditRates(next);
                         }}
@@ -393,17 +396,16 @@ export function MarketBankPanel() {
                   ...editRates,
                   {
                     id: `new-${Date.now()}`,
+                    title: "Новый пакет",
                     currency: "BBC",
-                    minAmount: 1,
-                    maxAmount: null,
-                    minDays: 1,
-                    maxDays: 30,
+                    amount: 50_000,
+                    days: 14,
                     percent: 5,
                   },
                 ])
               }
             >
-              + интервал
+              + пакет
             </button>
             <button
               type="button"
@@ -411,7 +413,7 @@ export function MarketBankPanel() {
               disabled={busy}
               onClick={() => void post({ action: "saveRates", rules: editRates })}
             >
-              Сохранить ставки
+              Сохранить пакеты
             </button>
           </div>
 
@@ -660,52 +662,57 @@ export function MarketBankPanel() {
             onClick={(e) => e.stopPropagation()}
           >
             <p className="market-wip-title">Заявка на кредит</p>
-            <div className="market-fx-dirs">
-              <button
-                type="button"
-                className={currency === "BBC" ? "is-on" : ""}
-                onClick={() => setCurrency("BBC")}
-              >
-                BBC
-              </button>
-              <button
-                type="button"
-                className={currency === "BD" ? "is-on" : ""}
-                onClick={() => setCurrency("BD")}
-              >
-                Черничный $
-              </button>
+            <p className="muted" style={{ marginTop: 0 }}>
+              Выбери пакет по названию — сумма, срок и % подставятся сами.
+            </p>
+            <div className="market-bank-packs" role="list">
+              {rates.map((r) => (
+                <button
+                  key={r.id}
+                  type="button"
+                  role="listitem"
+                  className={`market-bank-pack${
+                    selectedRuleId === r.id ? " is-on" : ""
+                  }`}
+                  onClick={() => {
+                    setSelectedRuleId(r.id);
+                    setCurrency(r.currency);
+                    setAmountStr(String(r.amount));
+                    setDaysStr(String(r.days));
+                  }}
+                >
+                  <strong>{r.title}</strong>
+                  <span>
+                    {money(r.amount)} {curMark(r.currency)}
+                  </span>
+                  <span>
+                    {r.days} дн. · {r.percent}%
+                  </span>
+                </button>
+              ))}
             </div>
-            <label className="market-fx-amount">
-              <span>Сумма</span>
-              <input
-                value={amountStr}
-                onChange={(e) => setAmountStr(e.target.value)}
-                inputMode="numeric"
-              />
-            </label>
-            <label className="market-fx-amount">
-              <span>На сколько дней</span>
-              <input
-                value={daysStr}
-                onChange={(e) => setDaysStr(e.target.value)}
-                inputMode="numeric"
-              />
-            </label>
-            {quote ? (
+            {!rates.length ? (
+              <p className="muted">Банкир ещё не выставил пакеты.</p>
+            ) : null}
+            {quote && selectedRuleId ? (
               <div className="market-bank-quote">
                 <p>
+                  Пакет:{" "}
+                  <strong>
+                    {selectedRule?.title || "—"}
+                  </strong>
+                </p>
+                <p>
                   Ставка: <strong>{quote.ratePct}%</strong>
-                  {quote.individual ? " (индивидуально, банкир уточнит)" : ""}
                 </p>
                 <p>
                   К возврату: <strong>{money(quote.totalDue)}</strong>{" "}
-                  {curMark(currency)}
+                  {curMark(activeCurrency)}
                 </p>
                 <p>
                   Ежедневно в 01:00 МСК:{" "}
                   <strong>
-                    {money(quote.dailyPayment)} {curMark(currency)}
+                    {money(quote.dailyPayment)} {curMark(activeCurrency)}
                   </strong>
                 </p>
                 <div className="admin-table-wrap">
@@ -721,7 +728,7 @@ export function MarketBankPanel() {
                         <tr key={s.day}>
                           <td>{s.day}</td>
                           <td>
-                            {money(s.amount)} {curMark(currency)}
+                            {money(s.amount)} {curMark(activeCurrency)}
                           </td>
                         </tr>
                       ))}
@@ -732,7 +739,9 @@ export function MarketBankPanel() {
                   <p className="muted">Показаны первые 60 дней графика.</p>
                 ) : null}
               </div>
-            ) : null}
+            ) : (
+              <p className="muted">Выбери пакет выше.</p>
+            )}
             <div className="market-bd-buy-actions">
               <button
                 type="button"
@@ -745,15 +754,19 @@ export function MarketBankPanel() {
               <button
                 type="button"
                 className="btn primary"
-                disabled={busy || !quote}
+                disabled={busy || !quote || !selectedRuleId}
                 onClick={async () => {
                   const ok = await post({
                     action: "apply",
-                    currency,
+                    currency: activeCurrency,
                     amount,
                     days,
+                    ruleId: selectedRuleId,
                   });
-                  if (ok) setModal(false);
+                  if (ok) {
+                    setModal(false);
+                    setSelectedRuleId(null);
+                  }
                 }}
               >
                 Подать заявку
