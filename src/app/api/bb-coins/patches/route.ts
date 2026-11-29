@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import {
   buyMarketPatch,
   loadMarketPatchCatalog,
+  sellAllMarketPatches,
   sellMarketPatch,
 } from "@/lib/bbCoinPatchMarket";
 import { requireMarketUser } from "@/lib/bbCoinMarketAuth";
@@ -28,12 +29,17 @@ export async function POST(req: Request) {
     action?: string;
     patchId?: string;
     giftToUserId?: string;
+    qty?: number;
   };
   const action = String(body.action || "");
   const patchId = String(body.patchId || "");
   const giftToUserId = body.giftToUserId
     ? String(body.giftToUserId)
     : undefined;
+  const qty =
+    typeof body.qty === "number" && Number.isFinite(body.qty)
+      ? Math.trunc(body.qty)
+      : undefined;
 
   if (action === "buy") {
     const res = await buyMarketPatch({
@@ -59,6 +65,19 @@ export async function POST(req: Request) {
       userId: user.id,
       steamId: user.steamId,
       patchId,
+      qty,
+    });
+    if (!res.ok) {
+      const status = res.error === "not_owned" ? 409 : 400;
+      return NextResponse.json(res, { status });
+    }
+    return NextResponse.json(res);
+  }
+
+  if (action === "sell_all") {
+    const res = await sellAllMarketPatches({
+      userId: user.id,
+      steamId: user.steamId,
     });
     if (!res.ok) {
       const status = res.error === "not_owned" ? 409 : 400;

@@ -27,7 +27,11 @@ import {
 import { mskYmd } from "@/lib/eventDay";
 import { resolveListingPrice } from "@/lib/marketListingPrices";
 import { chargeMarketBuy, creditMarketSell } from "@/lib/marketCharge";
-import { resolveBdGiftRecipient } from "@/lib/marketFactionPay";
+import {
+  getPersonalBdBalance,
+  resolveBdGiftRecipient,
+} from "@/lib/marketFactionPay";
+import { getBbCoinBalance } from "@/lib/bbCoins";
 
 /** Маркер: стартовый инвентарь Keech уже выдан. */
 const KEECH_MARKET_SEED_FLAG = "__market_keech_seed_v1";
@@ -173,6 +177,8 @@ export async function sellMarketPatch(opts: {
   userId: string;
   steamId: string;
   patchId: string;
+  /** Сколько копий продать (по умолчанию 1). */
+  qty?: number;
 }): Promise<
   | {
       ok: true;
@@ -180,6 +186,8 @@ export async function sellMarketPatch(opts: {
       mine: number;
       owned: boolean;
       currency: "BBC" | "BD";
+      sold: number;
+      credited: number;
     }
   | { ok: false; error: string }
 > {
@@ -190,17 +198,21 @@ export async function sellMarketPatch(opts: {
   if (!price) return { ok: false, error: "patch" };
 
   await migrateUnlocksToStock(opts.userId);
-  const removed = await removePatchQty(opts.userId, opts.patchId, 1);
+  const have = await getPatchQty(opts.userId, opts.patchId);
+  if (have < 1) return { ok: false, error: "not_owned" };
+  const qty = Math.min(have, Math.max(1, Math.trunc(opts.qty ?? 1)));
+  const removed = await removePatchQty(opts.userId, opts.patchId, qty);
   if (!removed.ok) return { ok: false, error: "not_owned" };
 
+  const totalSell = price.sell * qty;
   const credited = await creditMarketSell({
     userId: opts.userId,
     steamId: opts.steamId,
-    price,
+    price: { ...price, sell: totalSell },
     kind: "patch_sell",
-    noteItem: `нашивки ${opts.patchId}`,
+    noteItem: qty > 1 ? `нашивки ${opts.patchId} ×${qty}` : `нашивки ${opts.patchId}`,
     rollback: async () => {
-      await addPatchQty(opts.userId, opts.patchId, 1);
+      await addPatchQty(opts.userId, opts.patchId, qty);
     },
   });
   if (!credited.ok) return credited;
@@ -212,5 +224,53 @@ export async function sellMarketPatch(opts: {
     mine: removed.qty,
     owned: removed.qty > 0,
     currency: credited.currency,
+    sold: qty,
+    credited: totalSell,
   };
+}
+
+/** Продать все копии всех нашивок с площадки. */
+export async function sellAllMarketPatches(opts: {
+  userId: string;
+  steamId: string;
+}): Promise<
+  | {
+      ok: true;
+      sold: number;
+      bbc: number;
+      bd: number;
+      balanceBbc: number;
+      balanceBd: number;
+    }
+  | { ok: false; error: string }
+> {
+  const catalog = await loadMarketPatchCatalog({
+    userId: opts.userId,
+    steamId: opts.steamId,
+  });
+  let sold = 0;
+  let bbc = 0;
+  let bd = 0;
+  let balanceBbc = await getBbCoinBalance(opts.userId);
+  let balanceBd = await getPersonalBdBalance(opts.userId);
+  for (const p of catalog) {
+    if (p.mine < 1) continue;
+    const res = await sellMarketPatch({
+      userId: opts.userId,
+      steamId: opts.steamId,
+      patchId: p.id,
+      qty: p.mine,
+    });
+    if (!res.ok) continue;
+    sold += res.sold;
+    if (res.currency === "BD") {
+      bd += res.credited;
+      balanceBd = res.balance;
+    } else {
+      bbc += res.credited;
+      balanceBbc = res.balance;
+    }
+  }
+  if (sold < 1) return { ok: false, error: "not_owned" };
+  return { ok: true, sold, bbc, bd, balanceBbc, balanceBd };
 }

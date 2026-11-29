@@ -162,6 +162,7 @@ export async function sellMarketBg(opts: {
   userId: string;
   steamId: string;
   bgId: string;
+  qty?: number;
 }): Promise<
   | {
       ok: true;
@@ -169,6 +170,8 @@ export async function sellMarketBg(opts: {
       mine: number;
       owned: boolean;
       currency: "BBC" | "BD";
+      sold: number;
+      credited: number;
     }
   | { ok: false; error: string }
 > {
@@ -179,17 +182,21 @@ export async function sellMarketBg(opts: {
   if (!price) return { ok: false, error: "bg" };
 
   await migrateBgUnlocksToStock(opts.userId);
-  const removed = await removeBgQty(opts.userId, opts.bgId, 1);
+  const have = await getBgQty(opts.userId, opts.bgId);
+  if (have < 1) return { ok: false, error: "not_owned" };
+  const qty = Math.min(have, Math.max(1, Math.trunc(opts.qty ?? 1)));
+  const removed = await removeBgQty(opts.userId, opts.bgId, qty);
   if (!removed.ok) return { ok: false, error: "not_owned" };
 
+  const totalSell = price.sell * qty;
   const credited = await creditMarketSell({
     userId: opts.userId,
     steamId: opts.steamId,
-    price,
+    price: { ...price, sell: totalSell },
     kind: "bg_sell",
-    noteItem: `фона ${opts.bgId}`,
+    noteItem: qty > 1 ? `фона ${opts.bgId} ×${qty}` : `фона ${opts.bgId}`,
     rollback: async () => {
-      await addBgQty(opts.userId, opts.bgId, 1);
+      await addBgQty(opts.userId, opts.bgId, qty);
     },
   });
   if (!credited.ok) return credited;
@@ -200,7 +207,55 @@ export async function sellMarketBg(opts: {
     mine: removed.qty,
     owned: removed.qty > 0,
     currency: credited.currency,
+    sold: qty,
+    credited: totalSell,
   };
+}
+
+export async function sellAllMarketBgs(opts: {
+  userId: string;
+  steamId: string;
+}): Promise<
+  | {
+      ok: true;
+      sold: number;
+      bbc: number;
+      bd: number;
+      balanceBbc: number;
+      balanceBd: number;
+    }
+  | { ok: false; error: string }
+> {
+  const { getPersonalBdBalance } = await import("@/lib/marketFactionPay");
+  const catalog = await loadMarketBgCatalog({
+    userId: opts.userId,
+    steamId: opts.steamId,
+  });
+  let sold = 0;
+  let bbc = 0;
+  let bd = 0;
+  let balanceBbc = await getBbCoinBalance(opts.userId);
+  let balanceBd = await getPersonalBdBalance(opts.userId);
+  for (const p of catalog) {
+    if (p.mine < 1) continue;
+    const res = await sellMarketBg({
+      userId: opts.userId,
+      steamId: opts.steamId,
+      bgId: p.id,
+      qty: p.mine,
+    });
+    if (!res.ok) continue;
+    sold += res.sold;
+    if (res.currency === "BD") {
+      bd += res.credited;
+      balanceBd = res.balance;
+    } else {
+      bbc += res.credited;
+      balanceBbc = res.balance;
+    }
+  }
+  if (sold < 1) return { ok: false, error: "not_owned" };
+  return { ok: true, sold, bbc, bd, balanceBbc, balanceBd };
 }
 
 /** @deprecated leftover import keep for callers that only need BBC balance */

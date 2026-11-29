@@ -321,12 +321,111 @@ export function MarketplaceClient({ loggedIn }: Props) {
     void runBuy({ catalog, itemId: card.id });
   }
 
-  async function patchAction(patchId: string, action: "buy" | "sell") {
+  function sellPreview(cards: { mine: number; sell: number; currency?: "BBC" | "BD" }[]) {
+    let copies = 0;
+    let bbc = 0;
+    let bd = 0;
+    for (const c of cards) {
+      if (c.mine < 1) continue;
+      copies += c.mine;
+      if (c.currency === "BD") bd += c.sell * c.mine;
+      else bbc += c.sell * c.mine;
+    }
+    return { copies, bbc, bd };
+  }
+
+  function confirmSellAllLabel(
+    kind: "нашивки" | "фоны" | "шрифты",
+    cards: { mine: number; sell: number; currency?: "BBC" | "BD" }[]
+  ) {
+    const p = sellPreview(cards);
+    if (p.copies < 1) return null;
+    const parts: string[] = [];
+    if (p.bbc > 0) parts.push(`${p.bbc.toLocaleString("ru-RU")} BBC`);
+    if (p.bd > 0) parts.push(`${p.bd.toLocaleString("ru-RU")} $`);
+    return `Продать все ${kind} (${p.copies} шт.)?\nПолучишь ≈ ${parts.join(" + ") || "0"}.\n$ идут на личный баланс.`;
+  }
+
+  async function applySellAllResult(data: {
+    sold?: number;
+    bbc?: number;
+    bd?: number;
+    balanceBbc?: number;
+    balanceBd?: number;
+  }) {
+    if (typeof data.balanceBbc === "number") setBalance(data.balanceBbc);
+    if (typeof data.balanceBd === "number") setPersonalBdBalance(data.balanceBd);
+    const parts: string[] = [];
+    if ((data.bbc || 0) > 0) parts.push(`+${Number(data.bbc).toLocaleString("ru-RU")} BBC`);
+    if ((data.bd || 0) > 0) parts.push(`+${Number(data.bd).toLocaleString("ru-RU")} $`);
+    setMsg(
+      `Продано всё (−${data.sold ?? "…"}). ${parts.join(" · ") || "Готово."}`
+    );
+    await load();
+  }
+
+  async function sellAllCurrentTab() {
+    if (tab !== "patches" && tab !== "bg" && tab !== "font") return;
+    const cards = tab === "patches" ? patches : tab === "bg" ? bgs : fonts;
+    const kind =
+      tab === "patches" ? "нашивки" : tab === "bg" ? "фоны" : "шрифты";
+    const label = confirmSellAllLabel(kind, cards);
+    if (!label) {
+      setErr("Нечего продавать на этой вкладке");
+      return;
+    }
+    if (!confirm(label)) return;
+    const endpoint =
+      tab === "patches"
+        ? "/api/bb-coins/patches"
+        : tab === "bg"
+          ? "/api/bb-coins/bgs"
+          : "/api/bb-coins/fonts";
+    setBusy("sell-all");
+    setErr(null);
+    setMsg(null);
+    try {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "sell_all" }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setErr(dealErr[data.error] || "Не удалось продать всё");
+        return;
+      }
+      await applySellAllResult(data);
+    } catch {
+      setErr("Сеть недоступна");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function patchAction(
+    patchId: string,
+    action: "buy" | "sell",
+    qty?: number
+  ) {
     if (action === "buy") {
       const card = patches.find((p) => p.id === patchId);
       if (!card) return;
       requestBuy("patch", card);
       return;
+    }
+    const card = patches.find((p) => p.id === patchId);
+    const sellQty = Math.max(1, Math.trunc(qty ?? 1));
+    if (sellQty > 1 && card) {
+      const total = card.sell * sellQty;
+      const cur = moneyLabel(card.currency);
+      if (
+        !confirm(
+          `Продать все копии «${card.title}» (×${sellQty}) за ${total.toLocaleString("ru-RU")} ${cur}?`
+        )
+      ) {
+        return;
+      }
     }
     setBusy(`sell:${patchId}`);
     setErr(null);
@@ -335,21 +434,22 @@ export function MarketplaceClient({ loggedIn }: Props) {
       const res = await fetch("/api/bb-coins/patches", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, patchId }),
+        body: JSON.stringify({ action, patchId, qty: sellQty }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
         setErr(dealErr[data.error] || "Не удалось выполнить сделку");
         return;
       }
+      const n = Number(data.sold) || sellQty;
       if (data.currency === "BD") {
-        if (typeof data.balance === "number") setFactionBalance(data.balance);
+        if (typeof data.balance === "number") setPersonalBdBalance(data.balance);
         setMsg(
-          `Продано (−1). $ на личный баланс. У тебя: ${data.mine ?? "…"}`
+          `Продано (−${n}). $ на личный баланс. У тебя: ${data.mine ?? "…"}`
         );
       } else {
         if (typeof data.balance === "number") setBalance(data.balance);
-        setMsg(`Продано (−1). У тебя: ${data.mine ?? "…"}`);
+        setMsg(`Продано (−${n}). У тебя: ${data.mine ?? "…"}`);
       }
       await load();
     } catch {
@@ -359,12 +459,25 @@ export function MarketplaceClient({ loggedIn }: Props) {
     }
   }
 
-  async function bgAction(bgId: string, action: "buy" | "sell") {
+  async function bgAction(bgId: string, action: "buy" | "sell", qty?: number) {
     if (action === "buy") {
       const card = bgs.find((p) => p.id === bgId);
       if (!card) return;
       requestBuy("bg", card);
       return;
+    }
+    const card = bgs.find((p) => p.id === bgId);
+    const sellQty = Math.max(1, Math.trunc(qty ?? 1));
+    if (sellQty > 1 && card) {
+      const total = card.sell * sellQty;
+      const cur = moneyLabel(card.currency);
+      if (
+        !confirm(
+          `Продать все копии «${card.title}» (×${sellQty}) за ${total.toLocaleString("ru-RU")} ${cur}?`
+        )
+      ) {
+        return;
+      }
     }
     setBusy(`sell:bg:${bgId}`);
     setErr(null);
@@ -373,21 +486,22 @@ export function MarketplaceClient({ loggedIn }: Props) {
       const res = await fetch("/api/bb-coins/bgs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, bgId }),
+        body: JSON.stringify({ action, bgId, qty: sellQty }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
         setErr(dealErr[data.error] || "Не удалось выполнить сделку");
         return;
       }
+      const n = Number(data.sold) || sellQty;
       if (data.currency === "BD") {
-        if (typeof data.balance === "number") setFactionBalance(data.balance);
+        if (typeof data.balance === "number") setPersonalBdBalance(data.balance);
         setMsg(
-          `Фон продан (−1). $ на личный баланс. У тебя: ${data.mine ?? "…"}`
+          `Фон продан (−${n}). $ на личный баланс. У тебя: ${data.mine ?? "…"}`
         );
       } else {
         if (typeof data.balance === "number") setBalance(data.balance);
-        setMsg(`Фон продан (−1). У тебя: ${data.mine ?? "…"}`);
+        setMsg(`Фон продан (−${n}). У тебя: ${data.mine ?? "…"}`);
       }
       await load();
     } catch {
@@ -397,12 +511,29 @@ export function MarketplaceClient({ loggedIn }: Props) {
     }
   }
 
-  async function fontAction(styleId: string, action: "buy" | "sell") {
+  async function fontAction(
+    styleId: string,
+    action: "buy" | "sell",
+    qty?: number
+  ) {
     if (action === "buy") {
       const card = fonts.find((p) => p.id === styleId);
       if (!card) return;
       requestBuy("font", card);
       return;
+    }
+    const card = fonts.find((p) => p.id === styleId);
+    const sellQty = Math.max(1, Math.trunc(qty ?? 1));
+    if (sellQty > 1 && card) {
+      const total = card.sell * sellQty;
+      const cur = moneyLabel(card.currency);
+      if (
+        !confirm(
+          `Продать все копии «${card.title}» (×${sellQty}) за ${total.toLocaleString("ru-RU")} ${cur}?`
+        )
+      ) {
+        return;
+      }
     }
     setBusy(`sell:font:${styleId}`);
     setErr(null);
@@ -411,21 +542,22 @@ export function MarketplaceClient({ loggedIn }: Props) {
       const res = await fetch("/api/bb-coins/fonts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, styleId }),
+        body: JSON.stringify({ action, styleId, qty: sellQty }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
         setErr(dealErr[data.error] || "Не удалось выполнить сделку");
         return;
       }
+      const n = Number(data.sold) || sellQty;
       if (data.currency === "BD") {
-        if (typeof data.balance === "number") setFactionBalance(data.balance);
+        if (typeof data.balance === "number") setPersonalBdBalance(data.balance);
         setMsg(
-          `Шрифт продан (−1). $ на личный баланс. У тебя: ${data.mine ?? "…"}`
+          `Шрифт продан (−${n}). $ на личный баланс. У тебя: ${data.mine ?? "…"}`
         );
       } else {
         if (typeof data.balance === "number") setBalance(data.balance);
-        setMsg(`Шрифт продан (−1). У тебя: ${data.mine ?? "…"}`);
+        setMsg(`Шрифт продан (−${n}). У тебя: ${data.mine ?? "…"}`);
       }
       await load();
     } catch {
@@ -669,6 +801,29 @@ export function MarketplaceClient({ loggedIn }: Props) {
           {msg ? <p className="market-ok">{msg}</p> : null}
           {err ? <p className="market-err">{err}</p> : null}
 
+          {tab === "patches" || tab === "bg" || tab === "font" ? (
+            <div className="market-sell-all-bar">
+              <button
+                type="button"
+                className="market-sell-all-btn"
+                disabled={
+                  Boolean(busy) ||
+                  (tab === "patches"
+                    ? !patches.some((p) => p.mine > 0)
+                    : tab === "bg"
+                      ? !bgs.some((p) => p.mine > 0)
+                      : !fonts.some((p) => p.mine > 0))
+                }
+                onClick={() => void sellAllCurrentTab()}
+              >
+                {busy === "sell-all" ? "Продаём…" : "Продать всё разом"}
+              </button>
+              <span className="muted market-sell-all-hint">
+                Все свои копии на этой вкладке → на баланс (с подтверждением)
+              </span>
+            </div>
+          ) : null}
+
           {tab === "patches" ? (
             <section className="market-shop" aria-label="Каталог нашивок">
               <ul className="market-patch-grid">
@@ -780,6 +935,16 @@ export function MarketplaceClient({ loggedIn }: Props) {
                         </strong>
                       </button>
                     </div>
+                    {p.mine > 1 ? (
+                      <button
+                        type="button"
+                        className="market-sell-stack-btn"
+                        disabled={Boolean(busy)}
+                        onClick={() => void patchAction(p.id, "sell", p.mine)}
+                      >
+                        Продать все ×{p.mine}
+                      </button>
+                    ) : null}
                     {canEditPrices ? (
                       <MarketPriceEditor
                         catalog="patch"
@@ -903,6 +1068,16 @@ export function MarketplaceClient({ loggedIn }: Props) {
                         </strong>
                       </button>
                     </div>
+                    {p.mine > 1 ? (
+                      <button
+                        type="button"
+                        className="market-sell-stack-btn"
+                        disabled={Boolean(busy)}
+                        onClick={() => void bgAction(p.id, "sell", p.mine)}
+                      >
+                        Продать все ×{p.mine}
+                      </button>
+                    ) : null}
                     {canEditPrices ? (
                       <MarketPriceEditor
                         catalog="bg"
@@ -1032,6 +1207,16 @@ export function MarketplaceClient({ loggedIn }: Props) {
                         </strong>
                       </button>
                     </div>
+                    {p.mine > 1 ? (
+                      <button
+                        type="button"
+                        className="market-sell-stack-btn"
+                        disabled={Boolean(busy)}
+                        onClick={() => void fontAction(p.id, "sell", p.mine)}
+                      >
+                        Продать все ×{p.mine}
+                      </button>
+                    ) : null}
                     {canEditPrices ? (
                       <MarketPriceEditor
                         catalog="font"

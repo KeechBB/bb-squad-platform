@@ -153,6 +153,7 @@ export async function sellMarketFont(opts: {
   userId: string;
   steamId: string;
   styleId: string;
+  qty?: number;
 }): Promise<
   | {
       ok: true;
@@ -160,6 +161,8 @@ export async function sellMarketFont(opts: {
       mine: number;
       owned: boolean;
       currency: "BBC" | "BD";
+      sold: number;
+      credited: number;
     }
   | { ok: false; error: string }
 > {
@@ -170,17 +173,22 @@ export async function sellMarketFont(opts: {
   if (!price) return { ok: false, error: "font" };
 
   await migrateFontUnlocksToStock(opts.userId);
-  const removed = await removeFontQty(opts.userId, opts.styleId, 1);
+  const have = await getFontQty(opts.userId, opts.styleId);
+  if (have < 1) return { ok: false, error: "not_owned" };
+  const qty = Math.min(have, Math.max(1, Math.trunc(opts.qty ?? 1)));
+  const removed = await removeFontQty(opts.userId, opts.styleId, qty);
   if (!removed.ok) return { ok: false, error: "not_owned" };
 
+  const totalSell = price.sell * qty;
   const credited = await creditMarketSell({
     userId: opts.userId,
     steamId: opts.steamId,
-    price,
+    price: { ...price, sell: totalSell },
     kind: "font_sell",
-    noteItem: `шрифта ${opts.styleId}`,
+    noteItem:
+      qty > 1 ? `шрифта ${opts.styleId} ×${qty}` : `шрифта ${opts.styleId}`,
     rollback: async () => {
-      await addFontQty(opts.userId, opts.styleId, 1);
+      await addFontQty(opts.userId, opts.styleId, qty);
     },
   });
   if (!credited.ok) return credited;
@@ -191,5 +199,54 @@ export async function sellMarketFont(opts: {
     mine: removed.qty,
     owned: removed.qty > 0,
     currency: credited.currency,
+    sold: qty,
+    credited: totalSell,
   };
+}
+
+export async function sellAllMarketFonts(opts: {
+  userId: string;
+  steamId: string;
+}): Promise<
+  | {
+      ok: true;
+      sold: number;
+      bbc: number;
+      bd: number;
+      balanceBbc: number;
+      balanceBd: number;
+    }
+  | { ok: false; error: string }
+> {
+  const { getBbCoinBalance } = await import("@/lib/bbCoins");
+  const { getPersonalBdBalance } = await import("@/lib/marketFactionPay");
+  const catalog = await loadMarketFontCatalog({
+    userId: opts.userId,
+    steamId: opts.steamId,
+  });
+  let sold = 0;
+  let bbc = 0;
+  let bd = 0;
+  let balanceBbc = await getBbCoinBalance(opts.userId);
+  let balanceBd = await getPersonalBdBalance(opts.userId);
+  for (const p of catalog) {
+    if (p.mine < 1) continue;
+    const res = await sellMarketFont({
+      userId: opts.userId,
+      steamId: opts.steamId,
+      styleId: p.id,
+      qty: p.mine,
+    });
+    if (!res.ok) continue;
+    sold += res.sold;
+    if (res.currency === "BD") {
+      bd += res.credited;
+      balanceBd = res.balance;
+    } else {
+      bbc += res.credited;
+      balanceBbc = res.balance;
+    }
+  }
+  if (sold < 1) return { ok: false, error: "not_owned" };
+  return { ok: true, sold, bbc, bd, balanceBbc, balanceBd };
 }

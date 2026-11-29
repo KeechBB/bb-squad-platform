@@ -27651,6 +27651,55 @@ body:has(.faction-page) .site-footer {
   background: rgba(255, 255, 255, 0.04);
 }
 
+.market-sell-all-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin: 0 0 14px;
+}
+.market-sell-all-btn {
+  border: 1px solid #5a4a2e;
+  background: linear-gradient(180deg, #3a3224 0%, #2a241c 100%);
+  color: #e8c35a;
+  padding: 8px 14px;
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+.market-sell-all-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.market-sell-all-btn:not(:disabled):hover {
+  border-color: #8a7340;
+  background: linear-gradient(180deg, #4a4030 0%, #322c22 100%);
+}
+.market-sell-all-hint {
+  font-size: 0.82rem;
+}
+.market-sell-stack-btn {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-top: 1px solid #373028;
+  background: rgba(160, 220, 140, 0.06);
+  color: #a0dc8c;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.market-sell-stack-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.market-sell-stack-btn:not(:disabled):hover {
+  background: rgba(160, 220, 140, 0.12);
+}
+
 .market-bd-buy-dialog {
   max-width: 420px;
   text-align: left;
