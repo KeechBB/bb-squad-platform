@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-AGENT_VERSION = "2026-11-29-chat-cmds-v3.5"
+AGENT_VERSION = "2026-11-29-chat-cmds-v3.6"
 LISTEN_HOST = "127.0.0.1"
 LISTEN_PORT = 18765
 KEYS = ("TR1", "TR2", "TR3", "TR4", "TR5", "PB1")
@@ -277,14 +277,26 @@ def source_rcon(
         ):
             raise RuntimeError("команда запрещена агентом")
     worker = WORKERS.get(key) if "WORKERS" in globals() else None
+    is_broadcast = bool(re.match(r"^\s*AdminBroadcast\b", cmd or "", re.I))
     if worker is not None:
         last_exc: Exception | None = None
-        for attempt in range(2):
+        # Broadcasts: never open a second RCON login — that kills chat listen and
+        # the next players' !дудонька / !roll vanish until reconnect.
+        attempts = 5 if is_broadcast else 2
+        for _attempt in range(attempts):
             try:
                 return worker.exec_on_listen(cmd, timeout=timeout)
             except Exception as exc:
                 last_exc = exc
-                time.sleep(0.35)
+                time.sleep(0.45 if is_broadcast else 0.35)
+        if is_broadcast:
+            _admins_log(
+                f"{key} broadcast-listen-fail (no exclusive): "
+                f"{type(last_exc).__name__}:{last_exc}"
+            )
+            raise RuntimeError(
+                f"broadcast listen failed: {type(last_exc).__name__}:{last_exc}"
+            )
         _admins_log(
             f"{key} listen-exec-fail → exclusive: {type(last_exc).__name__}:{last_exc}"
         )
@@ -649,9 +661,9 @@ def maybe_reply_admins(key: str, steam_id: str, name: str, worker: KeyWorker) ->
 
 
 def maybe_reply_help(key: str, steam_id: str, name: str, worker: KeyWorker) -> None:
-    if not steam_id:
-        return
-    if not _cmd_cooldown(_last_help, steam_id, 15.0):
+    # steamId optional — ChatAll/ChatAdmin sometimes omit Online IDs
+    sid = steam_id or f"name:{name}"
+    if not _cmd_cooldown(_last_help, sid, 15.0):
         return
     help_text = HELP_BROADCAST_TR if key in TRAIN_KEYS else HELP_BROADCAST_PB1
     try:
@@ -659,13 +671,12 @@ def maybe_reply_help(key: str, steam_id: str, name: str, worker: KeyWorker) -> N
         _admins_log(f"{key} help steam={steam_id} name={name!r} reply={str(reply)[:80]!r}")
     except Exception as exc:
         _admins_log(f"{key} HELP-FAIL steam={steam_id} err={exc}")
-        _cmd_cooldown_clear(_last_help, steam_id)
+        _cmd_cooldown_clear(_last_help, sid)
 
 
 def maybe_reply_roll(key: str, steam_id: str, name: str, worker: KeyWorker) -> None:
-    if not steam_id:
-        return
-    if not _cmd_cooldown(_last_roll, steam_id, 8.0):
+    sid = steam_id or f"name:{name}"
+    if not _cmd_cooldown(_last_roll, sid, 8.0):
         return
     n = random.randint(1, 100)
     msg = f"{name} — {n} (1–100)"
@@ -674,13 +685,12 @@ def maybe_reply_roll(key: str, steam_id: str, name: str, worker: KeyWorker) -> N
         _admins_log(f"{key} roll steam={steam_id} name={name!r} n={n} reply={str(reply)[:80]!r}")
     except Exception as exc:
         _admins_log(f"{key} ROLL-FAIL steam={steam_id} err={exc}")
-        _cmd_cooldown_clear(_last_roll, steam_id)
+        _cmd_cooldown_clear(_last_roll, sid)
 
 
 def maybe_reply_dudka(key: str, steam_id: str, name: str, worker: KeyWorker) -> None:
-    if not steam_id:
-        return
-    if not _cmd_cooldown(_last_dudka, steam_id, 10.0):
+    sid = steam_id or f"name:{name}"
+    if not _cmd_cooldown(_last_dudka, sid, 10.0):
         return
     n = random.randint(1, 50)
     msg = f"У игрока {name} Дудонька {n} см"
@@ -689,7 +699,7 @@ def maybe_reply_dudka(key: str, steam_id: str, name: str, worker: KeyWorker) -> 
         _admins_log(f"{key} dudka steam={steam_id} name={name!r} n={n} reply={str(reply)[:80]!r}")
     except Exception as exc:
         _admins_log(f"{key} DUDKA-FAIL steam={steam_id} err={exc}")
-        _cmd_cooldown_clear(_last_dudka, steam_id)
+        _cmd_cooldown_clear(_last_dudka, sid)
 
 
 def _skip_clear(key: str) -> None:
