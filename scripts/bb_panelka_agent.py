@@ -29,10 +29,11 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-AGENT_VERSION = "2026-11-29-chat-cmds-v2"
+AGENT_VERSION = "2026-11-29-chat-cmds-v3.4"
 LISTEN_HOST = "127.0.0.1"
 LISTEN_PORT = 18765
 KEYS = ("TR1", "TR2", "TR3", "TR4", "TR5", "PB1")
+TRAIN_KEYS = frozenset(("TR1", "TR2", "TR3", "TR4", "TR5"))
 HOST = {"PB1": "TPUB1"}
 CHAT_OUT = Path("/home/squad/bb-panelka-chat.jsonl")
 ACTIONS_OUT = Path("/home/squad/bb-panelka-actions.jsonl")
@@ -61,12 +62,31 @@ BLOCKED_CMDS = re.compile(
 ADMINS_BROADCAST = (
     "Админы всегда следят за сервером через бота. Пиши репорт: !r ник причина"
 )
-HELP_BROADCAST = (
+HELP_BROADCAST_PB1 = (
     "Команды: !roll · !дудонька · !сдаться · !admins · !r ник причина · !help"
 )
-# Голосование !сдаться: нужно столько «+» (минус «-» не отменяет порог, только в счётчике).
-SKIP_NEED_YES = 25
+HELP_BROADCAST_TR = (
+    "Команды: !roll · !дудонька · !GG · !admins · !r ник причина · !help"
+)
+# Голосование: «+» за конец матча, «-» против (порог только по «+»).
+SKIP_NEED_YES = 25  # PB1 !сдаться
+GG_NEED_YES = 5  # TR1–TR5 !GG
 SKIP_TTL_SEC = 120.0
+# PB1 surrender
+SKIP_COMMAND_HEADS = frozenset(
+    {
+        "!сдаться",
+        "сдаться",
+        "!сдатся",
+        "сдатся",
+        "!skip",
+        "skip",
+        "!surrender",
+        "surrender",
+    }
+)
+# TR1–TR5 end-match vote
+GG_COMMAND_HEADS = frozenset({"!gg", "gg"})
 
 P0 = 0
 P1 = 1
@@ -82,7 +102,7 @@ _last_help: dict[str, float] = {}
 _last_skip_start: dict[str, float] = {}
 _cmd_cd_lock = threading.Lock()
 _skip_lock = threading.Lock()
-# key -> {plus: set[steam], minus: set[steam], started: float, by: str, last_status: float}
+# key -> {plus, minus, started, by, last_status, need, kind, label}
 _skip_votes: dict[str, dict[str, Any]] = {}
 
 _metrics_lock = threading.Lock()
@@ -171,8 +191,18 @@ def encode(packet_type: int, marker: int, count: int, body: str) -> bytes:
     return bytes(buf)
 
 
-def source_rcon(key: str, cmd: str, timeout: float = 6.0) -> str:
-    if BLOCKED_CMDS.search(cmd or ""):
+def _source_rcon_exclusive(
+    key: str,
+    cmd: str,
+    timeout: float = 6.0,
+    *,
+    allow_endmatch: bool = False,
+) -> str:
+    """One-shot Source RCON (opens a new login). Avoid — kills same-IP listen sessions."""
+    blocked = BLOCKED_CMDS.search(cmd or "")
+    if blocked and not (
+        allow_endmatch and re.match(r"^\s*AdminEndMatch\b", cmd or "", re.I)
+    ):
         raise RuntimeError("команда запрещена агентом")
     port, password = load_cfg(key)
     sock = socket.create_connection(("127.0.0.1", port), timeout=timeout)
@@ -231,8 +261,52 @@ def source_rcon(key: str, cmd: str, timeout: float = 6.0) -> str:
             pass
 
 
+def source_rcon(
+    key: str,
+    cmd: str,
+    timeout: float = 6.0,
+    *,
+    allow_endmatch: bool = False,
+) -> str:
+    """Prefer in-band exec on the chat listen socket (no second localhost login)."""
+    blocked = BLOCKED_CMDS.search(cmd or "")
+    if blocked:
+        if not (
+            allow_endmatch
+            and re.match(r"^\s*AdminEndMatch\b", cmd or "", re.I)
+        ):
+            raise RuntimeError("команда запрещена агентом")
+    worker = WORKERS.get(key) if "WORKERS" in globals() else None
+    if worker is not None:
+        last_exc: Exception | None = None
+        for attempt in range(2):
+            try:
+                return worker.exec_on_listen(cmd, timeout=timeout)
+            except Exception as exc:
+                last_exc = exc
+                time.sleep(0.35)
+        _admins_log(
+            f"{key} listen-exec-fail → exclusive: {type(last_exc).__name__}:{last_exc}"
+        )
+        # Exclusive login kills same-IP listen — pause listener first for a clean handoff.
+        try:
+            worker.pause.set()
+            worker._break_sock()
+            time.sleep(0.15)
+            return _source_rcon_exclusive(
+                key, cmd, timeout=timeout, allow_endmatch=allow_endmatch
+            )
+        finally:
+            worker.pause.clear()
+    return _source_rcon_exclusive(key, cmd, timeout=timeout, allow_endmatch=allow_endmatch)
+
+
 class KeyWorker:
-    """Per-server RCON owner: chat listen + priority command queue."""
+    """Per-server RCON owner: chat listen + priority command queue.
+
+    Commands run on the same listen socket (Squad kills older same-IP RCON
+    sessions on a new login — breaking listen used to drop chat, e.g. !сдаться).
+    """
 
     def __init__(self, key: str) -> None:
         self.key = key
@@ -243,6 +317,10 @@ class KeyWorker:
         self.paused_ack = threading.Event()
         self._sock: socket.socket | None = None
         self._sock_lock = threading.Lock()
+        self._rcon_count = 1
+        self._exec_gate = threading.Lock()
+        self._pending_exec: dict[str, Any] | None = None
+        self._pending_lock = threading.Lock()
         self._roster_cache: tuple[float, dict[str, Any]] | None = None
         self._thread = threading.Thread(target=self._run, daemon=True, name=f"worker-{key}")
         self._chat_thread = threading.Thread(target=self._listen_chat, daemon=True, name=f"chat-{key}")
@@ -258,8 +336,6 @@ class KeyWorker:
         done = threading.Event()
         box: dict[str, Any] = {"done": done, "fn": fn, "result": None, "error": None, "t0": time.time()}
         self.q.put((priority, seq, box))
-        self._break_sock()
-        self.pause.set()
         if not done.wait(timeout=timeout):
             raise TimeoutError("очередь RCON не ответила вовремя")
         if box["error"] is not None:
@@ -280,18 +356,54 @@ class KeyWorker:
         except Exception:
             pass
 
+    def _finish_pending(self, reason: str = "") -> None:
+        with self._pending_lock:
+            pending = self._pending_exec
+            if not pending:
+                return
+            pending["done"].set()
+
+    def exec_on_listen(self, cmd: str, timeout: float = 6.0) -> str:
+        """Send command on the persistent Source-RCON chat socket (matched by req id)."""
+        with self._exec_gate:
+            with self._sock_lock:
+                sock = self._sock
+            if sock is None:
+                raise RuntimeError("listen socket down")
+            with self._seq_lock:
+                self._rcon_count = (self._rcon_count + 1) & 0x7FFFFFFF
+                if self._rcon_count < 2:
+                    self._rcon_count = 2
+                req_id = self._rcon_count
+            done = threading.Event()
+            box: dict[str, Any] = {"parts": [], "done": done, "req_id": req_id}
+            with self._pending_lock:
+                self._pending_exec = box
+            payload = struct.pack("<ii", req_id, 2) + cmd.encode("utf-8") + b"\x00\x00"
+            try:
+                sock.sendall(struct.pack("<i", len(payload)) + payload)
+            except Exception:
+                with self._pending_lock:
+                    self._pending_exec = None
+                raise
+            try:
+                sock.settimeout(0.25)
+            except Exception:
+                pass
+            ok = done.wait(timeout=timeout)
+            with self._pending_lock:
+                self._pending_exec = None
+                parts = list(box.get("parts") or [])
+            if not ok and not parts:
+                raise TimeoutError("listen rcon timeout")
+            return "".join(parts)
+
     def _run(self) -> None:
         while True:
             try:
                 _prio, _seq, box = self.q.get(timeout=0.5)
             except queue.Empty:
-                self.pause.clear()
-                self.paused_ack.clear()
                 continue
-            self.pause.set()
-            self._break_sock()
-            # give chat listener a moment to drop the port
-            time.sleep(0.12)
             wait_ms = int((time.time() - float(box["t0"])) * 1000)
             try:
                 box["result"] = box["fn"]()
@@ -301,10 +413,9 @@ class KeyWorker:
                 _metric("rcon_fail", key=self.key, wait_ms=wait_ms)
             finally:
                 box["done"].set()
-                if self.q.empty():
-                    self.pause.clear()
 
     def _listen_chat(self) -> None:
+        """Source RCON listen: chat = type 1, command replies = type 0 with matching id."""
         while True:
             while self.pause.is_set():
                 self.paused_ack.set()
@@ -314,51 +425,65 @@ class KeyWorker:
                 port, password = load_cfg(self.key)
                 sock = socket.create_connection(("127.0.0.1", port), timeout=8)
                 sock.settimeout(8)
-                with self._sock_lock:
-                    self._sock = sock
                 buf = bytearray()
 
-                def pull() -> tuple[int, str] | None:
-                    while True:
+                def recvall(n: int) -> bytes:
+                    while len(buf) < n:
                         if self.pause.is_set():
                             raise RuntimeError("pause")
-                        if len(buf) >= 4:
-                            size = struct.unpack_from("<i", buf, 0)[0]
-                            if size < 10 or size > 65536:
-                                raise RuntimeError("bad packet")
-                            if (
-                                size == 10
-                                and len(buf) >= 21
-                                and buf[12:19] == b"\x00\x00\x00\x01\x00\x00\x00"
-                            ):
-                                del buf[:21]
-                                continue
-                            if len(buf) >= 4 + size:
-                                data = bytes(buf[4 : 4 + size])
-                                del buf[: 4 + size]
-                                packet_type = struct.unpack_from("<I", data, 4)[0]
-                                body = data[8:-2].decode("utf-8", "replace")
-                                return packet_type, body
-                        chunk = sock.recv(4096)
+                        chunk = sock.recv(max(4096, n - len(buf)))
                         if not chunk:
                             raise RuntimeError("closed")
                         buf.extend(chunk)
+                    data = bytes(buf[:n])
+                    del buf[:n]
+                    return data
 
-                sock.sendall(encode(3, 2, 1, password))
+                def pull() -> tuple[int, int, str]:
+                    size = struct.unpack("<i", recvall(4))[0]
+                    if size < 10 or size > 4_000_000:
+                        raise RuntimeError("bad packet")
+                    data = recvall(size)
+                    req_id, req_type = struct.unpack("<ii", data[:8])
+                    body = data[8:-2].decode("utf-8", "replace")
+                    return req_id, req_type, body
+
+                def send(req_id: int, req_type: int, body: str) -> None:
+                    payload = struct.pack("<ii", req_id, req_type) + body.encode("utf-8") + b"\x00\x00"
+                    sock.sendall(struct.pack("<i", len(payload)) + payload)
+
+                send(1, 3, password)
                 while True:
-                    packet = pull()
-                    if packet and packet[0] == 2:
+                    _rid, rtype, _body = pull()
+                    if rtype == 2:
                         break
+                with self._sock_lock:
+                    self._sock = sock
                 while True:
                     try:
-                        packet = pull()
+                        with self._pending_lock:
+                            pending_now = self._pending_exec is not None
+                        sock.settimeout(0.25 if pending_now else 8.0)
+                        req_id, req_type, body = pull()
                     except socket.timeout:
+                        with self._pending_lock:
+                            pending = self._pending_exec
+                            if pending is not None and pending["parts"]:
+                                pending["done"].set()
                         if self.pause.is_set():
                             raise RuntimeError("pause")
                         continue
-                    if packet and packet[0] == 1:
-                        handle_chat(self.key, packet[1], self)
+                    if req_type == 1:
+                        handle_chat(self.key, body, self)
+                    elif req_type == 0:
+                        with self._pending_lock:
+                            pending = self._pending_exec
+                            if pending is not None and req_id == int(pending.get("req_id") or -1):
+                                pending["parts"].append(body)
+                                if body == "":
+                                    pending["done"].set()
             except Exception as exc:
+                self._finish_pending("listen-exc")
                 if "pause" in str(exc).lower() or self.pause.is_set():
                     self.paused_ack.set()
                     while self.pause.is_set():
@@ -517,8 +642,9 @@ def maybe_reply_help(key: str, steam_id: str, name: str, worker: KeyWorker) -> N
         return
     if not _cmd_cooldown(_last_help, steam_id, 15.0):
         return
+    help_text = HELP_BROADCAST_TR if key in TRAIN_KEYS else HELP_BROADCAST_PB1
     try:
-        reply = _announce(key, HELP_BROADCAST, worker)
+        reply = _announce(key, help_text, worker)
         _admins_log(f"{key} help steam={steam_id} name={name!r} reply={str(reply)[:80]!r}")
     except Exception as exc:
         _admins_log(f"{key} HELP-FAIL steam={steam_id} err={exc}")
@@ -571,29 +697,46 @@ def _skip_snapshot(key: str) -> dict[str, Any] | None:
             "started": float(vote["started"]),
             "by": str(vote.get("by") or ""),
             "last_status": float(vote.get("last_status") or 0),
+            "need": int(vote.get("need") or SKIP_NEED_YES),
+            "kind": str(vote.get("kind") or "skip"),
+            "label": str(vote.get("label") or "сдачу"),
         }
 
 
-def _skip_status_line(plus_n: int, minus_n: int) -> str:
+def _skip_status_line(plus_n: int, minus_n: int, need: int, label: str) -> str:
     return (
-        f"Голос за сдачу карты: ЗА {plus_n} / ПРОТИВ {minus_n} "
-        f"(нужно {SKIP_NEED_YES} за). Пиши + или -"
+        f"Голос за {label}: ЗА {plus_n} / ПРОТИВ {minus_n} "
+        f"(нужно {need} за). Пиши + или -"
     )
 
 
-def maybe_start_skip(key: str, steam_id: str, name: str, worker: KeyWorker) -> None:
+def maybe_start_endvote(
+    key: str,
+    steam_id: str,
+    name: str,
+    worker: KeyWorker,
+    *,
+    kind: str,
+    need: int,
+    label: str,
+    start_msg: str,
+) -> None:
     if not steam_id:
         return
     if not _cmd_cooldown(_last_skip_start, steam_id, 20.0):
         return
     now = time.time()
     busy_plus = busy_minus = 0
+    busy_need = need
+    busy_label = label
     started_fresh = False
     with _skip_lock:
         cur = _skip_votes.get(key)
         if cur and now - float(cur["started"]) < SKIP_TTL_SEC:
             busy_plus = len(cur["plus"])
             busy_minus = len(cur["minus"])
+            busy_need = int(cur.get("need") or need)
+            busy_label = str(cur.get("label") or label)
         else:
             _skip_votes[key] = {
                 "plus": {steam_id},
@@ -601,6 +744,9 @@ def maybe_start_skip(key: str, steam_id: str, name: str, worker: KeyWorker) -> N
                 "started": now,
                 "by": name,
                 "last_status": 0.0,
+                "need": need,
+                "kind": kind,
+                "label": label,
             }
             started_fresh = True
 
@@ -609,7 +755,7 @@ def maybe_start_skip(key: str, steam_id: str, name: str, worker: KeyWorker) -> N
         try:
             _announce(
                 key,
-                f"Голосование уже идёт. {_skip_status_line(busy_plus, busy_minus)}",
+                f"Голосование уже идёт. {_skip_status_line(busy_plus, busy_minus, busy_need, busy_label)}",
                 worker,
             )
         except Exception as exc:
@@ -619,17 +765,55 @@ def maybe_start_skip(key: str, steam_id: str, name: str, worker: KeyWorker) -> N
     try:
         _announce(
             key,
-            f"{name} предложил сдаться. {_skip_status_line(1, 0)}",
+            f"{start_msg} {_skip_status_line(1, 0, need, label)}",
             worker,
         )
-        _admins_log(f"{key} skip-start by={steam_id}/{name!r}")
+        _admins_log(f"{key} {kind}-start by={steam_id}/{name!r} need={need}")
     except Exception as exc:
-        _admins_log(f"{key} SKIP-START-FAIL err={exc}")
+        _admins_log(f"{key} {kind}-START-FAIL err={exc}")
         _skip_clear(key)
         _cmd_cooldown_clear(_last_skip_start, steam_id)
         return
 
     _skip_maybe_finish(key, worker)
+
+
+def maybe_start_skip(key: str, steam_id: str, name: str, worker: KeyWorker) -> None:
+    if key != "PB1":
+        try:
+            _announce(key, "На тренировке пиши !GG (нужно 5 за).", worker)
+        except Exception:
+            pass
+        return
+    maybe_start_endvote(
+        key,
+        steam_id,
+        name,
+        worker,
+        kind="skip",
+        need=SKIP_NEED_YES,
+        label="сдачу карты",
+        start_msg=f"{name} предложил сдаться.",
+    )
+
+
+def maybe_start_gg(key: str, steam_id: str, name: str, worker: KeyWorker) -> None:
+    if key not in TRAIN_KEYS:
+        try:
+            _announce(key, "!GG только на TR1–TR5. На PB1 — !сдаться.", worker)
+        except Exception:
+            pass
+        return
+    maybe_start_endvote(
+        key,
+        steam_id,
+        name,
+        worker,
+        kind="gg",
+        need=GG_NEED_YES,
+        label="GG / конец матча",
+        start_msg=f"{name} предложил GG.",
+    )
 
 
 def _skip_maybe_finish(key: str, worker: KeyWorker) -> None:
@@ -638,35 +822,41 @@ def _skip_maybe_finish(key: str, worker: KeyWorker) -> None:
         return
     plus_n = len(snap["plus"])
     minus_n = len(snap["minus"])
+    need = int(snap["need"])
+    label = str(snap["label"])
+    kind = str(snap["kind"])
     age = time.time() - snap["started"]
     if age >= SKIP_TTL_SEC:
         _skip_clear(key)
         try:
             _announce(
                 key,
-                f"Голосование за сдачу окончено: ЗА {plus_n} / ПРОТИВ {minus_n}. Карта продолжается.",
+                f"Голосование за {label} окончено: ЗА {plus_n} / ПРОТИВ {minus_n}. Карта продолжается.",
                 worker,
             )
         except Exception as exc:
             _admins_log(f"{key} SKIP-EXPIRE-FAIL err={exc}")
         return
-    if plus_n < SKIP_NEED_YES:
+    if plus_n < need:
         return
     _skip_clear(key)
     try:
         _announce(
             key,
-            f"Набрано {plus_n} за сдачу (порог {SKIP_NEED_YES}). Завершаю матч.",
+            f"Набрано {plus_n} за {label} (порог {need}). Завершаю матч.",
             worker,
         )
-        # Keech explicitly authorized EndMatch via !сдаться vote (2026-11-29).
+        # Keech: EndMatch via !сдаться (PB1) / !GG (TR) vote.
         def _end() -> str:
-            return source_rcon(key, "AdminEndMatch")
+            return source_rcon(key, "AdminEndMatch", allow_endmatch=True)
 
         reply = worker.submit(P0, _end, timeout=20)
-        _admins_log(f"{key} SKIP-ENDMATCH plus={plus_n} minus={minus_n} reply={str(reply)[:120]!r}")
+        _admins_log(
+            f"{key} {kind}-ENDMATCH plus={plus_n} minus={minus_n} need={need} "
+            f"reply={str(reply)[:120]!r}"
+        )
     except Exception as exc:
-        _admins_log(f"{key} SKIP-ENDMATCH-FAIL err={exc}")
+        _admins_log(f"{key} {kind}-ENDMATCH-FAIL err={exc}")
 
 
 def maybe_skip_ballot(
@@ -683,8 +873,12 @@ def maybe_skip_ballot(
         vote = _skip_votes.get(key)
         if not vote:
             return
+        need = int(vote.get("need") or SKIP_NEED_YES)
+        label = str(vote.get("label") or "сдачу")
         if now - float(vote["started"]) >= SKIP_TTL_SEC:
             expired = True
+            plus_n = minus_n = 0
+            do_status = False
         else:
             expired = False
             if yes:
@@ -695,9 +889,8 @@ def maybe_skip_ballot(
                 vote["minus"].add(steam_id)
             plus_n = len(vote["plus"])
             minus_n = len(vote["minus"])
-            # status broadcast at most every 8s unless near/over threshold
             do_status = False
-            if plus_n >= SKIP_NEED_YES or now - float(vote.get("last_status") or 0) >= 8.0:
+            if plus_n >= need or now - float(vote.get("last_status") or 0) >= 8.0:
                 vote["last_status"] = now
                 do_status = True
 
@@ -707,7 +900,7 @@ def maybe_skip_ballot(
 
     if do_status:
         try:
-            _announce(key, _skip_status_line(plus_n, minus_n), worker)
+            _announce(key, _skip_status_line(plus_n, minus_n, need, label), worker)
         except Exception as exc:
             _admins_log(f"{key} SKIP-STATUS-FAIL err={exc}")
 
@@ -805,7 +998,7 @@ def handle_chat(key: str, body: str, worker: KeyWorker) -> None:
     low_head = low.split(None, 1)[0] if low else ""
     plain = text.strip()
 
-    # Голосование !сдаться: только «+» / «-» в чат
+    # Голосование !сдаться / !GG: только «+» / «-» в чат
     if plain in ("+", "＋", "-", "−", "—", "–"):
         yes = plain in ("+", "＋")
         threading.Thread(
@@ -847,7 +1040,17 @@ def handle_chat(key: str, body: str, worker: KeyWorker) -> None:
         ).start()
         return
 
-    if low_head in ("!сдаться", "сдаться") or low in ("!сдаться", "сдаться"):
+    if low_head in GG_COMMAND_HEADS or low in GG_COMMAND_HEADS:
+        _admins_log(f"{key} gg-cmd steam={steam_id} name={name!r} text={text!r}")
+        threading.Thread(
+            target=maybe_start_gg,
+            args=(key, steam_id, name, worker),
+            daemon=True,
+        ).start()
+        return
+
+    if low_head in SKIP_COMMAND_HEADS or low in SKIP_COMMAND_HEADS:
+        _admins_log(f"{key} skip-cmd steam={steam_id} name={name!r} text={text!r}")
         threading.Thread(
             target=maybe_start_skip,
             args=(key, steam_id, name, worker),
