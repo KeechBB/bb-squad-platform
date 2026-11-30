@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { HomeCwForecastModal } from "@/components/HomeCwForecastModal";
 
 export type HomeCwCard = {
   id: string;
@@ -26,6 +27,7 @@ type Props = {
 export function HomeCwAnnounce({ cards: initial, singleStack }: Props) {
   const [cards, setCards] = useState(initial);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [forecastId, setForecastId] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState("");
 
@@ -129,9 +131,20 @@ export function HomeCwAnnounce({ cards: initial, singleStack }: Props) {
   }
 
   const opened = cards.find((card) => card.id === openId) || null;
+  const forecastCard = cards.find((card) => card.id === forecastId) || null;
   const clanAside = cards.some((card) => card.stack !== "Clan");
   const column = clanAside ? cards.filter((card) => card.stack !== "Clan") : cards;
   const clan = clanAside ? cards.filter((card) => card.stack === "Clan") : [];
+
+  const forecastPortal = forecastCard ? (
+    <HomeCwForecastModal
+      matchId={forecastCard.id}
+      stackLabel={
+        forecastCard.stack === "Clan" ? "весь клан" : forecastCard.stack
+      }
+      onClose={() => setForecastId(null)}
+    />
+  ) : null;
 
   if (singleStack) {
     const card = cards.find((c) => c.stack === singleStack) || null;
@@ -145,6 +158,9 @@ export function HomeCwAnnounce({ cards: initial, singleStack }: Props) {
             if (card) setOpenId(card.id);
           }}
           onToggle={toggle}
+          onForecast={() => {
+            if (card) setForecastId(card.id);
+          }}
         />
         {err ? <p className="home-cw-err">{err}</p> : null}
         {opened
@@ -206,6 +222,7 @@ export function HomeCwAnnounce({ cards: initial, singleStack }: Props) {
               document.body
             )
           : null}
+        {forecastPortal}
       </div>
     );
   }
@@ -222,10 +239,18 @@ export function HomeCwAnnounce({ cards: initial, singleStack }: Props) {
             busy={busy}
             onOpen={() => setOpenId(card.id)}
             onToggle={toggle}
+            onForecast={() => setForecastId(card.id)}
           />
         ))
       ) : (
-        <CwFace card={null} stack="Main" busy={null} onOpen={() => {}} onToggle={toggle} />
+        <CwFace
+          card={null}
+          stack="Main"
+          busy={null}
+          onOpen={() => {}}
+          onToggle={toggle}
+          onForecast={() => {}}
+        />
       )}
       {err ? <p className="home-cw-err">{err}</p> : null}
     </div>
@@ -239,10 +264,12 @@ export function HomeCwAnnounce({ cards: initial, singleStack }: Props) {
             busy={busy}
             onOpen={() => setOpenId(card.id)}
             onToggle={toggle}
+            onForecast={() => setForecastId(card.id)}
           />
         ))}
       </div>
     ) : null}
+      {forecastPortal}
       {opened
         ? createPortal(
             <div
@@ -309,12 +336,14 @@ function CwFace({
   busy,
   onOpen,
   onToggle,
+  onForecast,
 }: {
   card: HomeCwCard | null;
   stack: "Main" | "Junior" | "Clan";
   busy: string | null;
   onOpen: () => void;
   onToggle: (card: HomeCwCard) => void;
+  onForecast: () => void;
 }) {
   return (
     <section className="home-cw-card">
@@ -345,23 +374,17 @@ function CwFace({
           </button>
           <button
             type="button"
-            className="home-cw-predict"
-            disabled
-            title="Скоро"
+            className="home-cw-predict is-live"
+            onClick={onForecast}
           >
-            Прогноз · в разработке
+            Прогноз
           </button>
         </>
       ) : (
         <>
           <p className="home-cw-empty">Ближайших матчей нет</p>
-          <button
-            type="button"
-            className="home-cw-predict"
-            disabled
-            title="Скоро"
-          >
-            Прогноз · в разработке
+          <button type="button" className="home-cw-predict" disabled>
+            Прогноз
           </button>
         </>
       )}

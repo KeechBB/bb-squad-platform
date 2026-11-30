@@ -7,6 +7,7 @@ import { abbreviateFaction } from "@/lib/factionAbbrev";
 import { RpHuntMatchBreakdown } from "@/components/RpHuntMatchBreakdown";
 import { loadRpPlayer } from "@/lib/rpPlayerClientCache";
 import type { RpPlayerMatch } from "@/lib/trainRp";
+import type { CwMatchAnalytics } from "@/lib/cwMatchAnalytics";
 
 export type MatchStatsOpen =
   | {
@@ -131,7 +132,8 @@ type TabKey =
   | "oppR2"
   | "teamA"
   | "teamB"
-  | "rpDetail";
+  | "rpDetail"
+  | "analytics";
 
 function flipTickets(t?: string | null): string {
   if (!t || t === "—") return "—";
@@ -285,6 +287,9 @@ export function ProfileMatchStatsModal({ open, onClose }: Props) {
   const [rpLoading, setRpLoading] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>("kills");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const [analytics, setAnalytics] = useState<CwMatchAnalytics | null>(null);
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
+  const [analyticsErr, setAnalyticsErr] = useState("");
 
   useEffect(() => {
     setMounted(true);
@@ -293,7 +298,51 @@ export function ProfileMatchStatsModal({ open, onClose }: Props) {
   useEffect(() => {
     setTab("total");
     setRpMatch(null);
+    setAnalytics(null);
+    setAnalyticsErr("");
   }, [open?.matchId, open?.kind]);
+
+  useEffect(() => {
+    if (!open || open.kind !== "cw" || tab !== "analytics") return;
+    let cancelled = false;
+    setAnalyticsLoading(true);
+    setAnalyticsErr("");
+    const q = new URLSearchParams({
+      matchId: open.matchId,
+      playersUrl: open.playersUrl,
+    });
+    if (open.meeting) q.set("meeting", open.meeting);
+    if (open.title) q.set("title", open.title);
+    if (open.r1Tickets) q.set("r1Tickets", open.r1Tickets);
+    if (open.r2Tickets) q.set("r2Tickets", open.r2Tickets);
+    (async () => {
+      try {
+        const res = await fetch(`/api/cw-analytics?${q}`, {
+          cache: "no-store",
+          credentials: "same-origin",
+        });
+        const json = (await res.json()) as {
+          ok?: boolean;
+          analytics?: CwMatchAnalytics;
+          error?: string;
+        };
+        if (cancelled) return;
+        if (!res.ok || !json.analytics) {
+          setAnalyticsErr("Не удалось собрать аналитику.");
+          setAnalytics(null);
+          return;
+        }
+        setAnalytics(json.analytics);
+      } catch {
+        if (!cancelled) setAnalyticsErr("Нет связи");
+      } finally {
+        if (!cancelled) setAnalyticsLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, tab]);
 
   useEffect(() => {
     if (!open || open.kind !== "train" || tab !== "rpDetail") return;
@@ -565,7 +614,8 @@ export function ProfileMatchStatsModal({ open, onClose }: Props) {
   /** Если вкладка пустая (нет R2 и т.п.) — уводим на Итого, не на R1. */
   useEffect(() => {
     if (!data || data.training) return;
-    const len: Record<TabKey, number> = {
+    if (tab === "analytics" || tab === "rpDetail") return;
+    const len: Record<Exclude<TabKey, "analytics" | "rpDetail">, number> = {
       total: data.total.length,
       bbTotal: data.bbTotal.length,
       r1: data.r1.length,
@@ -873,7 +923,9 @@ export function ProfileMatchStatsModal({ open, onClose }: Props) {
           </button>
         </header>
 
-        {hasTabs || (open.kind === "train" && Boolean(highlight)) ? (
+        {hasTabs ||
+        (open.kind === "train" && Boolean(highlight)) ||
+        open.kind === "cw" ? (
           <div className="profile-match-modal-tabs">
             {tabs.map((t) => (
               <button
@@ -907,11 +959,89 @@ export function ProfileMatchStatsModal({ open, onClose }: Props) {
                 Детальный разбор
               </button>
             ) : null}
+            {open.kind === "cw" ? (
+              <button
+                type="button"
+                aria-pressed={tab === "analytics"}
+                className={`profile-match-tab profile-match-tab-analytics${
+                  tab === "analytics" ? " is-active" : ""
+                }`}
+                onClick={(e) => {
+                  setTab("analytics");
+                  (e.currentTarget as HTMLButtonElement).blur();
+                }}
+              >
+                Аналитика
+              </button>
+            ) : null}
           </div>
         ) : null}
 
         <div className="profile-match-modal-body">
-          {tab === "rpDetail" ? (
+          {tab === "analytics" && open.kind === "cw" ? (
+            analyticsLoading ? (
+              <p className="muted">Собираю послематчевую аналитику…</p>
+            ) : analyticsErr ? (
+              <p className="muted">{analyticsErr}</p>
+            ) : analytics ? (
+              <div className="cw-analytics">
+                <p className="cw-analytics-sum">
+                  Сумма тикетов{" "}
+                  <b>
+                    {analytics.ticketSum.ours}:{analytics.ticketSum.theirs}
+                  </b>{" "}
+                  · {analytics.ticketSum.meeting}
+                </p>
+                {analytics.rounds.length ? (
+                  <ul className="cw-analytics-rounds">
+                    {analytics.rounds.map((r) => (
+                      <li key={r.key} className={r.delta < 0 ? "is-bad" : r.delta > 0 ? "is-good" : ""}>
+                        <b>{r.key.toUpperCase()}</b> {r.tickets}
+                        {r.lenMin != null ? ` · ${Math.round(r.lenMin)} мин` : ""}
+                        <span>{r.note}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                <ul className="cw-analytics-bullets">
+                  {analytics.bullets.map((b, i) => (
+                    <li key={i} className={`is-${b.tone}`}>
+                      {b.text}
+                    </li>
+                  ))}
+                </ul>
+                {analytics.worse.length ? (
+                  <section className="cw-analytics-swings">
+                    <h3>Хуже обычного</h3>
+                    <ul>
+                      {analytics.worse.map((s) => (
+                        <li key={s.nick}>
+                          <b>{s.nick}</b> {s.kills} кил (ср. {s.avgKills}) · Δ
+                          {s.delta} · KD {s.kd}
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ) : null}
+                {analytics.better.length ? (
+                  <section className="cw-analytics-swings is-good">
+                    <h3>Лучше обычного</h3>
+                    <ul>
+                      {analytics.better.map((s) => (
+                        <li key={s.nick}>
+                          <b>{s.nick}</b> {s.kills} кил (ср. {s.avgKills}) · Δ+
+                          {s.delta} · KD {s.kd}
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ) : null}
+                <p className="cw-analytics-flag muted">{analytics.flagNote}</p>
+              </div>
+            ) : (
+              <p className="muted">Нет данных.</p>
+            )
+          ) : tab === "rpDetail" ? (
             rpLoading ? (
               <p className="muted">Загружаю детальный разбор…</p>
             ) : rpMatch ? (
