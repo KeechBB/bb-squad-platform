@@ -809,7 +809,7 @@ function trainCorpusStamp(): string {
 
 function getTrainPlayerCorpus(): Promise<TrainPlayerCorpus> {
   return memoTtl(
-    `train-player-corpus-v3:${trainCorpusStamp()}`,
+    `train-player-corpus-v4:${trainCorpusStamp()}`,
     PROFILE_CORPUS_TTL_MS,
     loadTrainPlayerCorpus
   );
@@ -890,6 +890,8 @@ export async function buildPlayerTrainMatchHistory(
 
   // Все катки календаря с 20.10, где ник есть в players — не только RP-ledger.
   // Иначе вечерние катки без RP «пропадают» из профиля (кейс Keech 26.10).
+  // Для angel#steam: достаточно спавна на TR в окне катки — даже если табло
+  // снова затёрли без его строки (Саня без [BB], коллизия с 〔 A 〕).
   const matchMetas = corpus.rows
     .filter((row) => {
       if (!row.inHistory || !row.id || !row.doc) return false;
@@ -902,7 +904,8 @@ export async function buildPlayerTrainMatchHistory(
           ? row.doc.players
           : [...(row.doc.teamA || []), ...(row.doc.teamB || [])]
       ) as TrainPlayerLine[];
-      return boardHasMe(list);
+      if (boardHasMe(list)) return true;
+      return Boolean(collision?.steamId);
     })
     .sort((a, b) => a.sortKey.localeCompare(b.sortKey));
 
@@ -1011,18 +1014,21 @@ export async function buildPlayerTrainMatchHistory(
     ) as TrainPlayerLine[];
     // Два angel на табло ([BB] / 〔 A 〕) — только свой Steam, иначе W/L склеится.
     const mine = list.filter(rowIsMine);
-    if (!mine.length) continue;
-    const resolved = resolveTrainWon(mine, playersDoc, {
-      winner,
-      factionA,
-      factionB,
-      ticketsA,
-      ticketsB,
-    });
-    teamU = resolved.team || "—";
-    won = resolved.won;
     const ymd = `${meta.year}-${pad2(meta.month)}-${pad2(meta.day)}`;
     const hm = String(meta.timeMsk || "").trim().slice(0, 5) || null;
+    // Был на сервере, строки на табло нет — всё равно в историю (0 или combat).
+    if (!mine.length && !(collision?.steamId && angelPresent(ymd, hm))) continue;
+    const resolved = mine.length
+      ? resolveTrainWon(mine, playersDoc, {
+          winner,
+          factionA,
+          factionB,
+          ticketsA,
+          ticketsB,
+        })
+      : { team: "—", won: null as boolean | null };
+    teamU = resolved.team || "—";
+    won = resolved.won;
     const steamStats = collision?.steamId
       ? await loadAngelSteamCombatStats(meta.id, collision.steamId)
       : null;
@@ -1031,7 +1037,7 @@ export async function buildPlayerTrainMatchHistory(
       deaths = steamStats.deaths;
       res = steamStats.res;
       nok = steamStats.nok;
-    } else if (!collision?.steamId || angelBoardOwner(ymd, hm)) {
+    } else if (mine.length && (!collision?.steamId || angelBoardOwner(ymd, hm))) {
       for (const p of mine) {
         res += Number(p.res) || 0;
         nok += Number(p.nok) || 0;
@@ -1039,7 +1045,7 @@ export async function buildPlayerTrainMatchHistory(
         deaths += Number(p.deaths) || 0;
       }
     }
-    // иначе оба angel на катке, карточки ещё нет — 0, не чужие цифры с табло
+    // иначе оба angel на катке / нет строки — 0, не чужие цифры с табло
     const dateLabel = `${pad2(meta.day)}.${pad2(meta.month)}.${meta.year}`;
     const timeRaw = String(meta.timeMsk || "").trim();
     const hasRp = rpAfterByMatch.has(meta.id);
