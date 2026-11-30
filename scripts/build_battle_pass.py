@@ -443,7 +443,14 @@ def ensure_cutover(state: dict, ledger: dict) -> dict:
             flush=True,
         )
     state["seasonId"] = SEASON_ID
-    state["enabled"] = True
+    # После 30.11.2026 23:59:59 MSK подсчёт S2 заморожен.
+    now = datetime.now(MSK)
+    state["enabled"] = now <= S2_END
+    if not state["enabled"]:
+        print(
+            f"BP: Season 2 frozen (now {now.isoformat()} > {S2_END.isoformat()})",
+            flush=True,
+        )
     return state
 
 
@@ -860,6 +867,9 @@ def apply_match_to_players(
     played_at = _match_id_dt(mid)
     if played_at is not None and played_at < S2_START:
         return 0
+    # Season 2 закрыт с 01.12.2026 00:00 MSK (S2_END = 30.11 23:59:59).
+    if played_at is not None and played_at > S2_END:
+        return 0
     if is_seed_block(block):
         print(f"BP: skip SEED {mid}", flush=True)
         return 0
@@ -1248,7 +1258,7 @@ def finalize(state: dict, registered: dict[str, dict] | None = None) -> dict:
     if n:
         print(f"BP: reconciled targets, advanced={n}", flush=True)
     state["leaderboard"] = leaderboard_rows(state)
-    state["enabled"] = True
+    state["enabled"] = datetime.now(MSK) <= S2_END
     state["seasonId"] = SEASON_ID
     return state
 

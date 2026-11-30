@@ -3,7 +3,9 @@
  *
  * S1 «Фруктовый Сад» → 31.10.2026
  * Пауза 3 дня → 01.11–03.11.2026 (заглушка на /battle-pass)
- * Season 2 Halloween → с 04.11.2026 (превью: /battle-pass/halloween-preview, Keech)
+ * Season 2 Halloween → 04.11.2026 — 01.12.2026 00:00
+ * С 01.12: топ-10 S2 + тизер New Year (14.12.2026 — 10.01.2027)
+ * Превью раскладки: /battle-pass/ny-preview (Keech)
  */
 
 export const BP_S1_END_MS = Date.parse("2026-10-31T23:59:59+03:00");
@@ -36,14 +38,15 @@ export const BP_S2_SCHEDULE = {
 
 /**
  * S2 закрыт с 01.12.2026 00:00 MSK.
- * Пауза → New Year Season 3: 14.12.2026 — 10.01.2027.
- * Превью раскладки: /battle-pass/ny-preview (только Keech).
+ * На /battle-pass — финальный топ-10 + тизер New Year BP.
+ * New Year Season 3 старт: 14.12.2026 — 10.01.2027 (пока тизер).
+ * Превью той же раскладки: /battle-pass/ny-preview (только Keech).
  */
 export const BP_S2_END_MS = Date.parse("2026-12-01T00:00:00+03:00");
 
 export const BP_S2_S3_INTERMISSION = {
   startMs: BP_S2_END_MS,
-  /** exclusive — в этот момент стартует New Year BP */
+  /** exclusive — плановый старт New Year BP (пока держим тизер и после) */
   endMs: Date.parse("2026-12-14T00:00:00+03:00"),
   title: "Battle Pass",
   eyebrow: "Сезон завершён",
@@ -66,17 +69,18 @@ export function isBattlePassIntermission(now: Date = new Date()): boolean {
   return t >= BP_INTERMISSION.startMs && t < BP_INTERMISSION.endMs;
 }
 
+/** Halloween S2 на живом /battle-pass: 04.11.2026 00:00 → 01.12.2026 00:00 MSK. */
 export function isBattlePassSeason2Live(now: Date = new Date()): boolean {
-  /* Живой /battle-pass остаётся на S2, пока явно не выкатим ny-intermission. */
-  return now.getTime() >= BP_INTERMISSION.endMs;
+  const t = now.getTime();
+  return t >= BP_INTERMISSION.endMs && t < BP_S2_END_MS;
 }
 
-/** Пауза после Halloween, до New Year BP (для превью / будущего flip). */
+/**
+ * С 01.12.2026 00:00 MSK: финал S2 + тизер NY.
+ * Держим до явного старта Season 3 (даже после 14.12, пока S3 не выкатим).
+ */
 export function isBattlePassS2S3Intermission(now: Date = new Date()): boolean {
-  const t = now.getTime();
-  return (
-    t >= BP_S2_S3_INTERMISSION.startMs && t < BP_S2_S3_INTERMISSION.endMs
-  );
+  return now.getTime() >= BP_S2_S3_INTERMISSION.startMs;
 }
 
 export function isBattlePassNyLive(now: Date = new Date()): boolean {

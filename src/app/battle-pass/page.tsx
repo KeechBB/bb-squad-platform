@@ -1,6 +1,7 @@
 import { getSession } from "@/lib/auth";
 import { BattlePassClient } from "@/components/BattlePassClient";
 import { BattlePassIntermission } from "@/components/BattlePassIntermission";
+import { BattlePassNyIntermission } from "@/components/BattlePassNyIntermission";
 import { emptySelfProgress } from "@/lib/battlePass";
 import {
   battlePassLeaderboardTop10,
@@ -9,11 +10,13 @@ import {
   ensureBattlePassL20Finale,
   loadBattlePassState,
   progressForNick,
+  withBattlePassNickCosmetics,
 } from "@/lib/battlePassData";
 import {
   BP_S2_SCHEDULE,
   isBattlePassIntermission,
   isBattlePassSeason2Live,
+  isBattlePassS2S3Intermission,
 } from "@/lib/battlePassSchedule";
 import { BP_S2_LEVELS, BP_S2_REWARDS } from "@/lib/battlePassSeason2";
 
@@ -27,6 +30,16 @@ export default async function BattlePassPage() {
 
   const session = await getSession();
   let state = await loadBattlePassState();
+
+  /* С 01.12.2026 00:00 MSK — финальный топ-10 + тизер New Year BP */
+  if (isBattlePassS2S3Intermission()) {
+    const nick =
+      session?.user?.nick || session?.user?.steamName || "Гость";
+    const top10 = await withBattlePassNickCosmetics(
+      battlePassLeaderboardTop10(state)
+    );
+    return <BattlePassNyIntermission selfNick={nick} top10={top10} />;
+  }
 
   if (isBattlePassSeason2Live()) {
     const nick =
