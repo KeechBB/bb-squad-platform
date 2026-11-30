@@ -412,7 +412,7 @@ export async function buildHomeCwForecastDetail(opts: {
   }
 
   let rosterBoost = 0;
-  let rosterLines: string[] = [];
+  const rosterLines: string[] = [];
   if (mode === "roster") {
     if (!ready.length) {
       rosterLines.push(
