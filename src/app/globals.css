@@ -30996,3 +30996,360 @@ body:has(.faction-mgmt-denied-page) .site-footer {
     grid-template-columns: 1fr;
   }
 }
+
+/* === NY intermission preview (01.12 layout) — /battle-pass/ny-preview === */
+.bp-page.bp-ny-intermission {
+  --ny-ice: #7dd3fc;
+  --ny-frost: #e0f2fe;
+  --ny-gold: #f5c518;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  gap: 10px;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  padding: 12px 16px 14px;
+  background:
+    radial-gradient(ellipse 75% 55% at 70% 40%, rgba(125, 211, 252, 0.14), transparent 55%),
+    radial-gradient(ellipse 50% 45% at 15% 80%, rgba(56, 189, 248, 0.08), transparent 50%),
+    radial-gradient(ellipse 40% 35% at 50% 0%, rgba(254, 243, 199, 0.08), transparent 45%),
+    #060a12;
+  overflow: hidden;
+}
+
+.bp-ny-hero {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px 24px;
+  flex-wrap: wrap;
+  padding: 4px 4px 2px;
+}
+
+.bp-ny-eyebrow {
+  margin: 0 0 4px;
+  font-family: var(--font-display), Oxanium, sans-serif;
+  font-size: 0.72rem;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--ny-ice);
+}
+
+.bp-ny-title {
+  margin: 0;
+  font-family: var(--font-display), Oxanium, sans-serif;
+  font-size: clamp(1.45rem, 2.4vw, 2rem);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #f8fafc;
+}
+
+.bp-ny-headline {
+  margin: 6px 0 0;
+  font-family: var(--font-display), Oxanium, sans-serif;
+  font-size: clamp(1.05rem, 1.6vw, 1.25rem);
+  font-weight: 700;
+  color: #bae6fd;
+}
+
+.bp-ny-body {
+  margin: 8px 0 0;
+  max-width: 52rem;
+  font-size: 0.92rem;
+  line-height: 1.45;
+  color: #94a3b8;
+}
+
+.bp-ny-hero-meta {
+  text-align: right;
+  flex: 0 0 auto;
+}
+
+.bp-ny-frozen {
+  margin: 0;
+  font-family: var(--font-display), Oxanium, sans-serif;
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #fb923c;
+}
+
+.bp-ny-frozen-when {
+  margin: 4px 0 0;
+  font-size: 0.85rem;
+  letter-spacing: 0.04em;
+  color: #fdba74;
+}
+
+.bp-ny-s2-dates {
+  margin: 6px 0 0;
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+  color: #64748b;
+}
+
+.bp-ny-preview-banner {
+  margin: 0;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(251, 146, 60, 0.35);
+  background: rgba(251, 146, 60, 0.1);
+  font-size: 0.82rem;
+  color: #fdba74;
+  text-align: center;
+}
+
+.bp-ny-stage {
+  display: grid;
+  grid-template-columns: minmax(320px, 0.95fr) minmax(0, 1.35fr);
+  gap: 12px;
+  min-height: 0;
+  height: 100%;
+}
+
+.bp-ny-board {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 12px 14px 10px;
+  border-radius: 14px;
+  border: 1px solid rgba(125, 211, 252, 0.28);
+  background:
+    linear-gradient(180deg, rgba(12, 22, 34, 0.96), rgba(8, 12, 20, 0.94));
+  box-shadow:
+    0 0 24px rgba(56, 189, 248, 0.08),
+    inset 0 1px 0 rgba(186, 230, 253, 0.08);
+}
+
+.bp-ny-board h2 {
+  margin: 0;
+  font-family: var(--font-display), Oxanium, sans-serif;
+  font-size: 1.05rem;
+  letter-spacing: 0.06em;
+  color: #e0f2fe;
+}
+
+.bp-ny-board-sub {
+  margin: 4px 0 10px;
+  font-size: 0.78rem;
+  color: #64748b;
+}
+
+.bp-ny-board-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: hidden;
+}
+
+.bp-ny-board .bp-ny-board-row {
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 0 10px;
+  border-radius: 8px;
+  position: relative;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(51, 65, 85, 0.45);
+}
+
+.bp-ny-board .bp-ny-board-row.is-empty-slot {
+  opacity: 0.45;
+}
+
+.bp-ny-board .bp-ny-board-row.is-empty-slot .home-podium-medal.is-ghost {
+  opacity: 0.35;
+  filter: grayscale(0.4);
+}
+
+.bp-ny-board .bp-board-nick.is-empty {
+  color: #475569;
+}
+
+.bp-ny-board .bp-board-nick {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #e2e8f0;
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.bp-ny-board .bp-board-nick:hover {
+  color: #f0f9ff;
+}
+
+.bp-ny-board .bp-board-nick-label {
+  display: inline;
+}
+
+.bp-ny-board .bp-board-lvl {
+  font-size: 0.78rem;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+
+.bp-ny-board .bp-board-lvl-num {
+  color: #e0f2fe;
+  font-size: 0.95rem;
+}
+
+.bp-ny-board .bp-board-score b {
+  font-size: 0.85rem;
+  color: #cbd5e1;
+  white-space: nowrap;
+}
+
+.bp-ny-board .bp-ny-board-row.is-me {
+  outline: 1px solid rgba(125, 211, 252, 0.55);
+}
+
+/* Places 4–10: tinted frost rows */
+.bp-ny-board-row.is-place-4 {
+  background-image: linear-gradient(100deg, rgba(14, 116, 144, 0.35), rgba(34, 211, 238, 0.12));
+  box-shadow: inset 3px 0 0 #22d3ee;
+}
+.bp-ny-board-row.is-place-5 {
+  background-image: linear-gradient(100deg, rgba(67, 56, 202, 0.32), rgba(167, 139, 250, 0.12));
+  box-shadow: inset 3px 0 0 #a78bfa;
+}
+.bp-ny-board-row.is-place-6 {
+  background-image: linear-gradient(100deg, rgba(21, 128, 61, 0.3), rgba(74, 222, 128, 0.12));
+  box-shadow: inset 3px 0 0 #4ade80;
+}
+.bp-ny-board-row.is-place-7 {
+  background-image: linear-gradient(100deg, rgba(154, 52, 18, 0.28), rgba(251, 146, 60, 0.12));
+  box-shadow: inset 3px 0 0 #fb923c;
+}
+.bp-ny-board-row.is-place-8 {
+  background-image: linear-gradient(100deg, rgba(157, 23, 77, 0.28), rgba(244, 114, 182, 0.12));
+  box-shadow: inset 3px 0 0 #f472b6;
+}
+.bp-ny-board-row.is-place-9 {
+  background-image: linear-gradient(100deg, rgba(30, 64, 175, 0.3), rgba(96, 165, 250, 0.12));
+  box-shadow: inset 3px 0 0 #60a5fa;
+}
+.bp-ny-board-row.is-place-10 {
+  background-image: linear-gradient(100deg, rgba(71, 85, 105, 0.35), rgba(148, 163, 184, 0.12));
+  box-shadow: inset 3px 0 0 #94a3b8;
+}
+
+.bp-ny-teaser {
+  min-height: 0;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid rgba(186, 230, 253, 0.28);
+  box-shadow: 0 0 28px rgba(56, 189, 248, 0.12);
+}
+
+.bp-ny-teaser-frame {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 320px;
+  background: #0a1220;
+}
+
+.bp-ny-teaser-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 42%;
+}
+
+.bp-ny-teaser-veil {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, rgba(6, 10, 18, 0.55) 0%, transparent 42%),
+    linear-gradient(0deg, rgba(6, 10, 18, 0.82) 0%, rgba(6, 10, 18, 0.2) 42%, transparent 70%);
+  pointer-events: none;
+}
+
+.bp-ny-teaser-copy {
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  bottom: 16px;
+  z-index: 1;
+}
+
+.bp-ny-teaser-eyebrow {
+  margin: 0 0 4px;
+  font-family: var(--font-display), Oxanium, sans-serif;
+  font-size: 0.72rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: #7dd3fc;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.65);
+}
+
+.bp-ny-teaser-title {
+  margin: 0;
+  font-family: var(--font-display), Oxanium, sans-serif;
+  font-size: clamp(1.35rem, 2.2vw, 1.85rem);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #f8fafc;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.7);
+}
+
+.bp-ny-teaser-sub {
+  margin: 4px 0 0;
+  font-size: 0.95rem;
+  color: #bae6fd;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.65);
+}
+
+.bp-ny-teaser-dates {
+  margin: 10px 0 0;
+  font-family: var(--font-display), Oxanium, sans-serif;
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #fde68a;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.7);
+}
+
+.bp-ny-teaser-cta {
+  margin: 8px 0 0;
+  font-family: var(--font-display), Oxanium, sans-serif;
+  font-size: 0.88rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #fdba74;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.65);
+}
+
+@media (max-width: 980px) {
+  .bp-page.bp-ny-intermission {
+    overflow: auto;
+    height: auto;
+  }
+  .bp-ny-stage {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(280px, 42vh);
+  }
+  .bp-ny-hero-meta {
+    text-align: left;
+  }
+  .bp-ny-board-list {
+    overflow: visible;
+  }
+  .bp-ny-board .bp-ny-board-row {
+    flex: 0 0 auto;
+    min-height: 2.35rem;
+  }
+}

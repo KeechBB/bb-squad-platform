@@ -34,11 +34,51 @@ export const BP_S2_SCHEDULE = {
   subtitle: "Halloween · Фруктовый Сад",
 } as const;
 
+/**
+ * S2 закрыт с 01.12.2026 00:00 MSK.
+ * Пауза → New Year Season 3: 14.12.2026 — 10.01.2027.
+ * Превью раскладки: /battle-pass/ny-preview (только Keech).
+ */
+export const BP_S2_END_MS = Date.parse("2026-12-01T00:00:00+03:00");
+
+export const BP_S2_S3_INTERMISSION = {
+  startMs: BP_S2_END_MS,
+  /** exclusive — в этот момент стартует New Year BP */
+  endMs: Date.parse("2026-12-14T00:00:00+03:00"),
+  title: "Battle Pass",
+  eyebrow: "Сезон завершён",
+  headline: "Halloween · итоги",
+  body: "Подсчёт Season 2 остановлен. Ниже — финальный топ-10 и превью следующего сезона.",
+  waitLabel: "Скоро · Season 3 · Новый год",
+  windowLabel: "01.12.2026 — 13.12.2026",
+} as const;
+
+export const BP_NY_SCHEDULE = {
+  startLabel: "14.12.2026",
+  endLabel: "10.01.2027",
+  title: "Battle Pass Season 3",
+  subtitle: "Новый год · Фруктовый Сад",
+  previewArt: "/bp-ny/preview-dawn-orchard-4k.jpg",
+} as const;
+
 export function isBattlePassIntermission(now: Date = new Date()): boolean {
   const t = now.getTime();
   return t >= BP_INTERMISSION.startMs && t < BP_INTERMISSION.endMs;
 }
 
 export function isBattlePassSeason2Live(now: Date = new Date()): boolean {
+  /* Живой /battle-pass остаётся на S2, пока явно не выкатим ny-intermission. */
   return now.getTime() >= BP_INTERMISSION.endMs;
+}
+
+/** Пауза после Halloween, до New Year BP (для превью / будущего flip). */
+export function isBattlePassS2S3Intermission(now: Date = new Date()): boolean {
+  const t = now.getTime();
+  return (
+    t >= BP_S2_S3_INTERMISSION.startMs && t < BP_S2_S3_INTERMISSION.endMs
+  );
+}
+
+export function isBattlePassNyLive(now: Date = new Date()): boolean {
+  return now.getTime() >= BP_S2_S3_INTERMISSION.endMs;
 }
