@@ -26,11 +26,17 @@ export function KvAutoHeightFrame({
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [devOpen, setDevOpen] = useState(false);
 
+  const lastH = useRef(0);
+  const syncTimer = useRef(0);
+
   const applyHeight = useCallback(
     (raw: number) => {
       const frame = frameRef.current;
       if (!frame) return;
       const h = Math.max(Math.ceil(raw), minHeight);
+      // Игнор мелких скачков — иначе subnav «убегает» из‑под курсора.
+      if (Math.abs(h - lastH.current) < 8) return;
+      lastH.current = h;
       frame.style.height = `${h}px`;
     },
     [minHeight]
@@ -58,6 +64,14 @@ export function KvAutoHeightFrame({
       /* ignore */
     }
   }, [applyHeight, minHeight]);
+
+  const scheduleSync = useCallback(() => {
+    if (syncTimer.current) return;
+    syncTimer.current = window.setTimeout(() => {
+      syncTimer.current = 0;
+      syncFromDoc();
+    }, 120);
+  }, [syncFromDoc]);
 
   useEffect(() => {
     const frame = frameRef.current;
@@ -89,7 +103,7 @@ export function KvAutoHeightFrame({
     };
 
     const attach = () => {
-      syncFromDoc();
+      scheduleSync();
       try {
         const doc = frame.contentDocument;
         if (!doc?.documentElement) return;
@@ -98,12 +112,20 @@ export function KvAutoHeightFrame({
           link.id = "bb-mobile-embed-css";
           link.rel = "stylesheet";
           link.href = "/mobile-kv.css";
-          link.addEventListener("load", syncFromDoc, { once: true });
+          link.addEventListener("load", scheduleSync, { once: true });
           doc.head?.appendChild(link);
         }
         adaptTables();
         mutations?.disconnect();
-        mutations = new MutationObserver(adaptTables);
+        let adaptTimer = 0;
+        mutations = new MutationObserver(() => {
+          if (adaptTimer) return;
+          adaptTimer = window.setTimeout(() => {
+            adaptTimer = 0;
+            adaptTables();
+            scheduleSync();
+          }, 150);
+        });
         if (doc.body) mutations.observe(doc.body, { childList: true, subtree: true });
         if (!doc.getElementById("bb-embed-clear-bg")) {
           const style = doc.createElement("style");
@@ -113,7 +135,7 @@ export function KvAutoHeightFrame({
           doc.head?.appendChild(style);
         }
         ro?.disconnect();
-        ro = new ResizeObserver(() => syncFromDoc());
+        ro = new ResizeObserver(() => scheduleSync());
         ro.observe(doc.documentElement);
         if (doc.body) ro.observe(doc.body);
         const tm = doc.getElementById("view-tm");
@@ -129,12 +151,12 @@ export function KvAutoHeightFrame({
       attach();
       window.clearInterval(poll);
       window.clearInterval(slowPoll);
-      // Быстрый опрос пока таблица подгружается, потом редкий — на случай дорисовки.
-      poll = window.setInterval(syncFromDoc, 400);
+      // Реже опрашивать — частый sync дёргал высоту и «съедал» клики по вкладкам.
+      poll = window.setInterval(scheduleSync, 1200);
       window.clearTimeout(slowPollTimer);
       slowPollTimer = window.setTimeout(() => {
         window.clearInterval(poll);
-        slowPoll = window.setInterval(syncFromDoc, 2000);
+        slowPoll = window.setInterval(scheduleSync, 3000);
       }, 20000);
     };
 
@@ -174,7 +196,7 @@ export function KvAutoHeightFrame({
     };
 
     frame.addEventListener("load", onLoad);
-    const onResize = () => { try { adaptTables(); syncFromDoc(); } catch { /* same-origin only */ } };
+    const onResize = () => { try { adaptTables(); scheduleSync(); } catch { /* same-origin only */ } };
     window.addEventListener("resize", onResize);
     window.addEventListener("message", onMsg);
     if (frame.contentDocument?.readyState === "complete") onLoad();
@@ -186,10 +208,11 @@ export function KvAutoHeightFrame({
       mutations?.disconnect();
       window.removeEventListener("resize", onResize);
       window.clearTimeout(slowPollTimer);
+      window.clearTimeout(syncTimer.current);
       window.clearInterval(poll);
       window.clearInterval(slowPoll);
     };
-  }, [src, syncFromDoc, applyHeight]);
+  }, [src, syncFromDoc, scheduleSync, applyHeight]);
 
   return (
     <div className={`cw-embed cw-autoheight${className ? ` ${className}` : ""}`}>
