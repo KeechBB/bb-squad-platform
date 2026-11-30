@@ -108,6 +108,63 @@ for f in training-index.json tiers.json index.json \
     echo "  restored data/$f"
   fi
 done
+# CW index.months: rebuild from on-disk 20XX-MM.json so Sep/Oct/Nov never vanish
+# when a thin Dec-only index is written or restored.
+if [[ -d "$CACHE/data" ]]; then
+  python3 - <<'PY' || true
+import json
+from pathlib import Path
+MONTH_RU = ["","Январь","Февраль","Март","Апрель","Май","Июнь","Июль","Август","Сентябрь","Октябрь","Ноябрь","Декабрь"]
+cache = Path("/var/www/bb-squad-platform/data/kv-cache/data")
+wh = Path("/var/www/blackberry-kv/public/data")
+found = {}
+for root in (cache, wh):
+    if not root.is_dir():
+        continue
+    for p in root.glob("20[0-9][0-9]-[0-9][0-9].json"):
+        try:
+            y, m = map(int, p.stem.split("-"))
+        except Exception:
+            continue
+        mid = f"{y}-{m:02d}"
+        found[mid] = {
+            "id": mid, "year": y, "month": m,
+            "label": f"{MONTH_RU[m]} {y}", "url": f"data/{mid}.json",
+        }
+months = sorted(found.values(), key=lambda x: (x["year"], x["month"]), reverse=True)
+if len(months) < 1:
+    raise SystemExit(0)
+idx = cache / "index.json"
+data = {"months": months}
+if idx.exists():
+    try:
+        old = json.loads(idx.read_text(encoding="utf-8"))
+        if isinstance(old, dict):
+            old_ids = [str(m.get("id")) for m in (old.get("months") or [])]
+            new_ids = [m["id"] for m in months]
+            if old_ids == new_ids:
+                raise SystemExit(0)
+            data = {**old, "months": months}
+    except SystemExit:
+        raise
+    except Exception:
+        pass
+idx.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+print("  rebuilt index.months:", [m["id"] for m in months])
+# mirror warehouse index months if thinner
+if wh.is_dir():
+    widx = wh / "index.json"
+    wdata = {"months": months}
+    if widx.exists():
+        try:
+            old = json.loads(widx.read_text(encoding="utf-8"))
+            if isinstance(old, dict):
+                wdata = {**old, "months": months}
+        except Exception:
+            pass
+    widx.write_text(json.dumps(wdata, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+PY
+fi
 # CW month calendars (hub «ближайшие КВ» читает их через index.json)
 # Never replace a richer live calendar with a thinner gold copy.
 mkdir -p "$CACHE/data"
