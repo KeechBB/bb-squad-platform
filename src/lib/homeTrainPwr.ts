@@ -1018,8 +1018,25 @@ export async function buildPlayerTrainMatchHistory(
     const hm = String(meta.timeMsk || "").trim().slice(0, 5) || null;
     // Был на сервере, строки на табло нет — всё равно в историю (0 или combat).
     if (!mine.length && !(collision?.steamId && angelPresent(ymd, hm))) continue;
-    const resolved = mine.length
-      ? resolveTrainWon(mine, playersDoc, {
+    const steamStats = collision?.steamId
+      ? await loadAngelSteamCombatStats(meta.id, collision.steamId)
+      : null;
+    // Синтетическая строка для W/L, если табло без Steam, но combat/присутствие есть.
+    const mineForWon =
+      mine.length > 0
+        ? mine
+        : steamStats
+          ? ([
+              {
+                nick: "[BB] angel",
+                steamId: collision!.steamId!,
+                team: factionA || factionB || undefined,
+                won: undefined,
+              },
+            ] as TrainPlayerLine[])
+          : [];
+    const resolved = mineForWon.length
+      ? resolveTrainWon(mineForWon, playersDoc, {
           winner,
           factionA,
           factionB,
@@ -1027,11 +1044,10 @@ export async function buildPlayerTrainMatchHistory(
           ticketsB,
         })
       : { team: "—", won: null as boolean | null };
+    // Если синтетика без team — возьмём сторону победителя/проигравшего по тикетам нельзя;
+    // оставим null только когда вообще нет стороны.
     teamU = resolved.team || "—";
     won = resolved.won;
-    const steamStats = collision?.steamId
-      ? await loadAngelSteamCombatStats(meta.id, collision.steamId)
-      : null;
     if (steamStats) {
       kills = steamStats.kills;
       deaths = steamStats.deaths;
