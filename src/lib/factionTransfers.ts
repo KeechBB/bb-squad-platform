@@ -16,6 +16,10 @@ import {
 import { mainKitByUserIds } from "@/lib/squadRoles";
 import { isTrainingServerKey, TRAINING_SERVER_KEYS } from "@/lib/squadServers";
 import { nickCompact } from "@/lib/nickIdentity";
+import {
+  ALL_ANGEL_STEAM_IDS,
+  isPlainAngelLabel,
+} from "@/lib/nickCollisions";
 import { normalizeSteamId } from "@/lib/squadSessions";
 import { loadUploadedTrainingSlices } from "@/lib/uploadedMatchWindows";
 
@@ -329,6 +333,15 @@ export async function createTransferListingWithFee(opts: {
       );
     }
   }
+  {
+    const openLot = await prisma.factionAuctionLot.findFirst({
+      where: { userId: opts.playerUserId, status: "OPEN" },
+      select: { id: true },
+    });
+    if (openLot) {
+      throw new Error("Игрок уже на аукционе — сначала снимите лот.");
+    }
+  }
   const fee = listingFeeFromAsk(opts.askPrice);
   try {
     const result = await prisma.$transaction(async (tx) => {
@@ -615,10 +628,30 @@ export async function creditGrindFromCanonMatch(matchId: string): Promise<{ cred
         }))
       : { byUser: new Map<string, number>(), bySteam: new Map<string, number>() };
 
+  // Коллизия angel: без steamId не угадываем по нику, если в катке уже есть
+  // другой angel-Steam (ALPHA/Алан) — иначе гринды Сани/чужие путаются.
+  const angelSteamsInMatch = new Set(
+    match.players
+      .map((x) => String(x.steamId || "").trim())
+      .filter((s) => ALL_ANGEL_STEAM_IDS.includes(s))
+  );
+
   let credited = 0;
   for (const p of match.players) {
     const nickKey = nickCompact(p.nick);
     const steam = String(p.steamId || "").trim();
+    if (
+      !steam &&
+      isPlainAngelLabel(p.nick) &&
+      angelSteamsInMatch.size > 0
+    ) {
+      continue;
+    }
+    if (!steam && isPlainAngelLabel(p.nick) && angelSteamsInMatch.size === 0) {
+      // Один plain angel без steam — только если BB точно в окне по SL/сессии
+      // уже разрулен через nickToBbFactionUserId ниже; ALPHA ·8062 сюда не попадает
+      // (ник не plain после heal). Оставляем BB-prefer, но без угадывания при коллизии.
+    }
     let userId =
       (steam && steamToUserId.get(steam)) ||
       nickToBbFactionUserId.get(nickKey) ||

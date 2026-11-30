@@ -119,11 +119,13 @@ def _players_from_train_doc(doc: dict[str, Any]) -> list[dict[str, Any]]:
             if key in seen:
                 continue
             seen.add(key)
+            steam = str(p.get("steamId") or p.get("steam") or "").strip() or None
             out.append(
                 {
                     "side": side,
                     "round": 0,
                     "nick": nick,
+                    "steamId": steam,
                     "kills": int(p.get("kills") or 0),
                     "deaths": int(p.get("deaths") or 0),
                     "nok": int(p.get("nok") or 0),
@@ -382,16 +384,33 @@ def _upsert(
                 )
 
             for p in players:
+                steam = str(p.get("steamId") or "").strip() or None
+                # rawJson может нести steamId после heal angel по тегу [BB]/〔 A 〕
+                if not steam and isinstance(p.get("rawJson"), dict):
+                    steam = (
+                        str(p["rawJson"].get("steamId") or p["rawJson"].get("steam") or "")
+                        .strip()
+                        or None
+                    )
                 cur.execute(
                     """
                     INSERT INTO "CanonMatchPlayer" (
-                      id, "matchId", side, round, nick,
+                      id, "matchId", side, round, nick, "steamId",
                       kills, deaths, nok, res, dmg, "vehicleKills", won, "rawJson"
                     ) VALUES (
-                      %s, %s, %s, %s, %s,
+                      %s, %s, %s, %s, %s, %s,
                       %s, %s, %s, %s, %s, %s, %s, %s
                     )
-                    ON CONFLICT ("matchId", nick, round, side) DO NOTHING
+                    ON CONFLICT ("matchId", nick, round, side) DO UPDATE SET
+                      "steamId" = COALESCE(EXCLUDED."steamId", "CanonMatchPlayer"."steamId"),
+                      kills = EXCLUDED.kills,
+                      deaths = EXCLUDED.deaths,
+                      nok = EXCLUDED.nok,
+                      res = EXCLUDED.res,
+                      dmg = COALESCE(EXCLUDED.dmg, "CanonMatchPlayer".dmg),
+                      "vehicleKills" = COALESCE(EXCLUDED."vehicleKills", "CanonMatchPlayer"."vehicleKills"),
+                      won = COALESCE(EXCLUDED.won, "CanonMatchPlayer".won),
+                      "rawJson" = COALESCE(EXCLUDED."rawJson", "CanonMatchPlayer"."rawJson")
                     """,
                     (
                         _new_id(),
@@ -399,6 +418,7 @@ def _upsert(
                         p.get("side"),
                         p.get("round"),
                         p["nick"],
+                        steam,
                         int(p.get("kills") or 0),
                         int(p.get("deaths") or 0),
                         int(p.get("nok") or 0),

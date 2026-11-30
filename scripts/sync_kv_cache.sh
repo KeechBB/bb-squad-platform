@@ -242,6 +242,8 @@ done
 
 # Always keep «Развитие» + other critical runtime after sync.
 bash "$ROOT/scripts/ensure_runtime_gold.sh" || true
+# Angel nick-collision heal after gold (plain «angel» → [BB]/〔 A 〕 + steamId).
+bash "$ROOT/scripts/ensure_angel_boards.sh" || true
 
 # Preserve contract: month calendar must still have players/ (+ combat/) after rsync+merge.
 # training/ is excluded from wipe; this verifies we did not leave orphan month rows.

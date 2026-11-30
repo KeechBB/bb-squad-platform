@@ -76,6 +76,14 @@ def merge_month(backup_month: Path, dest_month: Path, backup_train: Path, dest_t
             dp = dest_train / rel
             if bp.is_file():
                 dp.parent.mkdir(parents=True, exist_ok=True)
+                # Never overwrite a healed angelSteamSplit board with a plain stub.
+                if dp.is_file():
+                    try:
+                        live = json.loads(dp.read_text(encoding="utf-8"))
+                    except Exception:
+                        live = {}
+                    if live.get("angelSteamSplit"):
+                        continue
                 shutil.copy2(bp, dp)
     matches = sorted(by_id.values(), key=lambda m: (m.get("day") or 0, m.get("timeMsk") or ""))
     d["matches"] = matches

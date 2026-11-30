@@ -16,6 +16,8 @@ ts() { date -Is; }
 {
   echo "$(ts) == runtime integrity watch =="
   bash "$ROOT/scripts/ensure_runtime_gold.sh" || echo "$(ts) WARN ensure_runtime_gold failed"
+  # After gold: keep [BB]/〔 A 〕 angel + steamId on TR boards (no wipe of other data).
+  bash "$ROOT/scripts/ensure_angel_boards.sh" || echo "$(ts) WARN ensure_angel_boards failed"
 
   DATA="$CACHE/data"
   fail=0

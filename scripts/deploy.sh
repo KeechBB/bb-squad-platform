@@ -182,6 +182,9 @@ bash scripts/sync_kv_cache.sh || true
 bash scripts/repair_train_live.sh || true
 # Restore critical runtime from last gold if sync wiped UI / public / months.
 bash scripts/ensure_runtime_gold.sh || true
+# Re-apply angel tag+steam heal AFTER gold (gold/sync must not leave plain angel boards).
+# Safe: only patches angel rows in training/players — no ladder/calendar wipe.
+bash scripts/ensure_angel_boards.sh || true
 
 # Single source of truth: data/public/{rp-ledger,rp-ladder,match-history}.json
 # Never pull public RP from kv-cache / github.io (that caused Farvort-class desync).
@@ -379,6 +382,8 @@ chmod 644 /etc/cron.d/bb-profile-warm
 
 echo "==> ensure runtime gold still healthy (post-deploy)"
 bash scripts/ensure_runtime_gold.sh || true
+# Heal angel boards again after late gold restore, before freezing gold.
+bash scripts/ensure_angel_boards.sh || true
 
 echo "==> refresh runtime gold from live (known-good after successful deploy)"
 bash scripts/save_runtime_gold.sh || true

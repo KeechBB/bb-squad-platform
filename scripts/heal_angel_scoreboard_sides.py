@@ -223,6 +223,30 @@ def heal_doc(match_id: str, doc: dict, team_by_steam: dict[str, str]) -> tuple[d
                 continue
             bucket.append(row)
 
+    def _side_against_wipe(side: str, stats: dict) -> str:
+        """Log team_map sometimes flips Steam onto the wiped AAS side.
+
+        If the player clearly farmed kills and one team has 0 tickets, keep them
+        on the ticket-winning side (OCR/common sense) instead of the wiped team.
+        """
+        kills = int(stats.get("kills") or 0)
+        if kills < 5:
+            return side
+        try:
+            ta = int((doc.get("sideA") or {}).get("tickets"))
+            tb = int((doc.get("sideB") or {}).get("tickets"))
+        except (TypeError, ValueError):
+            return side
+        if ta < 0 or tb < 0:
+            return side
+        if (ta == 0) == (tb == 0):
+            return side
+        wiped = "1" if ta == 0 else "2"
+        winning = "2" if ta == 0 else "1"
+        if side == wiped:
+            return winning
+        return side
+
     inserted = []
     for steam, side in team_by_steam.items():
         if steam not in ANGELS:
@@ -230,6 +254,12 @@ def heal_doc(match_id: str, doc: dict, team_by_steam: dict[str, str]) -> tuple[d
         if side not in ("1", "2"):
             continue
         stats = combat_stats(match_id, steam) or {}
+        side_fixed = _side_against_wipe(side, stats)
+        if side_fixed != side:
+            notes.append(
+                f"wipe-guard {ANGELS[steam]['label']}: log-side {side}→{side_fixed}"
+            )
+            side = side_fixed
         side_name = side_a if side == "1" else side_b
         row = make_row(
             steam,
@@ -276,20 +306,34 @@ def month_match_ids(since: str | None) -> list[str]:
             ymd = f"{year:04d}-{month:02d}-{day:02d}"
             if since and ymd < since:
                 continue
-            # only if players file has angel
+            # табло с plain/steam angel ИЛИ combat-карточка angel#steam
+            # (OCR иногда выкидывает обоих angel — иначе катки пропадают из профиля)
             pp = train / "players" / f"{mid}.json"
-            if not pp.is_file():
-                continue
-            try:
-                doc = json.loads(pp.read_text(encoding="utf-8"))
-            except Exception:
-                continue
-            rows = list(doc.get("teamA") or []) + list(doc.get("teamB") or [])
-            if any(is_plain_angel_nick(str(r.get("nick") or "")) for r in rows):
-                ids.append(mid)
-            elif any(
-                str(r.get("steamId") or "") in ANGELS for r in rows
-            ):
+            cp = train / "combat" / f"{mid}.json"
+            has_board = False
+            if pp.is_file():
+                try:
+                    doc = json.loads(pp.read_text(encoding="utf-8"))
+                except Exception:
+                    doc = {}
+                rows = list(doc.get("teamA") or []) + list(doc.get("teamB") or [])
+                has_board = any(
+                    is_plain_angel_nick(str(r.get("nick") or ""))
+                    or str(r.get("steamId") or "") in ANGELS
+                    for r in rows
+                )
+            has_combat = False
+            if cp.is_file():
+                try:
+                    cdoc = json.loads(cp.read_text(encoding="utf-8"))
+                except Exception:
+                    cdoc = {}
+                keys = (cdoc.get("players") or {})
+                has_combat = any(
+                    str(k).startswith("angel#") and str(k).split("#", 1)[-1] in ANGELS
+                    for k in keys
+                )
+            if has_board or has_combat:
                 ids.append(mid)
     return ids
 
