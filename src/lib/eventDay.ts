@@ -1,7 +1,8 @@
 /**
  * Ежедневный ивент дня (паблик «Фруктовый сад»).
  * Окно показа и подсчёта: 00:00–23:59 МСК (весь день).
- * Награды — нашивки (копии +1 за день при выполнении цели).
+ * Пул из 5 rare-нашивок Жатвы → каждый день (МСК) детерминированно 2 штуки:
+ *   слот A = 100 киллов, слот B = 50 ресов.
  */
 import { prisma } from "@/lib/prisma";
 import { profileHistoryKey } from "@/lib/nickCollisions";
@@ -10,10 +11,16 @@ import {
   type ProfilePatchId,
 } from "@/lib/profilePatches";
 
-export const EVENT_DAY_SAIGA_PATCH_ID =
-  "creator-event-saiga-apple" as const satisfies ProfilePatchId;
-export const EVENT_DAY_SCAR_PATCH_ID =
-  "creator-event-scar-lemon" as const satisfies ProfilePatchId;
+/** Пул ивента дня (без шквала/разброса). */
+export const EVENT_DAY_POOL = [
+  "creator-immortal-c7a2-maple-neon",
+  "creator-immortal-c7a2-aurora-ice",
+  "creator-immortal-ak74m-ember-hex",
+  "creator-immortal-malyuk-sunflower",
+  "creator-immortal-malyuk-hex-tryzub",
+] as const satisfies readonly ProfilePatchId[];
+
+export type EventDayPoolId = (typeof EVENT_DAY_POOL)[number];
 
 export const EVENT_DAY_KILLS_GOAL = 100;
 export const EVENT_DAY_RES_GOAL = 50;
@@ -24,6 +31,26 @@ export const EVENT_DAY_START_MIN = 0; // 00:00
 export const EVENT_DAY_END_MIN = 23 * 60 + 59; // 23:59
 
 export const EVENT_DAY_WINDOW_LABEL = "00:00–23:59";
+
+const EVENT_DAY_TITLES: Record<EventDayPoolId, string> = {
+  "creator-immortal-c7a2-maple-neon": "C7A2 «Кленовый неон»",
+  "creator-immortal-c7a2-aurora-ice": "C7A2 «Аврора льда»",
+  "creator-immortal-ak74m-ember-hex": "АК-74М «Тлеющий гекс»",
+  "creator-immortal-malyuk-sunflower": "Малюк «Подсолнух»",
+  "creator-immortal-malyuk-hex-tryzub": "Малюк «Тризуб-соты»",
+};
+
+export type EventDaySlotKind = "kills" | "res";
+
+export type EventDaySlot = {
+  patchId: EventDayPoolId;
+  kind: EventDaySlotKind;
+  goal: number;
+  title: string;
+  current: number;
+  done: boolean;
+  unlocked: boolean;
+};
 
 export type EventDayProgress = {
   /** YYYY-MM-DD МСК */
@@ -36,10 +63,8 @@ export type EventDayProgress = {
   live: boolean;
   kills: number;
   res: number;
-  saigaDone: boolean;
-  scarDone: boolean;
-  saigaUnlocked: boolean;
-  scarUnlocked: boolean;
+  /** Две нашивки дня: [киллы, ресы] */
+  slots: [EventDaySlot, EventDaySlot];
 };
 
 export function mskYmd(d = new Date()): string {
@@ -90,6 +115,52 @@ export function isEventDayMatchTime(timeLabel: string): boolean {
   return min >= EVENT_DAY_START_MIN && min <= EVENT_DAY_END_MIN;
 }
 
+function hashDay(ymd: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < ymd.length; i++) {
+    h ^= ymd.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+/** Все неупорядоченные пары из пула (C(5,2)=10) — ротация без повтора подряд. */
+function eventDayPairTable(): [EventDayPoolId, EventDayPoolId][] {
+  const out: [EventDayPoolId, EventDayPoolId][] = [];
+  for (let i = 0; i < EVENT_DAY_POOL.length; i++) {
+    for (let j = i + 1; j < EVENT_DAY_POOL.length; j++) {
+      out.push([EVENT_DAY_POOL[i]!, EVENT_DAY_POOL[j]!]);
+    }
+  }
+  return out;
+}
+
+/**
+ * Две нашивки на день МСК — одинаковые для всех.
+ * Пара берётся из таблицы C(5,2) по номеру дня; [0]=киллы, [1]=ресы.
+ */
+export function pickEventDayPair(
+  day = mskYmd()
+): [EventDayPoolId, EventDayPoolId] {
+  const pairs = eventDayPairTable();
+  const dayMs = Date.parse(`${day}T12:00:00+03:00`);
+  const dayIndex = Number.isFinite(dayMs)
+    ? Math.floor(dayMs / 86_400_000)
+    : hashDay(day);
+  const pair = pairs[((dayIndex % pairs.length) + pairs.length) % pairs.length]!;
+  // чередуем, кто на киллы / кто на ресы
+  if (hashDay(day) % 2 === 1) return [pair[1], pair[0]];
+  return [pair[0], pair[1]];
+}
+
+export function eventDayTitle(id: string): string {
+  return EVENT_DAY_TITLES[id as EventDayPoolId] || id;
+}
+
+export function isEventDayPoolId(id: string): id is EventDayPoolId {
+  return (EVENT_DAY_POOL as readonly string[]).includes(id);
+}
+
 export async function loadEventDayPublicStats(nick: string): Promise<{
   day: string;
   kills: number;
@@ -131,6 +202,27 @@ export async function buildEventDayProgress(opts: {
       : { day, kills: 0, res: 0 };
   const kills = stats.kills;
   const res = stats.res;
+  const [killsId, resId] = pickEventDayPair(day);
+
+  const slotKills: EventDaySlot = {
+    patchId: killsId,
+    kind: "kills",
+    goal: EVENT_DAY_KILLS_GOAL,
+    title: eventDayTitle(killsId),
+    current: kills,
+    done: kills >= EVENT_DAY_KILLS_GOAL,
+    unlocked: unlocks.has(killsId),
+  };
+  const slotRes: EventDaySlot = {
+    patchId: resId,
+    kind: "res",
+    goal: EVENT_DAY_RES_GOAL,
+    title: eventDayTitle(resId),
+    current: res,
+    done: res >= EVENT_DAY_RES_GOAL,
+    unlocked: unlocks.has(resId),
+  };
+
   return {
     day,
     dayLabel: mskDayLabel(day),
@@ -138,31 +230,26 @@ export async function buildEventDayProgress(opts: {
     live,
     kills,
     res,
-    saigaDone: kills >= EVENT_DAY_KILLS_GOAL,
-    scarDone: res >= EVENT_DAY_RES_GOAL,
-    saigaUnlocked: unlocks.has(EVENT_DAY_SAIGA_PATCH_ID),
-    scarUnlocked: unlocks.has(EVENT_DAY_SCAR_PATCH_ID),
+    slots: [slotKills, slotRes],
   };
 }
 
-export function eventDayRewardMeta(id: ProfilePatchId): {
+export function eventDayRewardMeta(id: string): {
   title: string;
   body: string;
   imageUrl: string | null;
 } | null {
-  if (id === EVENT_DAY_SAIGA_PATCH_ID) {
-    return {
-      title: "АК-74 «Яблочный разброс»",
-      body: `Нашивка за ${EVENT_DAY_KILLS_GOAL} киллов в окне ивента дня (00:00–23:59 МСК) на паблике.`,
-      imageUrl: profilePatchUrl(id),
-    };
+  if (!isEventDayPoolId(id)) return null;
+  const [killsId, resId] = pickEventDayPair();
+  let body = `Нашивка ивента дня на паблике «Фруктовый сад» (00:00–23:59 МСК).`;
+  if (id === killsId) {
+    body = `Нашивка за ${EVENT_DAY_KILLS_GOAL} киллов в окне ивента дня (00:00–23:59 МСК) на паблике.`;
+  } else if (id === resId) {
+    body = `Нашивка за ${EVENT_DAY_RES_GOAL} ресов (подъёмы союзников из нока) в окне ивента дня (00:00–23:59 МСК) на паблике.`;
   }
-  if (id === EVENT_DAY_SCAR_PATCH_ID) {
-    return {
-      title: "АК-74 «Лимонный шквал»",
-      body: `Нашивка за ${EVENT_DAY_RES_GOAL} ресов (подъёмы союзников из нока) в окне ивента дня (00:00–23:59 МСК) на паблике.`,
-      imageUrl: profilePatchUrl(id),
-    };
-  }
-  return null;
+  return {
+    title: eventDayTitle(id),
+    body,
+    imageUrl: profilePatchUrl(id),
+  };
 }

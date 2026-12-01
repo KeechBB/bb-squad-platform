@@ -15,10 +15,9 @@ import {
 import {
   EVENT_DAY_KILLS_GOAL,
   EVENT_DAY_RES_GOAL,
-  EVENT_DAY_SAIGA_PATCH_ID,
-  EVENT_DAY_SCAR_PATCH_ID,
   eventDayRewardMeta,
   loadEventDayPublicStats,
+  pickEventDayPair,
 } from "@/lib/eventDay";
 import { notifyRewardUnlock } from "@/lib/rewardNotice";
 import {
@@ -255,8 +254,8 @@ async function eventDayGrantedToday(
 }
 
 /**
- * Ивент дня: 100 киллов → яблоко, 50 ресов → лимон.
- * Каждый новый день (круг) даёт ещё +1 копию той же нашивки.
+ * Ивент дня: из пула 5 rare Жатвы каждый день 2 нашивки
+ * (киллы / ресы). Новый день → новая пара; +1 копия при выполнении.
  */
 export async function ensureEventDayNickPatches(user: {
   id: string;
@@ -271,10 +270,11 @@ export async function ensureEventDayNickPatches(user: {
   if (!stats) return unlocks;
 
   const { addPatchQty } = await import("@/lib/nickPatchStock");
+  const [killsId, resId] = pickEventDayPair(stats.day);
 
   const candidates: string[] = [];
-  if (stats.kills >= EVENT_DAY_KILLS_GOAL) candidates.push(EVENT_DAY_SAIGA_PATCH_ID);
-  if (stats.res >= EVENT_DAY_RES_GOAL) candidates.push(EVENT_DAY_SCAR_PATCH_ID);
+  if (stats.kills >= EVENT_DAY_KILLS_GOAL) candidates.push(killsId);
+  if (stats.res >= EVENT_DAY_RES_GOAL) candidates.push(resId);
 
   const granted: string[] = [];
   for (const id of candidates) {
@@ -286,7 +286,7 @@ export async function ensureEventDayNickPatches(user: {
   if (!granted.length) return unlocks;
 
   for (const id of granted) {
-    const meta = eventDayRewardMeta(id as typeof EVENT_DAY_SAIGA_PATCH_ID);
+    const meta = eventDayRewardMeta(id);
     if (!meta) continue;
     await notifyRewardUnlock({
       userId: user.id,
@@ -295,7 +295,7 @@ export async function ensureEventDayNickPatches(user: {
       body: `${meta.body} (+1 копия в инвентарь)`,
       href: "/marketplace",
       linkLabel: "Торговая площадка",
-      imageUrl: meta.imageUrl || profilePatchUrl(id as typeof EVENT_DAY_SAIGA_PATCH_ID),
+      imageUrl: meta.imageUrl || profilePatchUrl(id as never),
     }).catch(() => undefined);
   }
   return unlocks;
