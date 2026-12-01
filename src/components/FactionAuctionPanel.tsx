@@ -41,6 +41,8 @@ type Payload = {
   treasury: number;
   bankBalance: number;
   hours: number;
+  recruitEndsAtHourMsk?: number;
+  listingHours?: number;
   recruitCutRatio: number;
   presetFactions?: string[];
   lots: Lot[];
@@ -163,8 +165,9 @@ export function FactionAuctionPanel({
       <div className="faction-auction-head">
         <h3 className="xfer-title">Аукцион</h3>
         <p className="muted xfer-sub">
-          СРИ на паузе. Новичок после бота — {data.hours} ч торгов. Победитель
-          забирает игрока; проигравшие получают B$ обратно.{" "}
+          СРИ на паузе. Новичок после бота — торги до{" "}
+          <strong>01:00 МСК</strong>; в 01:00 рекрут уже во фракции с
+          наибольшей ставкой. Проигравшие получают B$ обратно.{" "}
           {Math.round(data.recruitCutRatio * 100)}% победной ставки — рекруту,
           остальное в банк Аукциона.
         </p>
@@ -206,6 +209,9 @@ export function FactionAuctionPanel({
                   ) : null}
                   {l.lotKind === "self_list" ? (
                     <span className="xfer-pill is-sell"> сам</span>
+                  ) : null}
+                  {l.lotKind === "faction_list" ? (
+                    <span className="xfer-pill is-sell"> фракция</span>
                   ) : null}
                 </div>
                 <span className="xfer-pill is-buy">

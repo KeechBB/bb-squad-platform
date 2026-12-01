@@ -1,6 +1,7 @@
 /**
  * Аукцион рекрутов (СРИ на паузе).
- * После приёма новичка — 16ч ставок фракций; победитель забирает игрока.
+ * После приёма новичка — торги до ближайших 01:00 МСК; победитель забирает игрока.
+ * В 01:00 МСК settleDueAuctions переводит рекрута во фракцию с наибольшей ставкой.
  * Выигрыш → банк Аукциона; 10% → личный B$ рекрута; проигравшие — возврат в казну.
  */
 import { prisma } from "@/lib/prisma";
@@ -20,7 +21,10 @@ import { listSriFactions, isSlagCandidate, SRI_FACTION_NAMES } from "@/lib/sri";
 
 export const AUCTION_SENDER_KIND = "auction";
 export const AUCTION_SENDER_LABEL = "Аукцион";
+/** @deprecated рекруты больше не на фиксированные N часов — до 01:00 МСК. */
 export const AUCTION_HOURS = 16;
+/** Самовыставление / штраф / банк-дефолт: длительность торгов (не рекрут). */
+export const AUCTION_LISTING_HOURS = 16;
 /** Штаб выставляет своего бойца в Трансферах → Аукцион. */
 export const FACTION_LIST_AUCTION_DAYS = 7;
 /** @deprecated был порог за 30д; канон теперь неделя. */
@@ -34,8 +38,37 @@ export const AUCTION_SELF_CUT_RATIO = 0.2;
 /** Продажа штабом: остаток после доли игрока → казне продавца. */
 export const AUCTION_FACTION_SELLER_RATIO = 1 - AUCTION_SELF_CUT_RATIO;
 
+/** Ближайшие 01:00 МСК строго после `from` (если уже 01:00+ — завтра). */
+export function nextMsk0100After(from = new Date()): Date {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Moscow",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  }).formatToParts(from);
+  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value || 0);
+  const y = get("year");
+  const m = String(get("month")).padStart(2, "0");
+  const d = String(get("day")).padStart(2, "0");
+  let end = new Date(`${y}-${m}-${d}T01:00:00+03:00`);
+  if (from.getTime() >= end.getTime()) {
+    end = new Date(end.getTime() + 24 * 60 * 60 * 1000);
+  }
+  return end;
+}
+
+/** Рекрут: торги до ближайших 01:00 МСК. */
+export function recruitAuctionEndsAt(from = new Date()): Date {
+  return nextMsk0100After(from);
+}
+
+/** Не-рекрут (сам / штраф / банк): +16ч от старта. */
 export function auctionEndsAt(from = new Date()): Date {
-  return new Date(from.getTime() + AUCTION_HOURS * 60 * 60 * 1000);
+  return new Date(from.getTime() + AUCTION_LISTING_HOURS * 60 * 60 * 1000);
 }
 
 export function factionListAuctionEndsAt(from = new Date()): Date {
@@ -230,7 +263,7 @@ export async function openRecruitAuction(opts: {
   }
 
   const startsAt = new Date();
-  const endsAt = auctionEndsAt(startsAt);
+  const endsAt = recruitAuctionEndsAt(startsAt);
   const nick = personLabel(user);
   const lot = await prisma.factionAuctionLot.create({
     data: {
@@ -238,6 +271,7 @@ export async function openRecruitAuction(opts: {
       status: "OPEN",
       startsAt,
       endsAt,
+      lotKind: "recruit",
       note: opts.reason || "recruit",
     },
   });
@@ -264,8 +298,9 @@ export async function openRecruitAuction(opts: {
     body: [
       `Новичок ${nick} (${tgLabel}) выставлен на аукцион.`,
       "",
-      `Торги: ${AUCTION_HOURS} ч · до ${mskDateTimeLabel(endsAt)} (МСК)`,
-      `Побеждает фракция с наибольшей ставкой. Проигравшие получают B$ обратно в казну.`,
+      `Торги до ${mskDateTimeLabel(endsAt)} МСК (дедлайн 01:00).`,
+      `В 01:00 рекрут переходит во фракцию с наибольшей ставкой.`,
+      `Проигравшие получают B$ обратно в казну.`,
       `10% от победной ставки — рекруту на личный баланс; остальное в банк Аукциона.`,
       "",
       formatDossierBlock(dossier, nick),
@@ -847,6 +882,34 @@ async function refundAllBids(lotId: string, bidIds: string[]) {
   }
 }
 
+/**
+ * Открытые лоты рекрутов → endsAt = ближайшие 01:00 МСК
+ * (если сейчас раньше дедлайна; уже просроченные не трогаем — их settle).
+ */
+export async function retargetOpenRecruitLotsTo0100(): Promise<number> {
+  const now = new Date();
+  const next = recruitAuctionEndsAt(now);
+  const open = await prisma.factionAuctionLot.findMany({
+    where: {
+      status: "OPEN",
+      lotKind: "recruit",
+      endsAt: { gt: now },
+    },
+    select: { id: true, endsAt: true },
+    take: 80,
+  });
+  let n = 0;
+  for (const row of open) {
+    if (Math.abs(row.endsAt.getTime() - next.getTime()) < 30_000) continue;
+    await prisma.factionAuctionLot.update({
+      where: { id: row.id },
+      data: { endsAt: next },
+    });
+    n += 1;
+  }
+  return n;
+}
+
 export async function settleDueAuctions(): Promise<number> {
   const due = await prisma.factionAuctionLot.findMany({
     where: { status: "OPEN", endsAt: { lte: new Date() } },
@@ -885,7 +948,10 @@ export async function listAuctionBoard(opts?: { factionId?: string }) {
 
   return {
     bankBalance: bank?.blueberryBalance ?? 0,
+    /** UI: рекруты до 01:00 МСК (не фиксированные N часов). */
     hours: AUCTION_HOURS,
+    recruitEndsAtHourMsk: 1,
+    listingHours: AUCTION_LISTING_HOURS,
     factionListDays: FACTION_LIST_AUCTION_DAYS,
     recruitCutRatio: AUCTION_RECRUIT_CUT_RATIO,
     selfCutRatio: AUCTION_SELF_CUT_RATIO,
