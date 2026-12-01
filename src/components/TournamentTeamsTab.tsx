@@ -22,6 +22,7 @@ import {
   PlayerSuggestInput,
   type PlayerSuggestHit,
 } from "@/components/PlayerSuggestInput";
+import { Season3NySoonBanner } from "@/components/Season3NySoonBanner";
 
 type ApiMember = {
   id: string;
@@ -1346,6 +1347,10 @@ export function TournamentTeamsTab({
           onDeleted={onDeleted}
         />
       )}
+
+      {sub === "my-team" ? (
+        <Season3NySoonBanner className="bp-ny-soon-page" />
+      ) : null}
     </div>
   );
 }

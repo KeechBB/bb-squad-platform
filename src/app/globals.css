@@ -31342,7 +31342,7 @@ body:has(.faction-mgmt-denied-page) .site-footer {
   text-shadow: 0 1px 8px rgba(0, 0, 0, 0.65);
 }
 
-/* Festive Season 3 soon strip */
+/* Festive Season 3 soon strip (BP + public rating + my team) */
 .bp-ny-soon {
   position: relative;
   isolation: isolate;
@@ -31512,6 +31512,11 @@ body:has(.faction-mgmt-denied-page) .site-footer {
   font-weight: 600;
   letter-spacing: 0.04em;
   color: #bae6fd;
+}
+
+.bp-ny-soon.bp-ny-soon-page {
+  margin-top: 18px;
+  margin-bottom: 8px;
 }
 
 @media (prefers-reduced-motion: reduce) {
