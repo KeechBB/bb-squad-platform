@@ -263,7 +263,7 @@ export function HomeHubTiles({ tiles, initialLayout, canEdit }: Props) {
               <span
                 className="home-hub-tile-art"
                 aria-hidden="true"
-                style={{ backgroundImage: `url(${tile.image}?v=label5)` }}
+                style={{ backgroundImage: `url(${tile.image}?v=ny2026)` }}
               />
             </>
           );

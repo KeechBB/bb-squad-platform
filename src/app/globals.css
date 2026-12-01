@@ -23379,18 +23379,18 @@ body:has(.not-found-page) .site-footer-note {
 body:has(.home-page.is-hub),
 .shell:has(.home-page.is-hub),
 .home-page.is-hub {
-  background: #05040a;
+  background: #0a1218;
 }
 
 .home-page.is-hub .home-stage {
   inset: 0;
   z-index: 0;
-  background: #05040a;
+  background: #0a1218;
 }
 
 /* Stage без картинки: оболочка живёт на канве вместе с плитками (иначе cover≠scale → вылезают из пазов). */
 .home-page.is-hub .home-stage-photo {
-  background: #05040a;
+  background: #0a1218;
   transform: none;
   animation: none;
   filter: none;
@@ -23426,8 +23426,8 @@ body:has(.home-page.is-hub),
   transform-origin: center center;
   margin: 0;
   /* фон оболочки на канве 1920×1004 — пазы и плитки в одной системе координат */
-  background: url("/home-hub/hub-poly-empty-shell.jpg?v=2") center / 100% 100% no-repeat;
-  background-color: #05040a;
+  background: url("/home-hub/hub-poly-empty-shell.jpg?v=ny2026") center / 100% 100% no-repeat;
+  background-color: #0a1218;
 }
 
 .home-hub {
@@ -23851,13 +23851,13 @@ body:has(.home-page.is-hub),
   opacity: 1;
   background: radial-gradient(
     circle at 50% 48%,
-    rgba(167, 139, 250, 0.35) 0%,
-    rgba(124, 58, 237, 0.16) 42%,
+    rgba(251, 191, 36, 0.28) 0%,
+    rgba(180, 140, 60, 0.12) 42%,
     transparent 72%
   );
   box-shadow:
-    0 0 18px rgba(167, 139, 250, 0.4),
-    0 0 32px rgba(217, 70, 239, 0.2);
+    0 0 18px rgba(251, 191, 36, 0.35),
+    0 0 28px rgba(226, 232, 240, 0.18);
 }
 
 .home-hub-tile:hover,
@@ -23880,9 +23880,9 @@ body:has(.home-page.is-hub),
 .home-hub-tile:hover .home-hub-tile-art,
 .home-hub-tile:focus-visible .home-hub-tile-art {
   filter:
-    drop-shadow(0 0 10px rgba(56, 189, 248, 0.55))
-    drop-shadow(0 0 14px rgba(251, 191, 36, 0.35))
-    brightness(1.06);
+    drop-shadow(0 0 10px rgba(251, 191, 36, 0.45))
+    drop-shadow(0 0 16px rgba(226, 232, 240, 0.28))
+    brightness(1.05);
 }
 
 /* Торговая площадка: лёгкое мигание — сигнал, что раздел живой */
@@ -23893,25 +23893,25 @@ body:has(.home-page.is-hub),
 .home-hub-tile--marketplace:focus-visible .home-hub-tile-art {
   animation: none;
   filter:
-    drop-shadow(0 0 12px rgba(56, 189, 248, 0.65))
-    drop-shadow(0 0 18px rgba(251, 191, 36, 0.5))
-    brightness(1.1);
+    drop-shadow(0 0 12px rgba(251, 191, 36, 0.55))
+    drop-shadow(0 0 18px rgba(226, 232, 240, 0.35))
+    brightness(1.08);
 }
 @keyframes home-hub-market-pulse {
   0%,
   100% {
     filter:
-      drop-shadow(0 0 6px rgba(56, 189, 248, 0.35))
-      drop-shadow(0 0 8px rgba(251, 191, 36, 0.25))
+      drop-shadow(0 0 6px rgba(251, 191, 36, 0.3))
+      drop-shadow(0 0 8px rgba(226, 232, 240, 0.2))
       brightness(1);
     opacity: 1;
   }
   50% {
     filter:
-      drop-shadow(0 0 16px rgba(56, 189, 248, 0.75))
-      drop-shadow(0 0 22px rgba(251, 191, 36, 0.65))
-      brightness(1.14);
-    opacity: 0.92;
+      drop-shadow(0 0 14px rgba(251, 191, 36, 0.55))
+      drop-shadow(0 0 20px rgba(226, 232, 240, 0.35))
+      brightness(1.1);
+    opacity: 0.94;
   }
 }
 @media (prefers-reduced-motion: reduce) {

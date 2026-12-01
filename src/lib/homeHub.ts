@@ -3,7 +3,8 @@ export const HOME_HUB_REBRAND = true;
 
 /**
  * Hub background: `public/home-hub/hub-poly-empty-shell.jpg`
- * Empty hex slots shell (gold octagon). Sections hidden until cells land.
+ * NY2026 calm winter fruit-orchard shell (gold hex frame + empty slots).
+ * Pre-NY bak: `public/home-hub/_pre-ny2026-bak/`.
  */
 export const HOME_HUB_BG_FILE = "/home-hub/hub-poly-empty-shell.jpg";
 
