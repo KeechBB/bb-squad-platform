@@ -191,6 +191,12 @@ def _audit_battle_pass(*, last: int = 40, fix: bool = False) -> dict:
     except Exception as e:
         print(f"BP audit skip import: {type(e).__name__}: {e}", flush=True)
         return {"ok": True, "skipped": True, "error": str(e)}
+    try:
+        if BP.is_s2_scoring_frozen():
+            print("BP audit: Season 2 frozen — skip", flush=True)
+            return {"ok": True, "skipped": True, "action": "season_frozen"}
+    except Exception as e:
+        print(f"BP audit freeze-check skip: {type(e).__name__}: {e}", flush=True)
     do_fix = bool(fix) or (os.environ.get("RP_AUDIT_FIX") or "1").strip().lower() in (
         "1",
         "true",

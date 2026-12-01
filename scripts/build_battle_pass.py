@@ -469,6 +469,19 @@ def match_after_cutover(mid: str, cutover: str) -> bool:
     return str(mid) > str(cutover)
 
 
+def match_in_s2_window(mid: str) -> bool:
+    """True only for matches inside Season 2 scoring window (04.11–30.11.2026 MSK)."""
+    played_at = _match_id_dt(mid)
+    if played_at is None:
+        return False
+    return S2_START <= played_at <= S2_END
+
+
+def is_s2_scoring_frozen(now: datetime | None = None) -> bool:
+    """S2 closed from 01.12.2026 00:00 MSK — no new credits, no gap alerts."""
+    return (now or datetime.now(MSK)) > S2_END
+
+
 def per_player_stats(block: dict, aliases: dict) -> dict[str, dict]:
     """nick -> stats for one match block (from process_match)."""
     events = block.get("events") or []
@@ -1392,6 +1405,7 @@ def _ledger_bp_pool(ledger: dict, cut: str) -> list[dict]:
         if isinstance(m, dict)
         and str(m.get("id") or "")
         and match_after_cutover(str(m.get("id")), cut)
+        and match_in_s2_window(str(m.get("id")))
         and (m.get("events") or m.get("netByNick"))
         and not is_seed_block(m)
     ]
@@ -1477,8 +1491,25 @@ def audit_today_players(*, day: str | None = None, fix: bool = False) -> dict:
     """Все паблик-матчи за день (МСК) в BP + won доступен для зачёта.
 
     day: YYYYMMDD, по умолчанию сегодня МСК.
+    После закрытия S2 дни вне окна сезона — noop (не missing).
     """
     day = str(day or _msk_ymd_now()).strip()
+    # День целиком после конца S2 (YYYYMMDD > 20261130) — подсчёт не ведём.
+    if day.isdigit() and int(day) > 20261130:
+        return {
+            "ok": True,
+            "day": day,
+            "todayMatchIds": [],
+            "todayMatchCount": 0,
+            "missingIds": [],
+            "registeredPlayersToday": 0,
+            "wonNoneWhilePlayedOk": [],
+            "wonNoneCount": 0,
+            "players": [],
+            "healed": False,
+            "healAction": "season_frozen",
+            "scoredCount": len(load_state().get("scoredMatchIds") or []),
+        }
     ledger: dict = {}
     if LEDGER.is_file():
         try:
@@ -1500,6 +1531,8 @@ def audit_today_players(*, day: str | None = None, fix: bool = False) -> dict:
         if not mid.startswith(day):
             continue
         if not match_after_cutover(mid, cut):
+            continue
+        if not match_in_s2_window(mid):
             continue
         if is_seed_block(m):
             continue
@@ -1632,7 +1665,16 @@ def heal_bp_vs_ledger(
 
     - Только хвост (все missing > max(scored)) → apply_blocks по недостающим.
     - Дыра в середине / много пропусков → полный rebuild_from_ledger.
+    - После S2_END: только аудит окна сезона; матчи 01.12+ не «дыры».
     """
+    if is_s2_scoring_frozen():
+        rep = audit_bp_vs_ledger(last=last)
+        return {
+            **rep,
+            "healed": False,
+            "action": "season_frozen",
+            "ok": True if not (rep.get("missingIds") or []) else bool(rep.get("ok")),
+        }
     ledger: dict = {}
     if LEDGER.is_file():
         try:

@@ -539,6 +539,13 @@ def check_bp_sync(st: dict, *, autofix: bool = True) -> None:
     except Exception as e:
         print(f"bp sync import skip: {type(e).__name__}: {e}", flush=True)
         return
+    # Season 2 закрыт с 01.12 — не аудитим/не «лечим» матчи после окна сезона.
+    try:
+        if BP.is_s2_scoring_frozen():
+            print("bp sync: Season 2 frozen — skip audit/heal", flush=True)
+            return
+    except Exception as e:
+        print(f"bp sync freeze-check skip: {type(e).__name__}: {e}", flush=True)
 
     # Раз в час — проверка всех, кто сегодня играл на паблике
     last_today = float(st.get("bp_today_at") or 0)
