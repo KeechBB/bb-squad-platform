@@ -1,3 +1,9 @@
+## v. 1.3.87 — 01.12.2026 · BP · NY-баннер Season 3 скоро
+
+Внизу `/battle-pass` (итоги Halloween): большой новогодний блок «Season 3 · Happy New Year скоро!» — ёлка, гирлянда, снег.
+
+Beta v1.3.87
+
 ## v. 1.3.86 — 01.12.2026 · Angel · стата не пропадает при коллизии ников
 
 Навсегда: после gold/deploy/KV sync — `ensure_angel_boards.sh` (только строки `[BB]`/`〔 A 〕` angel + Steam, без wipe лестниц/календарей). Merge train не затирает healed boards. Гринды не угадывают plain `angel` при чужом angel-Steam. Паблик-ключ `angel` чинится точечно из бэкапа, не полным rebuild.
