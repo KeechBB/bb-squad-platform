@@ -208,21 +208,26 @@ export function HomeHubTiles({ tiles, initialLayout, canEdit }: Props) {
     };
   }, [drag, scheduleSave]);
 
-  const onWheelScale = useCallback(
-    (id: string, e: WheelEvent) => {
+  const scaleTile = useCallback(
+    (id: string, factor: number) => {
       if (!editing || isMobileLayout()) return;
-      e.preventDefault();
-      e.stopPropagation();
       setLayout((prev) => {
         const box = prev.tiles[id];
         if (!box) return prev;
-        const factor = e.deltaY > 0 ? 0.96 : 1.04;
         const width = Math.min(28, Math.max(4.5, box.width * factor));
         const aspect = box.height / Math.max(box.width, 0.01);
         const height = Math.min(40, Math.max(7, width * aspect));
+        const cx = box.left + box.width / 2;
+        const cy = box.top + box.height / 2;
+        const nextBox: HubTileBox = {
+          left: Math.min(100 - width, Math.max(0, cx - width / 2)),
+          top: Math.min(100 - height, Math.max(0, cy - height / 2)),
+          width,
+          height,
+        };
         const next = {
           ...prev,
-          tiles: { ...prev.tiles, [id]: { ...box, width, height } },
+          tiles: { ...prev.tiles, [id]: nextBox },
         };
         scheduleSave(next);
         return next;
@@ -231,12 +236,22 @@ export function HomeHubTiles({ tiles, initialLayout, canEdit }: Props) {
     [editing, scheduleSave]
   );
 
+  const onWheelScale = useCallback(
+    (id: string, e: WheelEvent) => {
+      if (!editing || isMobileLayout()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      scaleTile(id, e.deltaY > 0 ? 0.96 : 1.04);
+    },
+    [editing, scaleTile]
+  );
+
   const hint = useMemo(() => {
     if (!editing) return null;
     if (saveState === "saving") return "сохраняю…";
     if (saveState === "error") return "ошибка сохранения";
-    if (saveState === "saved") return "сохранено · тяни · колесо = размер";
-    return "режим расстановки · тяни · колесо = размер";
+    if (saveState === "saved") return "сохранено · тяни плитку · кнопки −/+ размер";
+    return "режим расстановки · тяни плитку · на плитке кнопки − / + меняют размер";
   }, [editing, saveState]);
 
   return (
@@ -263,8 +278,42 @@ export function HomeHubTiles({ tiles, initialLayout, canEdit }: Props) {
               <span
                 className="home-hub-tile-art"
                 aria-hidden="true"
-                style={{ backgroundImage: `url(${tile.image}?v=ny2026)` }}
+                style={{ backgroundImage: `url(${tile.image}?v=ny2026v6)` }}
               />
+              {editing && !isMobileLayout() ? (
+                <span className="home-hub-tile-resize" aria-hidden="true">
+                  <button
+                    type="button"
+                    title="Меньше"
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                    }}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      scaleTile(tile.id, 0.92);
+                    }}
+                  >
+                    −
+                  </button>
+                  <button
+                    type="button"
+                    title="Больше"
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                    }}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      scaleTile(tile.id, 1.08);
+                    }}
+                  >
+                    +
+                  </button>
+                </span>
+              ) : null}
             </>
           );
           const dragHandlers = {
