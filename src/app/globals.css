@@ -503,6 +503,98 @@ html:has(.public-rating-page) {
   -webkit-backdrop-filter: blur(14px);
 }
 
+/* NY top bar — frost + evergreen instead of flat black */
+.site-top.is-ny {
+  isolation: isolate;
+  overflow: visible;
+  border-bottom: 1px solid rgba(253, 230, 138, 0.32);
+  background:
+    radial-gradient(ellipse 70% 140% at 8% -40%, rgba(254, 243, 199, 0.16), transparent 55%),
+    radial-gradient(ellipse 55% 120% at 92% 120%, rgba(56, 189, 248, 0.12), transparent 58%),
+    radial-gradient(ellipse 40% 90% at 50% 0%, rgba(22, 101, 52, 0.22), transparent 62%),
+    linear-gradient(180deg, rgba(10, 18, 16, 0.94) 0%, rgba(8, 12, 18, 0.96) 100%);
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+.site-top.is-ny .site-top-inner {
+  position: relative;
+  z-index: 1;
+}
+.site-top-garland {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -11px;
+  z-index: 42;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 2px;
+  height: 16px;
+  padding: 0 4px;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      transparent 0 11px,
+      rgba(34, 197, 94, 0.45) 11px 13px
+    );
+  background-position: center 5px;
+  background-size: 100% 2px;
+  background-repeat: no-repeat;
+}
+.site-top-bulb {
+  width: 9px;
+  height: 9px;
+  margin-top: 1px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  box-shadow: 0 0 8px currentColor, 0 3px 6px rgba(0, 0, 0, 0.35);
+  animation: site-top-bulb-twinkle 1.5s ease-in-out infinite;
+}
+.site-top-bulb.is-c1 { color: #f87171; background: #f87171; }
+.site-top-bulb.is-c2 { color: #fbbf24; background: #fbbf24; }
+.site-top-bulb.is-c3 { color: #4ade80; background: #4ade80; }
+.site-top-bulb.is-c4 { color: #60a5fa; background: #60a5fa; }
+.site-top-bulb.is-c5 { color: #f472b6; background: #f472b6; }
+@keyframes site-top-bulb-twinkle {
+  0%, 100% { opacity: 0.42; transform: scale(0.82); }
+  50% { opacity: 1; transform: scale(1.18); }
+}
+.site-top.is-ny .top-nav a {
+  text-shadow: 0 0 14px rgba(253, 230, 138, 0.18);
+}
+.site-top.is-ny .top-nav a::after {
+  background: linear-gradient(90deg, #166534, #fbbf24, #fde68a);
+}
+.site-top.is-ny .top-nav a:hover,
+.site-top.is-ny .top-nav a:focus-visible,
+.site-top.is-ny .top-nav a.is-active {
+  background: rgba(253, 230, 138, 0.1);
+  text-shadow: 0 0 18px rgba(253, 230, 138, 0.35);
+}
+.site-top.is-ny .nav-home-logo:hover,
+.site-top.is-ny .nav-home-logo:focus-visible,
+.site-top.is-ny .nav-home-logo.is-active {
+  border-color: rgba(253, 230, 138, 0.45);
+  background: rgba(253, 230, 138, 0.1);
+}
+.site-top.is-ny .nav-dd-menu {
+  border-color: rgba(253, 230, 138, 0.28);
+  background: rgba(10, 16, 14, 0.97);
+}
+.site-top.is-ny .nav-dd-item:hover,
+.site-top.is-ny .nav-dd-item:focus-visible,
+.site-top.is-ny .nav-dd-item.is-active {
+  background: rgba(253, 230, 138, 0.14);
+}
+@media (prefers-reduced-motion: reduce) {
+  .site-top-bulb {
+    animation: none !important;
+  }
+}
+
 .site-top-inner {
   width: 100%;
   max-width: none;

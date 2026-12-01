@@ -91,13 +91,22 @@ export default async function RootLayout({
         <Providers>
           <SiteProfileBg initialBgId={siteProfileBgId} />
           <TouchCompact />
-          <header className="site-top">
+          <header className="site-top is-ny">
             <div className="site-top-inner">
               <div className="top-left">
                 <SiteOnlineBadge />
                 <SiteNav showClanSections={showClanSections} />
               </div>
               <AuthBar />
+            </div>
+            <div className="site-top-garland" aria-hidden="true">
+              {Array.from({ length: 56 }, (_, i) => (
+                <span
+                  key={i}
+                  className={`site-top-bulb is-c${(i % 5) + 1}`}
+                  style={{ animationDelay: `${(i % 11) * 0.12}s` }}
+                />
+              ))}
             </div>
           </header>
           <div className="shell">{children}</div>
