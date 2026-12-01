@@ -3,6 +3,7 @@ import { requireMarketUser } from "@/lib/bbCoinMarketAuth";
 import {
   bdPayErrorMessage,
   depositPersonalBdToTreasury,
+  listAllFactionTransferTargets,
   transferPersonalBd,
 } from "@/lib/marketFactionPay";
 import { personLabel, writeActionLog } from "@/lib/actionLog";
@@ -12,7 +13,34 @@ import { BD_MARK } from "@/lib/blueberryDollar";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-/** Личный B$ → игрок фракции или (глава/зам) → казна. */
+/** Справочник получателей: все игроки во фракциях (поиск по нику на клиенте). */
+export async function GET() {
+  const gate = await requireMarketUser();
+  if ("error" in gate) return gate.error;
+  const { user } = gate;
+
+  const actorMember = await prisma.factionMember.findUnique({
+    where: { userId: user.id },
+    select: { factionId: true },
+  });
+  if (!actorMember) {
+    return NextResponse.json(
+      { ok: false, error: "no_faction", message: bdPayErrorMessage("no_faction") },
+      { status: 400 }
+    );
+  }
+
+  const targets = await listAllFactionTransferTargets({
+    excludeUserId: user.id,
+  });
+  return NextResponse.json({
+    ok: true,
+    myFactionId: actorMember.factionId,
+    targets,
+  });
+}
+
+/** Личный B$ → игрок во фракции (комиссия в банк) или (глава/зам) → казна. */
 export async function POST(req: Request) {
   const gate = await requireMarketUser();
   if ("error" in gate) return gate.error;
@@ -84,26 +112,27 @@ export async function POST(req: Request) {
     );
   }
 
-  const [actor, target] = await Promise.all([
-    prisma.user.findUnique({
-      where: { id: user.id },
-      select: { nick: true, steamName: true, steamId: true },
-    }),
-    prisma.user.findUnique({
-      where: { id: res.toUserId },
-      select: { nick: true, steamName: true, steamId: true },
-    }),
-  ]);
+  const actor = await prisma.user.findUnique({
+    where: { id: user.id },
+    select: { nick: true, steamName: true, steamId: true },
+  });
+  const actorLabel = personLabel(actor || user);
+  const targetLabel = res.toNick;
   await writeActionLog({
     category: "faction",
     action: "bd_transfer",
-    message: `${personLabel(actor || user)} перевёл ${res.amount.toLocaleString("ru-RU")} ${BD_MARK} → ${personLabel(target || { steamId: res.toUserId })}`,
+    message: `${actorLabel} перевёл ${res.amount.toLocaleString("ru-RU")} ${BD_MARK} → ${targetLabel} (${res.toFactionName}, комиссия ${res.feePct}% = ${res.feeBd.toLocaleString("ru-RU")} ${BD_MARK} → банк)`,
     actorId: user.id,
-    actorNick: personLabel(actor || user),
+    actorNick: actorLabel,
     targetId: res.toUserId,
-    targetNick: personLabel(target || { steamId: res.toUserId }),
+    targetNick: targetLabel,
     meta: {
       amount: res.amount,
+      feeBd: res.feeBd,
+      feePct: res.feePct,
+      totalDebit: res.totalDebit,
+      sameFaction: res.sameFaction,
+      toFactionName: res.toFactionName,
       personalBdBalance: res.personalBdBalance,
       recipientPersonalBalance: res.recipientPersonalBalance,
     },
@@ -112,7 +141,13 @@ export async function POST(req: Request) {
   return NextResponse.json({
     ok: true,
     amount: res.amount,
+    feeBd: res.feeBd,
+    feePct: res.feePct,
+    totalDebit: res.totalDebit,
+    sameFaction: res.sameFaction,
     toUserId: res.toUserId,
+    toNick: res.toNick,
+    toFactionName: res.toFactionName,
     personalBdBalance: res.personalBdBalance,
     recipientPersonalBalance: res.recipientPersonalBalance,
   });

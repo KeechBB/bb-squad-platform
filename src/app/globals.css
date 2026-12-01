@@ -27892,6 +27892,18 @@ body:has(.faction-page) .site-footer {
   max-width: 420px;
   text-align: left;
 }
+.market-bd-transfer-dialog {
+  max-width: 480px;
+}
+.market-bd-transfer-select {
+  min-height: 9.5rem;
+}
+.market-bd-transfer-fee {
+  margin: -6px 0 14px;
+  color: #d6d3d1;
+  line-height: 1.45;
+  font-size: 0.9rem;
+}
 .market-bd-buy-text {
   margin: 0 0 14px;
   color: #d6d3d1;

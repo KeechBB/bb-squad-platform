@@ -667,7 +667,6 @@ export function MarketplaceClient({ loggedIn }: Props) {
 
           {bdTransferOpen ? (
             <MarketBdTransferModal
-              members={factionMembers}
               myUserId={myUserId}
               personalBdBalance={personalBdBalance}
               canDepositTreasury={canSpendBd}
@@ -705,10 +704,15 @@ export function MarketplaceClient({ loggedIn }: Props) {
                     );
                   } else {
                     const nick =
-                      factionMembers.find((m) => m.userId === toUserId)?.nick ||
-                      "игроку";
+                      typeof data.toNick === "string" && data.toNick
+                        ? data.toNick
+                        : "игроку";
+                    const fee =
+                      typeof data.feeBd === "number" && data.feeBd > 0
+                        ? ` · комиссия ${Number(data.feePct || 0)}% = ${Number(data.feeBd).toLocaleString("ru-RU")} $ → банк`
+                        : "";
                     setMsg(
-                      `Переведено ${Number(data.amount || amount).toLocaleString("ru-RU")} $ → ${nick}`
+                      `Переведено ${Number(data.amount || amount).toLocaleString("ru-RU")} $ → ${nick}${fee}`
                     );
                   }
                   setBdTransferOpen(false);
