@@ -1665,16 +1665,9 @@ def heal_bp_vs_ledger(
 
     - Только хвост (все missing > max(scored)) → apply_blocks по недостающим.
     - Дыра в середине / много пропусков → полный rebuild_from_ledger.
-    - После S2_END: только аудит окна сезона; матчи 01.12+ не «дыры».
+    - После S2_END: матчи 01.12+ не «дыры»; но дыры *внутри* окна S2
+      (ledger есть, в BP нет) всё ещё чиним — иначе финальный топ залипает.
     """
-    if is_s2_scoring_frozen():
-        rep = audit_bp_vs_ledger(last=last)
-        return {
-            **rep,
-            "healed": False,
-            "action": "season_frozen",
-            "ok": True if not (rep.get("missingIds") or []) else bool(rep.get("ok")),
-        }
     ledger: dict = {}
     if LEDGER.is_file():
         try:
@@ -1684,9 +1677,15 @@ def heal_bp_vs_ledger(
     rep = audit_bp_vs_ledger(last=last)
     missing = list(rep.get("missingAllIds") or rep.get("missingIds") or [])
     if rep.get("ok") and not missing:
-        return {**rep, "healed": False, "action": "noop"}
+        return {
+            **rep,
+            "healed": False,
+            "action": "season_frozen" if is_s2_scoring_frozen() else "noop",
+        }
     if not fix:
         return {**rep, "healed": False, "action": "report_only"}
+    if is_s2_scoring_frozen() and not missing:
+        return {**rep, "healed": False, "action": "season_frozen", "ok": True}
 
     cut = str(rep.get("cutoverAfterMatchId") or "")
     scored = sorted(
