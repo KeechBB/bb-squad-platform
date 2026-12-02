@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { ensureBbDefaultSquads, ensureDefaultSquads } from "@/lib/squads";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -9,7 +8,7 @@ const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type",
-  "Cache-Control": "no-store",
+  "Cache-Control": "public, max-age=30, stale-while-revalidate=60",
 };
 
 function nickKey(nick: string): string {
@@ -20,16 +19,9 @@ export async function OPTIONS() {
   return new NextResponse(null, { status: 204, headers: CORS });
 }
 
-/** Публичная карта ник → клан/состав/номер регистрации для рейтинга КВ */
+/** Публичная карта ник → клан/состав/номер регистрации для рейтинга КВ.
+ * Без Steam ID и без write-на-GET (ensure* — только cron/admin). */
 export async function GET() {
-  // Main/Junior только у BB; у external ensureDefaultSquads чистит авто-составы
-  await ensureBbDefaultSquads();
-
-  const clans = await prisma.clan.findMany({
-    select: { id: true, isExternal: true },
-  });
-  await Promise.all(clans.map((c) => ensureDefaultSquads(c.id)));
-
   const refreshed = await prisma.clan.findMany({
     select: {
       name: true,
@@ -53,7 +45,7 @@ export async function GET() {
   const registered = await prisma.user.findMany({
     where: { profileComplete: true, nick: { not: null } },
     orderBy: [{ regNo: "asc" }, { createdAt: "asc" }],
-    select: { nick: true, steamId: true, createdAt: true, regNo: true },
+    select: { nick: true, createdAt: true, regNo: true },
   });
 
   const regByNick = new Map<string, number>();
@@ -70,7 +62,6 @@ export async function GET() {
       tag: string;
       squad: string | null;
       regNo: number | null;
-      steamId?: string;
     }
   > = {};
 
@@ -114,11 +105,9 @@ export async function GET() {
         tag: "",
         squad: null,
         regNo: regByNick.get(key) ?? null,
-        steamId: u.steamId,
       };
     } else {
       byNick[key].regNo = regByNick.get(key) ?? null;
-      byNick[key].steamId = u.steamId;
     }
   }
 

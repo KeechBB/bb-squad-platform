@@ -66,18 +66,28 @@ async function applyDelta(opts: {
         }
       }
 
-      const u = await tx.user.findUnique({
-        where: { id: opts.userId },
-        select: { bbCoins: true },
-      });
-      if (!u) throw new Error("user");
-      const cur = Math.max(0, Number(u.bbCoins) || 0);
-      const next = cur + delta;
-      if (next < 0) throw new Error("insufficient");
-      await tx.user.update({
-        where: { id: opts.userId },
-        data: { bbCoins: next },
-      });
+      let next: number;
+      if (delta < 0) {
+        const need = -delta;
+        const updated = await tx.user.updateMany({
+          where: { id: opts.userId, bbCoins: { gte: need } },
+          data: { bbCoins: { decrement: need } },
+        });
+        if (updated.count !== 1) throw new Error("insufficient");
+        const u = await tx.user.findUnique({
+          where: { id: opts.userId },
+          select: { bbCoins: true },
+        });
+        if (!u) throw new Error("user");
+        next = Math.max(0, Number(u.bbCoins) || 0);
+      } else {
+        const u = await tx.user.update({
+          where: { id: opts.userId },
+          data: { bbCoins: { increment: delta } },
+          select: { bbCoins: true },
+        });
+        next = Math.max(0, Number(u.bbCoins) || 0);
+      }
       await tx.bbCoinTx.create({
         data: {
           userId: opts.userId,

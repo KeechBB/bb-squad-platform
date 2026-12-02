@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { cronSecretOk, cronUnauthorized } from "@/lib/cronAuth";
 import { prisma } from "@/lib/prisma";
 import { warmClanPublicStats } from "@/lib/clanPublicStatsCache";
 
@@ -6,8 +7,9 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
-/** Прогрев кеша статистики кланов (PB1) — без auth, cron / post-deploy. */
+/** Прогрев кеша статистики кланов (PB1) — CRON_SECRET, cron / post-deploy. */
 export async function GET(req: Request) {
+  if (!cronSecretOk(req)) return cronUnauthorized();
   const t0 = Date.now();
   const url = new URL(req.url);
   const onlyTag = (url.searchParams.get("tag") || "").trim();

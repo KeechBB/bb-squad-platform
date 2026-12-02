@@ -26,12 +26,18 @@ async function buildHomeTierBoard(): Promise<HomeTierBoardData> {
     console.warn("[homeTierBoard] tier-board.json missing on VPS disk");
     return emptyHomeTierBoard();
   }
-  const transfers = Array.isArray(raw?.transfers) ? raw.transfers : [];
+  const displayDays = Number(raw?.displayDays) || 2;
+  const cutoff = Date.now() - displayDays * 24 * 3600_000;
+  const transfersRaw = Array.isArray(raw?.transfers) ? raw.transfers : [];
   const candidates = Array.isArray(raw?.candidates) ? raw.candidates : [];
+  const transfers = transfersRaw.filter((t: Record<string, unknown>) => {
+    const at = Date.parse(String(t.at || ""));
+    return Number.isFinite(at) ? at >= cutoff : true;
+  });
   return {
     updatedAt: String(raw?.updatedAt || ""),
     holdDays: Number(raw?.holdDays) || 2,
-    displayDays: Number(raw?.displayDays) || 2,
+    displayDays,
     source: String(raw?.source || "vps-disk:tier-board.json"),
     transfers: transfers.map((t: Record<string, unknown>) => ({
       nick: String(t.nick || ""),

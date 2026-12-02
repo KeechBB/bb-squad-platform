@@ -51,7 +51,10 @@ export type PersonalDayItem = {
 export type PersonalDayEconomy = {
   ymd: string;
   dateLabel: string;
+  /** Итог личного B$ (ЗП / контракт / аукцион / взнос). Гринд сюда не входит. */
   total: number;
+  /** Сумма гринда в казну за день (не на личный баланс). */
+  treasuryGrind: number;
   items: PersonalDayItem[];
 };
 
@@ -253,8 +256,17 @@ function personalKindLabel(kind: string): string {
   if (kind === "contract_cut") return "Доля с контракта (20%)";
   if (kind === "officer_deposit_out") return "Взнос в казну фракции";
   if (kind === "auction_recruit_cut") return "Доля с аукциона рекрута (10%)";
+  if (kind === "grind_treasury") return "Гринд в казну (не на личный B$)";
   return ledgerKindLabelRu(kind);
 }
+
+/** Личные проводки, которые реально двигают баланс игрока. */
+const PERSONAL_WALLET_KINDS = new Set([
+  "salary_in",
+  "contract_cut",
+  "officer_deposit_out",
+  "auction_recruit_cut",
+]);
 
 export async function playerPersonalDays(
   userId: string,
@@ -263,7 +275,9 @@ export async function playerPersonalDays(
     prisma.factionLedgerEntry.findMany({
       where: {
         userId,
-        kind: { in: ["salary_out", "contract_fee", "officer_deposit"] },
+        kind: {
+          in: ["salary_out", "contract_fee", "officer_deposit", "grind"],
+        },
       },
       select: {
         amount: true,
@@ -290,8 +304,14 @@ export async function playerPersonalDays(
     }),
   ]);
 
-  const items: { createdAt: Date; kind: string; note: string | null; amount: number }[] =
-    [];
+  const items: {
+    createdAt: Date;
+    kind: string;
+    note: string | null;
+    amount: number;
+    /** Влияет на «Сейчас» / итог дня по личному B$. Гринд в казну — нет. */
+    wallet: boolean;
+  }[] = [];
 
   for (const e of ledger) {
     if (e.kind === "salary_out" && e.amount < 0) {
@@ -300,6 +320,7 @@ export async function playerPersonalDays(
         kind: "salary_in",
         note: e.note,
         amount: Math.abs(e.amount),
+        wallet: true,
       });
     } else if (e.kind === "contract_fee" && e.amount < 0) {
       const cut = Math.max(
@@ -312,6 +333,7 @@ export async function playerPersonalDays(
           kind: "contract_cut",
           note: e.note,
           amount: cut,
+          wallet: true,
         });
       }
     } else if (e.kind === "officer_deposit" && e.amount > 0) {
@@ -320,6 +342,15 @@ export async function playerPersonalDays(
         kind: "officer_deposit_out",
         note: e.note,
         amount: -e.amount,
+        wallet: true,
+      });
+    } else if (e.kind === "grind" && e.amount > 0) {
+      items.push({
+        createdAt: e.createdAt,
+        kind: "grind_treasury",
+        note: e.note,
+        amount: e.amount,
+        wallet: false,
       });
     }
   }
@@ -332,31 +363,44 @@ export async function playerPersonalDays(
       kind: "auction_recruit_cut",
       note: lot.note || "10% победной ставки аукциона",
       amount: cut,
+      wallet: true,
     });
   }
 
-  const byDay = new Map<string, PersonalDayItem[]>();
+  const byDay = new Map<
+    string,
+    { items: PersonalDayItem[]; walletTotal: number; treasuryGrind: number }
+  >();
   for (const it of items) {
     const ymd = formatMskYmd(it.createdAt);
     if (ymd < BALANCES_DAY_MIN_YMD) continue;
-    const row = byDay.get(ymd) || [];
-    row.push({
+    const row = byDay.get(ymd) || {
+      items: [],
+      walletTotal: 0,
+      treasuryGrind: 0,
+    };
+    row.items.push({
       kind: it.kind,
       kindLabel: personalKindLabel(it.kind),
       note: it.note,
       amount: it.amount,
     });
+    if (it.wallet || PERSONAL_WALLET_KINDS.has(it.kind)) {
+      row.walletTotal += it.amount;
+    } else if (it.kind === "grind_treasury") {
+      row.treasuryGrind += it.amount;
+    }
     byDay.set(ymd, row);
   }
 
   return [...byDay.entries()]
-    .map(([ymd, dayItems]) => {
-      const sorted = dayItems.sort((a, b) => b.amount - a.amount);
-      const total = sorted.reduce((s, x) => s + x.amount, 0);
+    .map(([ymd, day]) => {
+      const sorted = day.items.sort((a, b) => b.amount - a.amount);
       return {
         ymd,
         dateLabel: dateLabelRu(ymd),
-        total,
+        total: day.walletTotal,
+        treasuryGrind: day.treasuryGrind,
         items: sorted,
       };
     })

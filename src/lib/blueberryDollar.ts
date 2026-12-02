@@ -29,7 +29,8 @@ export const TRANSFER_LOCK_DAYS = 14;
 export const TRANSFER_MIN_ASK = 5_000;
 
 /** Ниже этой доли от рыночной оценки выставлять нельзя. */
-export const TRANSFER_MIN_ASK_RATIO = 0.8;
+/** Ask не ниже полной рыночной оценки (раньше было 0.8). */
+export const TRANSFER_MIN_ASK_RATIO = 1;
 
 /**
  * Комиссия казны за создание лота (удержание игрока на аукционе).

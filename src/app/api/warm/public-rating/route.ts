@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
+import { cronSecretOk, cronUnauthorized } from "@/lib/cronAuth";
 import { getPublicRatingPagePayload } from "@/lib/publicRatingPageCache";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** Прогрев паблик-таблицы + disk snapshot (cron) — без auth. */
-export async function GET() {
+/** Прогрев паблик-таблицы + disk snapshot (cron) — секрет CRON_SECRET. */
+export async function GET(req: Request) {
+  if (!cronSecretOk(req)) return cronUnauthorized();
   const t0 = Date.now();
   const data = await getPublicRatingPagePayload({ force: true });
   return NextResponse.json({

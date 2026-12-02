@@ -15,6 +15,7 @@ import {
 } from "@/lib/marketCases";
 import { randomBytes } from "crypto";
 import { CASE_SPIN_MS } from "@/lib/marketCaseBoost";
+import { isCasesClosedForTraining } from "@/lib/marketCasesHours";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
@@ -43,11 +44,26 @@ export async function GET() {
       force: true,
     });
   }
-  const [cases, jackpots] = await Promise.all([
+  const { getBbCoinBalance } = await import("@/lib/bbCoins");
+  const { getPersonalBdBalance } = await import("@/lib/marketFactionPay");
+  const { isNamedBankerSteam } = await import("@/lib/bank");
+  const [cases, jackpots, bbcBal, bdBal, allInBankerBlocked] = await Promise.all([
     listMarketCasesPayload(),
     readCaseJackpots(),
+    getBbCoinBalance(user.id),
+    getPersonalBdBalance(user.id),
+    isNamedBankerSteam(user.steamId),
   ]);
-  return NextResponse.json({ ok: true, access: true, wip: false, cases, jackpots });
+  return NextResponse.json({
+    ok: true,
+    access: true,
+    wip: false,
+    trainingLock: isCasesClosedForTraining(),
+    cases,
+    jackpots,
+    balances: { BBC: bbcBal, BD: bdBal },
+    allInBankerBlocked: Boolean(allInBankerBlocked),
+  });
 }
 
 export async function POST(req: Request) {
@@ -96,13 +112,26 @@ export async function POST(req: Request) {
     return NextResponse.json(res);
   }
 
+  if (isCasesClosedForTraining()) {
+    return NextResponse.json(
+      { ok: false, error: "training_lock" },
+      { status: 403 }
+    );
+  }
+
   const caseId = String(body.caseId || "") as MarketCaseId;
   if (!getMarketCase(caseId)) {
     return NextResponse.json({ ok: false, error: "case" }, { status: 400 });
   }
-  const boostKind: CaseBoostKind | null = body.boostKind === "red" ? "red" : null;
-  const count = body.count === 2 ? 2 : 1;
-  if (count === 2) {
+  const boostKind: CaseBoostKind | null =
+    body.boostKind === "red"
+      ? "red"
+      : body.boostKind === "allin"
+        ? "allin"
+        : null;
+  // ALL IN — только один прокрут на весь баланс.
+  const count = boostKind === "allin" ? 1 : body.count === 2 ? 2 : 1;
+  if (count === 2 || boostKind === "allin") {
     const funds = await ensureCaseFunds({
       caseId,
       userId: user.id,
@@ -112,9 +141,11 @@ export async function POST(req: Request) {
     });
     if (!funds.ok) {
       const status =
-        funds.error === "insufficient"
+        funds.error === "insufficient" || funds.error === "insufficient_allin"
           ? 402
-          : funds.error === "no_faction"
+          : funds.error === "no_faction" ||
+              funds.error === "allin_case" ||
+              funds.error === "allin_banker"
             ? 403
             : 400;
       return NextResponse.json(funds, { status });
@@ -134,9 +165,13 @@ export async function POST(req: Request) {
     if (!res.ok) {
       if (!spins.length) {
         const status =
-          res.error === "insufficient"
+          res.error === "insufficient" || res.error === "insufficient_allin"
             ? 402
-            : res.error === "wip"
+            : res.error === "wip" ||
+                res.error === "coming_soon" ||
+                res.error === "allin_case" ||
+                res.error === "allin_banker" ||
+                res.error === "training_lock"
               ? 403
               : res.error === "spin_in_progress"
                 ? 409

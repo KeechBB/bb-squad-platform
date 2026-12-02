@@ -251,8 +251,20 @@ echo "==> prisma db push (schema)"
 npx prisma db push --skip-generate
 npx prisma generate
 
+echo "==> critical export gate"
+set +e
+node scripts/check_critical_exports.mjs
+EXPORT_RC=$?
+set -e
+if [[ "$EXPORT_RC" -ne 0 ]]; then
+  echo "==> ABORT: critical exports missing (see check_critical_exports.mjs)" >&2
+  restore_previous_build
+  exit "$EXPORT_RC"
+fi
+
 echo "==> npm run build"
-export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=2048}"
+# 2048 OOM on plaza Next 15 builds; 8192 is safe on 64GB host
+export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=8192}"
 set +e
 npm run build
 BUILD_RC=$?
@@ -314,25 +326,41 @@ DEPLOY_OK=1
 # the 30MB parse + python + pm2 restart was OOMing the 4GB box → 502 storms.
 # Rebuild manually when needed: python3 scripts/build_public_rp_ledger.py
 
+# Warm endpoints require CRON_SECRET (or ATTENDANCE_CRON_SECRET) since 1.3.114
+WARM_SECRET="$(
+  grep -E '^(CRON_SECRET|ATTENDANCE_CRON_SECRET)=' "$ROOT/.env" 2>/dev/null \
+    | head -1 | cut -d= -f2- | tr -d '\r' | sed 's/^"//;s/"$//'
+)"
+WARM_HDR=()
+if [[ -n "${WARM_SECRET}" ]]; then
+  WARM_HDR=(-H "x-cron-secret: ${WARM_SECRET}")
+else
+  echo "==> WARN: no CRON_SECRET in .env — warm curls will 401" >&2
+fi
+
 echo "==> warm public rating snapshot (disk cache for /public)"
 curl -sk --max-time 120 -H 'Host: bb-squad.ru' \
   --resolve bb-squad.ru:443:127.0.0.1 \
+  "${WARM_HDR[@]}" \
   "https://127.0.0.1/api/warm/public-rating" || true
 
 echo "==> warm clan public stats cache (BB first, then all in background)"
 curl -sk --max-time 180 -H 'Host: bb-squad.ru' \
   --resolve bb-squad.ru:443:127.0.0.1 \
+  "${WARM_HDR[@]}" \
   "https://127.0.0.1/api/warm/clan-public-stats?tag=BB" || true
 nohup curl -sk --max-time 600 -H 'Host: bb-squad.ru' \
   --resolve bb-squad.ru:443:127.0.0.1 \
+  "${WARM_HDR[@]}" \
   "https://127.0.0.1/api/warm/clan-public-stats" \
   >/var/log/bb-warm-clan-public-stats.log 2>&1 &
 
 # Keep /public hot every minute (shared disk snapshot across cluster workers)
-if [[ ! -f /etc/cron.d/bb-squad-warm-public ]]; then
-  cat >/etc/cron.d/bb-squad-warm-public <<'EOF'
+# Rewrite each deploy so secret header stays in sync with .env
+if [[ -n "${WARM_SECRET}" ]]; then
+  cat >/etc/cron.d/bb-squad-warm-public <<EOF
 CRON_TZ=Europe/Moscow
-* * * * * root curl -sk --max-time 90 -o /dev/null -H 'Host: bb-squad.ru' --resolve bb-squad.ru:443:127.0.0.1 https://127.0.0.1/api/warm/public-rating >/dev/null 2>&1
+* * * * * root curl -sk --max-time 90 -o /dev/null -H 'Host: bb-squad.ru' -H 'x-cron-secret: ${WARM_SECRET}' --resolve bb-squad.ru:443:127.0.0.1 https://127.0.0.1/api/warm/public-rating >/dev/null 2>&1
 EOF
   chmod 644 /etc/cron.d/bb-squad-warm-public
 fi

@@ -29,6 +29,7 @@ type CreditRow = {
   trainingGarnish?: boolean;
   canTrainingGarnish?: boolean;
   customRequest?: boolean;
+  needsKeechApprove?: boolean;
   status: string;
   rejectComment: string | null;
   payFrom: string;
@@ -70,6 +71,7 @@ export function MarketBankPanel() {
   const [err, setErr] = useState<string | null>(null);
   const [pool, setPool] = useState({ bbc: 0, bd: 0 });
   const [isBanker, setIsBanker] = useState(false);
+  const [isKeech, setIsKeech] = useState(false);
   const [rates, setRates] = useState<RateRule[]>([]);
   const [mine, setMine] = useState<CreditRow[]>([]);
   const [pending, setPending] = useState<CreditRow[]>([]);
@@ -106,6 +108,7 @@ export function MarketBankPanel() {
       }
       setPool(data.pool || { bbc: 0, bd: 0 });
       setIsBanker(Boolean(data.isBanker));
+      setIsKeech(Boolean(data.isKeech));
       setRates(Array.isArray(data.rates) ? data.rates : []);
       setEditRates(Array.isArray(data.rates) ? data.rates : []);
       setMine(Array.isArray(data.mine) ? data.mine : []);
@@ -202,19 +205,21 @@ export function MarketBankPanel() {
                   ? "Нужен комментарий отказа"
                   : e === "forbidden"
                     ? "Только банкир"
-                    : e === "need_offer"
-                      ? "По своей сумме сначала выставь % и отправь оффер"
-                      : e === "rate"
-                        ? "Процент от 0 до 200"
-                        : e === "rule"
-                          ? "Выбери пакет или свою сумму"
-                          : e === "no_miss"
-                            ? "Нужен хотя бы 1 пропуск платежа"
-                            : e === "staff_seat"
-                              ? "Глава и зам на счётчик не ставятся"
-                              : e === "currency"
-                                ? "Счётчик только для кредитов в $"
-                                : "Операция не выполнена",
+                    : e === "keech_only"
+                      ? "Кредит Pymba одобряет только Keech"
+                      : e === "need_offer"
+                        ? "По своей сумме сначала выставь % и отправь оффер"
+                        : e === "rate"
+                          ? "Процент от 0 до 200"
+                          : e === "rule"
+                            ? "Выбери пакет или свою сумму"
+                            : e === "no_miss"
+                              ? "Нужен хотя бы 1 пропуск платежа"
+                              : e === "staff_seat"
+                                ? "Глава и зам на счётчик не ставятся"
+                                : e === "currency"
+                                  ? "Счётчик только для кредитов в $"
+                                  : "Операция не выполнена",
         );
         return false;
       }
@@ -236,7 +241,8 @@ export function MarketBankPanel() {
           <h2>Банк</h2>
           <p className="muted">
             Банкир — Pymba. Пакет одобряет банкир; своя сумма — оффер с % →
-            ты принимаешь или отказываешься. Платежи в 01:00 МСК.
+            ты принимаешь или отказываешься. Кредит самому Pymba одобряет
+            только Keech. Платежи в 01:00 МСК.
           </p>
         </div>
         <div className="market-bank-vault">
@@ -464,8 +470,22 @@ export function MarketBankPanel() {
                     </>
                   )}
                   {c.payFrom === "treasury" ? " · казна фракции" : ""}
+                  {c.needsKeechApprove && !isKeech ? (
+                    <p className="market-bank-keech-only muted" role="status">
+                      Одобрить кредит Pymba может только Keech
+                    </p>
+                  ) : null}
                   <div className="market-bank-actions">
-                    {c.customRequest ? (
+                    {c.needsKeechApprove && !isKeech ? (
+                      <button
+                        type="button"
+                        className="btn primary"
+                        disabled
+                        title="Одобрить кредит Pymba может только Keech"
+                      >
+                        Одобрить · ждёт Keech
+                      </button>
+                    ) : c.customRequest ? (
                       <>
                         <input
                           className="market-bank-offer-pct"

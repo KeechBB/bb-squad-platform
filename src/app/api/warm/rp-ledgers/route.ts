@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { cronSecretOk, cronUnauthorized } from "@/lib/cronAuth";
 import { warmPublicRpCaches } from "@/lib/publicRp";
 import { warmTrainRpCaches } from "@/lib/trainRp";
 import { buildPublicRatingTable } from "@/lib/publicCombat";
@@ -8,8 +9,10 @@ export const dynamic = "force-dynamic";
 
 /**
  * Прогрев тяжёлых JSON в RAM воркера (cron бьёт несколько раз → все PM2 workers).
+ * Нужен CRON_SECRET / ATTENDANCE_CRON_SECRET.
  */
-export async function GET() {
+export async function GET(req: Request) {
+  if (!cronSecretOk(req)) return cronUnauthorized();
   const t0 = Date.now();
   const [pub, train, table] = await Promise.all([
     warmPublicRpCaches(),

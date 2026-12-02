@@ -19,6 +19,7 @@ import { AdminMailPanel } from "@/components/AdminMailPanel";
 import { AdminMarketLogPanel } from "@/components/AdminMarketLogPanel";
 import { AdminFxLogPanel } from "@/components/AdminFxLogPanel";
 import { AdminCasesLogPanel } from "@/components/AdminCasesLogPanel";
+import { AdminBdTransferLogPanel } from "@/components/AdminBdTransferLogPanel";
 import { AdminTransfersPanel } from "@/components/AdminTransfersPanel";
 import { AdminModLogPanel } from "@/components/AdminModLogPanel";
 import { AdminReportsPanel } from "@/components/AdminReportsPanel";
@@ -60,6 +61,7 @@ type Tab =
   | "market"
   | "fx"
   | "cases"
+  | "bdlog"
   | "transfers"
   | "modlog"
   | "reports"
@@ -94,6 +96,8 @@ const TAB_LEAD: Record<Tab, string> = {
   fx: "Лог обмена валюты: кто менял BBC ↔ B$, когда, сколько и по какому курсу.",
   cases:
     "Лог кейсов Сада: открытия, списания BBC/$, дроп и оценка продажи с площадки.",
+  bdlog:
+    "Лог переводов B$: игрок→игрок, взносы/выводы казны, подарки. Поиск по нику, сортировка по дате, по 50 строк.",
   transfers:
     "Трансферное окно фракций: открыть/закрыть, даты паузы, прогон гринда Черничных Долларов с тренировок.",
   modlog:
@@ -140,6 +144,7 @@ const LOG_TABS: Tab[] = [
   "tournaments",
   "market",
   "fx",
+  "bdlog",
 ];
 const MANAGE_TABS: Tab[] = ["load", "visits", "mail", "reserve", "clanvip"];
 
@@ -177,6 +182,7 @@ function readTab(
     t === "market" ||
     t === "fx" ||
     t === "cases" ||
+    t === "bdlog" ||
     t === "modlog" ||
     t === "vips" ||
     t === "cameras" ||
@@ -399,6 +405,7 @@ export function AdminShell({
         { kind: "tab", tab: "tournaments", label: "Лог турниров" },
         { kind: "tab", tab: "market", label: "Лог магазина" },
         { kind: "tab", tab: "fx", label: "Лог обмена валюты" },
+        { kind: "tab", tab: "bdlog", label: "Лог переводов" },
       ]
     : [];
 
@@ -465,6 +472,8 @@ export function AdminShell({
     content = <AdminFxLogPanel />;
   } else if (!publicLimited && tab === "cases") {
     content = <AdminCasesLogPanel />;
+  } else if (!publicLimited && tab === "bdlog") {
+    content = <AdminBdTransferLogPanel />;
   } else if (!publicLimited && tab === "updates") {
     content = <AdminUpdatesPanel />;
   } else if (!publicLimited && tab === "mail" && showMail) {

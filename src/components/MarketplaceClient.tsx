@@ -15,6 +15,10 @@ import { MarketBdGiftModal } from "@/components/MarketBdGiftModal";
 import { MarketCurrencyExchangeModal } from "@/components/MarketCurrencyExchangeModal";
 import { MarketCasesPanel } from "@/components/MarketCasesPanel";
 import { MarketBankPanel } from "@/components/MarketBankPanel";
+import {
+  CASES_TRAINING_LOCK_MSG,
+  isCasesClosedForTraining,
+} from "@/lib/marketCasesHours";
 
 type Tab = "patches" | "bg" | "font" | "cases" | "bank";
 type MainTab = Tab;
@@ -107,6 +111,7 @@ const MAIN_TABS: { id: MainTab; label: string }[] = [
 
 export function MarketplaceClient({ loggedIn }: Props) {
   const [tab, setTab] = useState<Tab>("patches");
+  const [casesTrainingLock, setCasesTrainingLock] = useState(false);
   const [balance, setBalance] = useState<number | null>(null);
   const [infiniteWallet, setInfiniteWallet] = useState(false);
   const [factionBalance, setFactionBalance] = useState<number | null>(null);
@@ -191,10 +196,28 @@ export function MarketplaceClient({ loggedIn }: Props) {
   }, [load]);
 
   useEffect(() => {
-    setTab(readStoredMarketTab());
+    const next = readStoredMarketTab();
+    if (next === "cases" && isCasesClosedForTraining()) {
+      setTab("patches");
+      writeStoredMarketTab("patches");
+      setCasesTrainingLock(true);
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.delete("tab");
+        window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+      } catch {
+        /* ignore */
+      }
+      return;
+    }
+    setTab(next);
   }, []);
 
   function selectMainTab(id: MainTab) {
+    if (id === "cases" && isCasesClosedForTraining()) {
+      setCasesTrainingLock(true);
+      return;
+    }
     setTab(id);
     writeStoredMarketTab(id);
     try {
@@ -1266,6 +1289,33 @@ export function MarketplaceClient({ loggedIn }: Props) {
           {tab === "bank" ? <MarketBankPanel /> : null}
         </>
       )}
+
+      {casesTrainingLock ? (
+        <div
+          className="market-cases-lock-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label={CASES_TRAINING_LOCK_MSG}
+          onClick={() => setCasesTrainingLock(false)}
+        >
+          <div
+            className="market-cases-lock-dialog"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <p className="market-cases-lock-text">{CASES_TRAINING_LOCK_MSG}</p>
+            <p className="muted market-cases-lock-sub">
+              Кейсы закрыты с 21:30 до 01:00 МСК
+            </p>
+            <button
+              type="button"
+              className="btn primary"
+              onClick={() => setCasesTrainingLock(false)}
+            >
+              Понятно
+            </button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

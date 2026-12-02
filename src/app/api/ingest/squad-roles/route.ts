@@ -115,6 +115,18 @@ export async function POST(req: Request) {
   let accepted = 0;
   let skipped = 0;
   const touchedUsers = new Set<string>();
+  const rows: {
+    userId?: string;
+    steamId: string;
+    eosId: string | null;
+    nickAtSpawn: string | null;
+    roleRaw: string;
+    kit: string;
+    serverKey: string;
+    spawnedAt: Date;
+    eventKey: string;
+  }[] = [];
+  const seenKeys = new Set<string>();
 
   for (const raw of events) {
     if (raw.type && raw.type !== "role") {
@@ -161,10 +173,35 @@ export async function POST(req: Request) {
       });
     }
 
-    const resolved = await resolveUser({ steamRaw, eosId, nick });
+    let resolved = await resolveUser({ steamRaw, eosId, nick });
     if (!resolved) {
       skipped += 1;
       continue;
+    }
+    // Если DeployRole пришёл с чужим steam, а на сервере есть сессия
+    // с этим ником у зареганного игрока — берём steam с join (профиль).
+    if (nick && isTraining) {
+      const sess = await prisma.squadServerSession.findFirst({
+        where: {
+          serverKey,
+          nickAtJoin: { equals: nick, mode: "insensitive" },
+          joinedAt: { lte: at, gte: new Date(at.getTime() - 6 * 3600_000) },
+          OR: [{ leftAt: null }, { leftAt: { gt: at } }],
+          user: {
+            profileComplete: true,
+            nick: { equals: nick, mode: "insensitive" },
+          },
+        },
+        orderBy: { joinedAt: "desc" },
+        select: { steamId: true, userId: true },
+      });
+      const sessSteam = normalizeSteamId(sess?.steamId || "") || "";
+      if (sessSteam && sessSteam !== resolved.steamId) {
+        resolved = {
+          steamId: sessSteam,
+          userId: sess?.userId ?? resolved.userId,
+        };
+      }
     }
     const { steamId, userId } = resolved;
     const userKey = eosId || steamId;
@@ -174,25 +211,45 @@ export async function POST(req: Request) {
       userKey,
       roleRaw,
     });
-
-    try {
-      await prisma.squadRoleEvent.create({
-        data: {
-          userId: userId || undefined,
-          steamId,
-          eosId,
-          nickAtSpawn: nick,
-          roleRaw,
-          kit,
-          serverKey,
-          spawnedAt: at,
-          eventKey,
-        },
-      });
-      accepted += 1;
-      if (userId) touchedUsers.add(userId);
-    } catch {
+    if (seenKeys.has(eventKey)) {
       skipped += 1;
+      continue;
+    }
+    seenKeys.add(eventKey);
+    rows.push({
+      userId: userId || undefined,
+      steamId,
+      eosId,
+      nickAtSpawn: nick,
+      roleRaw,
+      kit,
+      serverKey,
+      spawnedAt: at,
+      eventKey,
+    });
+    if (userId) touchedUsers.add(userId);
+  }
+
+  const CHUNK = 400;
+  for (let i = 0; i < rows.length; i += CHUNK) {
+    const chunk = rows.slice(i, i + CHUNK);
+    try {
+      const res = await prisma.squadRoleEvent.createMany({
+        data: chunk,
+        skipDuplicates: true,
+      });
+      accepted += res.count;
+      skipped += chunk.length - res.count;
+    } catch {
+      // fallback: one-by-one if batch fails for other reasons
+      for (const row of chunk) {
+        try {
+          await prisma.squadRoleEvent.create({ data: row });
+          accepted += 1;
+        } catch {
+          skipped += 1;
+        }
+      }
     }
   }
 

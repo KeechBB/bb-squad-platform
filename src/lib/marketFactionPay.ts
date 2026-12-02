@@ -153,14 +153,11 @@ export async function debitFactionBd(opts: {
         });
         return Math.max(0, f?.blueberryBalance || 0);
       }
-      const f = await tx.faction.findUnique({
-        where: { id: opts.factionId },
-        select: { blueberryBalance: true },
+      const updated = await tx.faction.updateMany({
+        where: { id: opts.factionId, blueberryBalance: { gte: amount } },
+        data: { blueberryBalance: { decrement: amount } },
       });
-      if (!f) throw new Error("faction");
-      const cur = Math.max(0, f.blueberryBalance || 0);
-      if (cur < amount) throw new Error("insufficient");
-      const next = cur - amount;
+      if (updated.count !== 1) throw new Error("insufficient");
       await tx.factionLedgerEntry.create({
         data: {
           factionId: opts.factionId,
@@ -171,11 +168,11 @@ export async function debitFactionBd(opts: {
           userId: opts.userId,
         },
       });
-      await tx.faction.update({
+      const f = await tx.faction.findUnique({
         where: { id: opts.factionId },
-        data: { blueberryBalance: next },
+        select: { blueberryBalance: true },
       });
-      return next;
+      return Math.max(0, f?.blueberryBalance || 0);
     });
     return { ok: true, balance };
   } catch (e) {
@@ -279,19 +276,16 @@ export async function debitPersonalBd(opts: {
   if (amount < 1) return { ok: false, error: "zero" };
   try {
     const balance = await prisma.$transaction(async (tx) => {
+      const updated = await tx.user.updateMany({
+        where: { id: opts.userId, blueberryBalance: { gte: amount } },
+        data: { blueberryBalance: { decrement: amount } },
+      });
+      if (updated.count !== 1) throw new Error("insufficient");
       const u = await tx.user.findUnique({
         where: { id: opts.userId },
         select: { blueberryBalance: true },
       });
-      if (!u) throw new Error("user");
-      const cur = Math.max(0, u.blueberryBalance || 0);
-      if (cur < amount) throw new Error("insufficient");
-      const next = cur - amount;
-      await tx.user.update({
-        where: { id: opts.userId },
-        data: { blueberryBalance: next },
-      });
-      return next;
+      return Math.max(0, u?.blueberryBalance || 0);
     });
     return { ok: true, balance };
   } catch (e) {
@@ -356,14 +350,11 @@ export async function giftFactionBdToMember(opts: {
 
   try {
     const result = await prisma.$transaction(async (tx) => {
-      const f = await tx.faction.findUnique({
-        where: { id: ctx.factionId },
-        select: { blueberryBalance: true },
+      const updated = await tx.faction.updateMany({
+        where: { id: ctx.factionId, blueberryBalance: { gte: amount } },
+        data: { blueberryBalance: { decrement: amount } },
       });
-      if (!f) throw new Error("faction");
-      const cur = Math.max(0, f.blueberryBalance || 0);
-      if (cur < amount) throw new Error("insufficient");
-      const nextTreasury = cur - amount;
+      if (updated.count !== 1) throw new Error("insufficient");
       await tx.factionLedgerEntry.create({
         data: {
           factionId: ctx.factionId,
@@ -374,9 +365,9 @@ export async function giftFactionBdToMember(opts: {
           userId: opts.actorUserId,
         },
       });
-      await tx.faction.update({
+      const f = await tx.faction.findUnique({
         where: { id: ctx.factionId },
-        data: { blueberryBalance: nextTreasury },
+        select: { blueberryBalance: true },
       });
       const recipient = await tx.user.update({
         where: { id: opts.toUserId },
@@ -384,7 +375,7 @@ export async function giftFactionBdToMember(opts: {
         select: { blueberryBalance: true },
       });
       return {
-        factionBalance: nextTreasury,
+        factionBalance: Math.max(0, f?.blueberryBalance || 0),
         recipientPersonalBalance: Math.max(0, recipient.blueberryBalance || 0),
       };
     });
@@ -430,18 +421,19 @@ export async function depositPersonalBdToTreasury(opts: {
 
   try {
     const result = await prisma.$transaction(async (tx) => {
+      const updated = await tx.user.updateMany({
+        where: {
+          id: opts.actorUserId,
+          blueberryBalance: { gte: amount },
+        },
+        data: { blueberryBalance: { decrement: amount } },
+      });
+      if (updated.count !== 1) throw new Error("insufficient_personal");
       const sender = await tx.user.findUnique({
         where: { id: opts.actorUserId },
         select: { blueberryBalance: true },
       });
-      if (!sender) throw new Error("user");
-      const personal = Math.max(0, sender.blueberryBalance || 0);
-      if (personal < amount) throw new Error("insufficient_personal");
-      const nextPersonal = personal - amount;
-      await tx.user.update({
-        where: { id: opts.actorUserId },
-        data: { blueberryBalance: nextPersonal },
-      });
+      const nextPersonal = Math.max(0, sender?.blueberryBalance || 0);
       const f = await tx.faction.update({
         where: { id: ctx.factionId },
         data: { blueberryBalance: { increment: amount } },
@@ -564,17 +556,17 @@ export async function transferPersonalBd(opts: {
 
   try {
     const result = await prisma.$transaction(async (tx) => {
+      const updated = await tx.user.updateMany({
+        where: {
+          id: opts.actorUserId,
+          blueberryBalance: { gte: totalDebit },
+        },
+        data: { blueberryBalance: { decrement: totalDebit } },
+      });
+      if (updated.count !== 1) throw new Error("insufficient_personal");
       const sender = await tx.user.findUnique({
         where: { id: opts.actorUserId },
         select: { blueberryBalance: true },
-      });
-      if (!sender) throw new Error("user");
-      const cur = Math.max(0, sender.blueberryBalance || 0);
-      if (cur < totalDebit) throw new Error("insufficient_personal");
-      const next = cur - totalDebit;
-      await tx.user.update({
-        where: { id: opts.actorUserId },
-        data: { blueberryBalance: next },
       });
       const recipient = await tx.user.update({
         where: { id: opts.toUserId },
@@ -589,7 +581,7 @@ export async function transferPersonalBd(opts: {
         });
       }
       return {
-        personalBdBalance: next,
+        personalBdBalance: Math.max(0, sender?.blueberryBalance || 0),
         recipientPersonalBalance: Math.max(0, recipient.blueberryBalance || 0),
       };
     });

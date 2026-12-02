@@ -1598,8 +1598,25 @@ export async function openMarketCase(opts: {
   };
 }
 
+type CasesPayloadRow = {
+  id: string;
+  loot: Awaited<ReturnType<typeof getCaseLootTable>>;
+  nothingChancePct: number;
+  [key: string]: unknown;
+};
+
+let casesPayloadCache: { at: number; rows: CasesPayloadRow[] } | null = null;
+const CASES_PAYLOAD_TTL_MS = 30_000;
+
 export async function listMarketCasesPayload() {
-  const cases = [];
+  const now = Date.now();
+  if (
+    casesPayloadCache &&
+    now - casesPayloadCache.at < CASES_PAYLOAD_TTL_MS
+  ) {
+    return casesPayloadCache.rows;
+  }
+  const cases: CasesPayloadRow[] = [];
   for (const def of MARKET_CASES) {
     const loot = def.comingSoon ? [] : await getCaseLootTable(def.id);
     cases.push({
@@ -1608,5 +1625,6 @@ export async function listMarketCasesPayload() {
       nothingChancePct: 0,
     });
   }
+  casesPayloadCache = { at: now, rows: cases };
   return cases;
 }
