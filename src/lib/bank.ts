@@ -1,6 +1,7 @@
 /**
  * Банк площадки. Банкир — Pymba (Keech тоже может управлять).
  * Кредит BBC/B$: заявка → одобрение → ежедневное списание в 01:00 МСК.
+ * Кредит самому Pymba одобряет только Keech (самому себе банкир не может).
  */
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -22,6 +23,28 @@ export const BANK_SEED_BD = 2_000_000;
 export const BANKER_NICK = "Pymba";
 export const BANK_MISS_AUCTION_AFTER = 3;
 export const BANK_PAGE_SIZE = 20;
+
+function namesMatchBanker(names: Array<string | null | undefined>): boolean {
+  return names.some(
+    (n) => Boolean(n) && n!.toLowerCase() === BANKER_NICK.toLowerCase(),
+  );
+}
+
+/** Заёмщик — банкир Pymba (по нику / steamName / name). */
+export function isBankerBorrower(user: {
+  nick?: string | null;
+  steamName?: string | null;
+  name?: string | null;
+}): boolean {
+  return namesMatchBanker([user.nick, user.steamName, user.name]);
+}
+
+/** Одобрять кредит Pymba может только Keech. */
+export function canApproveBankerOwnCredit(
+  bankerSteamId: string | null | undefined,
+): boolean {
+  return isBuiltinSuperAdmin(bankerSteamId);
+}
 
 export type BankCurrency = "BBC" | "BD";
 export type BankCreditStatus =
@@ -72,17 +95,24 @@ function addMskDays(ymd: string, days: number): string {
   return todayYmdMsk(d);
 }
 
+/** Только ник банкира Pymba (без Keech / суперадмина). */
+export async function isNamedBankerSteam(
+  steamId: string | null | undefined,
+): Promise<boolean> {
+  if (!steamId) return false;
+  const u = await prisma.user.findUnique({
+    where: { steamId },
+    select: { nick: true, steamName: true, name: true },
+  });
+  return namesMatchBanker([u?.nick, u?.steamName, u?.name]);
+}
+
 export async function isBankerSteam(
   steamId: string | null | undefined,
 ): Promise<boolean> {
   if (!steamId) return false;
   if (isBuiltinSuperAdmin(steamId)) return true;
-  const u = await prisma.user.findUnique({
-    where: { steamId },
-    select: { nick: true, steamName: true, name: true },
-  });
-  const names = [u?.nick, u?.steamName, u?.name].filter(Boolean) as string[];
-  return names.some((n) => n.toLowerCase() === BANKER_NICK.toLowerCase());
+  return isNamedBankerSteam(steamId);
 }
 
 export async function ensureBankPool() {
@@ -348,6 +378,13 @@ export async function decideCredit(opts: {
   if (!row || row.status !== "pending") {
     return { ok: false as const, error: "not_pending" };
   }
+  if (
+    opts.approve &&
+    isBankerBorrower(row.user) &&
+    !canApproveBankerOwnCredit(opts.bankerSteamId)
+  ) {
+    return { ok: false as const, error: "keech_only" };
+  }
   if (opts.approve && row.customRequest) {
     return { ok: false as const, error: "need_offer" };
   }
@@ -508,6 +545,12 @@ export async function proposeCreditOffer(opts: {
   });
   if (!row || row.status !== "pending" || !row.customRequest) {
     return { ok: false as const, error: "not_custom" };
+  }
+  if (
+    isBankerBorrower(row.user) &&
+    !canApproveBankerOwnCredit(opts.bankerSteamId)
+  ) {
+    return { ok: false as const, error: "keech_only" };
   }
   const q = quoteCredit({
     amount: row.amount,
@@ -1148,11 +1191,12 @@ export async function getBankPayload(opts: {
 
   const mapRow = (
     r: (typeof history)[number] | (typeof activeAll)[number],
-    extra?: { canTrainingGarnish?: boolean },
+    extra?: { canTrainingGarnish?: boolean; needsKeechApprove?: boolean },
   ) => ({
     ...serializeCredit(r),
     nick: personLabel(r.user),
     steamId: r.user.steamId,
+    needsKeechApprove: isBankerBorrower(r.user),
     ...extra,
   });
 
@@ -1173,6 +1217,7 @@ export async function getBankPayload(opts: {
   return {
     pool: { bbc: pool.bbCoins, bd: pool.blueberryBalance },
     isBanker: banker,
+    isKeech: isBuiltinSuperAdmin(opts.steamId),
     bankerNick: BANKER_NICK,
     factionSeat: fac?.seat || null,
     factionName: fac?.faction.name || null,
