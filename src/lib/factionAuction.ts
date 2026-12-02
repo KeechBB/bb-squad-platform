@@ -2,7 +2,8 @@
  * Аукцион рекрутов (СРИ на паузе).
  * После приёма новичка — торги до ближайших 01:00 МСК; победитель забирает игрока.
  * В 01:00 МСК settleDueAuctions переводит рекрута во фракцию с наибольшей ставкой.
- * Выигрыш → банк Аукциона; 10% → личный B$ рекрута; проигравшие — возврат в казну.
+ * Выигрыш → банк Аукциона; 10% → личный B$ рекрута.
+ * Перебитая ставка сразу возвращается в казну (можно ставить снова до конца торгов).
  */
 import { prisma } from "@/lib/prisma";
 import { isBuiltinSuperAdmin } from "@/lib/admin";
@@ -300,7 +301,7 @@ export async function openRecruitAuction(opts: {
       "",
       `Торги до ${mskDateTimeLabel(endsAt)} МСК (дедлайн 01:00).`,
       `В 01:00 рекрут переходит во фракцию с наибольшей ставкой.`,
-      `Проигравшие получают B$ обратно в казну.`,
+      `Перебитая ставка сразу возвращается в казну — можно ставить снова.`,
       `10% от победной ставки — рекруту на личный баланс; остальное в банк Аукциона.`,
       "",
       formatDossierBlock(dossier, nick),
@@ -370,6 +371,14 @@ export async function placeAuctionBid(opts: {
   if (faction.blueberryBalance < delta) return { ok: false, error: "treasury_low" };
 
   const lotNick = personLabel(lot.user);
+  /** Чужие активные ставки, которые эта ставка перебивает — вернуть сразу. */
+  const outbidBids = lot.bids.filter(
+    (b) =>
+      b.factionId !== opts.factionId &&
+      b.status === "ACTIVE" &&
+      b.amountBd > 0 &&
+      b.amountBd < amount,
+  );
   await ensureAuctionBank();
 
   try {
@@ -417,6 +426,37 @@ export async function placeAuctionBid(opts: {
             status: "ACTIVE",
             placedByUserId: opts.placedByUserId,
           },
+        });
+      }
+
+      // Перебитые ставки → сразу обратно в казну, чтобы можно было ставить снова.
+      for (const b of outbidBids) {
+        const still = await tx.factionAuctionBid.findUnique({
+          where: { id: b.id },
+          select: { id: true, status: true, amountBd: true, factionId: true },
+        });
+        if (!still || still.status !== "ACTIVE" || still.amountBd <= 0) continue;
+
+        await tx.faction.update({
+          where: { id: still.factionId },
+          data: { blueberryBalance: { increment: still.amountBd } },
+        });
+        await tx.auctionBank.update({
+          where: { id: "global" },
+          data: { blueberryBalance: { decrement: still.amountBd } },
+        });
+        await tx.factionLedgerEntry.create({
+          data: {
+            factionId: still.factionId,
+            amount: still.amountBd,
+            kind: "auction_refund",
+            sourceKey: `auction_outbid_refund:${still.id}:${still.amountBd}:${Date.now()}`,
+            note: `Перебита ставка — возврат в казну (+${still.amountBd.toLocaleString("ru-RU")} ${BD_MARK}) · ${lotNick}`,
+          },
+        });
+        await tx.factionAuctionBid.update({
+          where: { id: still.id },
+          data: { status: "REFUNDED" },
         });
       }
     });
@@ -883,6 +923,73 @@ async function refundAllBids(lotId: string, bidIds: string[]) {
 }
 
 /**
+ * На открытых лотах: всё ACTIVE ниже текущей лидирующей ставки сразу
+ * возвращаем в казну (зависшие холды до правила «перебили → вернули»).
+ */
+async function releaseOutbidAuctionHolds(): Promise<number> {
+  await ensureAuctionBank();
+  const open = await prisma.factionAuctionLot.findMany({
+    where: { status: "OPEN" },
+    include: {
+      bids: { where: { status: "ACTIVE" } },
+      user: { select: { nick: true, steamName: true, name: true } },
+    },
+    take: 100,
+  });
+  let n = 0;
+  for (const lot of open) {
+    if (lot.bids.length < 2) continue;
+    const top = Math.max(...lot.bids.map((b) => b.amountBd));
+    if (top <= 0) continue;
+    const lotNick = personLabel(lot.user);
+    const losers = lot.bids.filter((b) => b.amountBd > 0 && b.amountBd < top);
+    for (const b of losers) {
+      try {
+        await prisma.$transaction(async (tx) => {
+          const still = await tx.factionAuctionBid.findUnique({
+            where: { id: b.id },
+            select: { id: true, status: true, amountBd: true, factionId: true },
+          });
+          if (!still || still.status !== "ACTIVE" || still.amountBd <= 0) return;
+          const actives = await tx.factionAuctionBid.findMany({
+            where: { lotId: lot.id, status: "ACTIVE" },
+            select: { amountBd: true },
+          });
+          const curTop = actives.reduce((m, x) => Math.max(m, x.amountBd), 0);
+          if (still.amountBd >= curTop) return;
+
+          await tx.faction.update({
+            where: { id: still.factionId },
+            data: { blueberryBalance: { increment: still.amountBd } },
+          });
+          await tx.auctionBank.update({
+            where: { id: "global" },
+            data: { blueberryBalance: { decrement: still.amountBd } },
+          });
+          await tx.factionLedgerEntry.create({
+            data: {
+              factionId: still.factionId,
+              amount: still.amountBd,
+              kind: "auction_refund",
+              sourceKey: `auction_outbid_refund:${still.id}:${still.amountBd}:${Date.now()}`,
+              note: `Перебита ставка — возврат в казну (+${still.amountBd.toLocaleString("ru-RU")} ${BD_MARK}) · ${lotNick}`,
+            },
+          });
+          await tx.factionAuctionBid.update({
+            where: { id: still.id },
+            data: { status: "REFUNDED" },
+          });
+          n += 1;
+        });
+      } catch (e) {
+        console.error("releaseOutbidAuctionHolds", e);
+      }
+    }
+  }
+  return n;
+}
+
+/**
  * Открытые лоты рекрутов → endsAt = ближайшие 01:00 МСК
  * (если сейчас раньше дедлайна; уже просроченные не трогаем — их settle).
  */
@@ -926,6 +1033,7 @@ export async function settleDueAuctions(): Promise<number> {
 
 export async function listAuctionBoard(opts?: { factionId?: string }) {
   await settleDueAuctions();
+  await releaseOutbidAuctionHolds();
   await ensureAuctionBank();
   const bank = await prisma.auctionBank.findUnique({ where: { id: "global" } });
   const lots = await prisma.factionAuctionLot.findMany({
@@ -961,7 +1069,12 @@ export async function listAuctionBoard(opts?: { factionId?: string }) {
       const active = l.bids.filter((b) => b.status === "ACTIVE" || b.status === "WON");
       const top = active[0] || null;
       const myBid = opts?.factionId
-        ? l.bids.find((b) => b.factionId === opts.factionId) || null
+        ? l.bids.find((b) => {
+            if (b.factionId !== opts.factionId) return false;
+            // На открытом лоте перебитая (REFUNDED) не показываем как «вашу ставку».
+            if (l.status === "OPEN") return b.status === "ACTIVE";
+            return b.status === "ACTIVE" || b.status === "WON" || b.status === "REFUNDED";
+          }) || null
         : null;
       return {
         id: l.id,
