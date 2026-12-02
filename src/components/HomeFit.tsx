@@ -52,7 +52,17 @@ export function HomeFit({
       board.style.setProperty("--home-scale", String(scale));
       board.style.setProperty("--home-hero-lift", "0px");
       board.style.setProperty("--home-hero-nudge-x", "0px");
-      if (hub) return;
+      if (hub) {
+        // Cover crop (origin center): keep CW / event-day inside the visible viewport.
+        const pad = 14;
+        const cropX = Math.max(0, (DESIGN_W * scale - w) / 2) / scale;
+        const cropY = Math.max(0, (DESIGN_H * scale - h) / 2) / scale;
+        board.style.setProperty("--hub-safe-left", `${Math.ceil(cropX + pad)}px`);
+        board.style.setProperty("--hub-safe-right", `${Math.ceil(cropX + pad)}px`);
+        board.style.setProperty("--hub-safe-top", `${Math.ceil(cropY + pad)}px`);
+        board.style.setProperty("--hub-safe-bottom", `${Math.ceil(cropY + pad)}px`);
+        return;
+      }
       host.style.width = "";
       host.style.height = `${Math.round(DESIGN_H * scale)}px`;
       const brand = board.querySelector<HTMLElement>(".home-hero-brand");

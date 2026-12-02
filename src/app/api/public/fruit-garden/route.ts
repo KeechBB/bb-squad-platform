@@ -9,7 +9,7 @@ export async function GET() {
   const status = await getFruitGardenStatus();
   return NextResponse.json(status, {
     headers: {
-      "Cache-Control": "public, max-age=8, stale-while-revalidate=20",
+      "Cache-Control": "public, max-age=5, stale-while-revalidate=15",
     },
   });
 }

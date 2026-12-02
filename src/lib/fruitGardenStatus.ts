@@ -27,7 +27,7 @@ const CACHE_PATH = path.join(
   "cache",
   "fruit-garden-status.json"
 );
-const CACHE_TTL_MS = 12_000;
+const CACHE_TTL_MS = 8_000;
 
 function layerMode(layer: string): string | null {
   const l = String(layer || "").toLowerCase();

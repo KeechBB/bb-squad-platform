@@ -137,7 +137,7 @@ export function HomeFruitGardenOnline() {
         }));
       } finally {
         if (!alive) return;
-        timer = setTimeout(load, 15_000);
+        timer = setTimeout(load, 10_000);
       }
     };
 

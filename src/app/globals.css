@@ -23615,7 +23615,8 @@ body:has(.home-page.is-hub),
   position: absolute;
   z-index: 26;
   left: max(22px, var(--hub-safe-left, 22px));
-  bottom: max(28px, var(--hub-safe-bottom, 28px));
+  /* выше нижней кромки cover-кропа, чтобы не уезжало за монитор */
+  bottom: max(64px, calc(var(--hub-safe-bottom, 28px) + 48px));
   width: min(392px, 34vw);
   box-sizing: border-box;
   padding: 14px 16px 12px;
