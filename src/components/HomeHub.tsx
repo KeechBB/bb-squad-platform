@@ -1,5 +1,6 @@
 import { type HomeCwCard } from "@/components/HomeCwAnnounce";
 import { HomeEventDay } from "@/components/HomeEventDay";
+import { HomeFruitGardenOnline } from "@/components/HomeFruitGardenOnline";
 import { HomeHubCwDock } from "@/components/HomeHubCwDock";
 import { HomeHubTiles } from "@/components/HomeHubTiles";
 import { HOME_HUB_SHOW_TILES, type HomeHubTile } from "@/lib/homeHub";
@@ -40,6 +41,8 @@ export function HomeHub({
       />
 
       <HomeEventDay progress={eventDay} loggedIn={eventDayLoggedIn} />
+
+      <HomeFruitGardenOnline />
 
       <div className="home-hub-poly">
         {HOME_HUB_SHOW_TILES ? (

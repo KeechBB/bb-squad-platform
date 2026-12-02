@@ -12,6 +12,9 @@ export type PanelkaServer = {
   queue: number;
   /** Секунды с рестарта процесса SquadGameServer */
   uptimeSec?: number | null;
+  /** Секунды с Match State → InProgress (если раунд идёт) */
+  roundSec?: number | null;
+  matchState?: string | null;
   error: string | null;
 };
 

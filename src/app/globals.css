@@ -23610,6 +23610,248 @@ body:has(.home-page.is-hub),
   background: transparent;
 }
 
+/* Онлайн Фруктового сада — нижний левый угол хаба (у фонаря) */
+.home-fruit-online {
+  position: absolute;
+  z-index: 26;
+  left: max(22px, var(--hub-safe-left, 22px));
+  bottom: max(28px, var(--hub-safe-bottom, 28px));
+  width: min(392px, 34vw);
+  box-sizing: border-box;
+  padding: 14px 16px 12px;
+  border-radius: 18px;
+  border: 1px solid rgba(253, 230, 138, 0.34);
+  background:
+    radial-gradient(ellipse 90% 70% at 12% 0%, rgba(254, 243, 199, 0.14), transparent 55%),
+    radial-gradient(ellipse 70% 80% at 90% 100%, rgba(56, 189, 248, 0.1), transparent 58%),
+    linear-gradient(160deg, rgba(12, 18, 22, 0.72) 0%, rgba(8, 14, 18, 0.78) 100%);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow:
+    0 14px 36px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  color: rgba(248, 250, 252, 0.88);
+  font-family: var(--font-body), Manrope, sans-serif;
+}
+.home-fruit-online-garland {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  top: -7px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  height: 14px;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      transparent 0 10px,
+      rgba(34, 197, 94, 0.35) 10px 12px
+    );
+  background-position: center 4px;
+  background-size: 100% 2px;
+  background-repeat: no-repeat;
+}
+.home-fruit-online-bulb {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  box-shadow: 0 0 7px currentColor, 0 2px 5px rgba(0, 0, 0, 0.3);
+  animation: home-fruit-bulb-twinkle 1.7s ease-in-out infinite;
+}
+.home-fruit-online-bulb.is-c1 { color: #f87171; background: #f87171; }
+.home-fruit-online-bulb.is-c2 { color: #fbbf24; background: #fbbf24; }
+.home-fruit-online-bulb.is-c3 { color: #4ade80; background: #4ade80; }
+.home-fruit-online-bulb.is-c4 { color: #60a5fa; background: #60a5fa; }
+.home-fruit-online-bulb.is-c5 { color: #f472b6; background: #f472b6; }
+@keyframes home-fruit-bulb-twinkle {
+  0%, 100% { opacity: 0.38; transform: scale(0.84); }
+  50% { opacity: 0.95; transform: scale(1.12); }
+}
+.home-fruit-online-head {
+  margin: 4px 0 10px;
+}
+.home-fruit-online-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 2px;
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(253, 230, 138, 0.72);
+}
+.home-fruit-online-kicker i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(148, 163, 184, 0.55);
+  box-shadow: none;
+}
+.home-fruit-online-kicker i.is-live {
+  background: #86efac;
+  box-shadow: 0 0 8px rgba(134, 239, 172, 0.7);
+}
+.home-fruit-online-head h2 {
+  margin: 0;
+  font-family: var(--font-display), Oxanium, sans-serif;
+  font-size: 1.05rem;
+  font-weight: 560;
+  letter-spacing: 0.02em;
+  color: rgba(254, 249, 235, 0.9);
+  text-shadow: 0 1px 10px rgba(253, 230, 138, 0.18);
+}
+.home-fruit-online-body {
+  display: grid;
+  grid-template-columns: 108px minmax(0, 1fr);
+  gap: 12px 14px;
+  align-items: center;
+}
+.home-fruit-ring {
+  position: relative;
+  width: 108px;
+  height: 108px;
+}
+.home-fruit-ring svg {
+  display: block;
+  width: 108px;
+  height: 108px;
+}
+.home-fruit-ring-track {
+  fill: none;
+  stroke: rgba(148, 163, 184, 0.18);
+  stroke-width: 8;
+}
+.home-fruit-ring-fill {
+  fill: none;
+  stroke: rgba(253, 230, 138, 0.78);
+  stroke-width: 8;
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.6s ease;
+  filter: drop-shadow(0 0 6px rgba(253, 230, 138, 0.25));
+}
+.home-fruit-ring-queue {
+  fill: none;
+  stroke: rgba(251, 146, 60, 0.78);
+  stroke-width: 8;
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.6s ease, stroke-dashoffset 0.6s ease;
+  filter: drop-shadow(0 0 5px rgba(251, 146, 60, 0.28));
+}
+.home-fruit-ring-core {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.home-fruit-ring-core strong {
+  font-family: var(--font-display), Oxanium, sans-serif;
+  font-size: 1.55rem;
+  font-weight: 600;
+  line-height: 1;
+  color: rgba(254, 249, 235, 0.94);
+}
+.home-fruit-ring-core span {
+  margin-top: 2px;
+  font-size: 0.68rem;
+  color: rgba(226, 232, 240, 0.58);
+}
+.home-fruit-online-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px 10px;
+  min-width: 0;
+}
+.home-fruit-stat {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.home-fruit-stat span {
+  font-size: 0.68rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(203, 213, 225, 0.58);
+}
+.home-fruit-stat strong {
+  font-family: var(--font-display), Oxanium, sans-serif;
+  font-size: 0.98rem;
+  font-weight: 560;
+  color: rgba(248, 250, 252, 0.9);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.home-fruit-stat strong em {
+  font-style: normal;
+  font-size: 0.78rem;
+  color: rgba(203, 213, 225, 0.55);
+}
+.home-fruit-stat.is-queue strong {
+  color: rgba(253, 186, 116, 0.95);
+}
+.home-fruit-stat.is-map {
+  grid-column: 1 / -1;
+}
+.home-fruit-stat.is-map strong {
+  font-size: 0.92rem;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.home-fruit-online-legend {
+  display: flex;
+  gap: 12px;
+  margin-top: 8px;
+  font-size: 0.64rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: rgba(203, 213, 225, 0.48);
+}
+.home-fruit-online-legend span::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 5px;
+  border-radius: 50%;
+  vertical-align: -1px;
+}
+.home-fruit-online-legend .is-fill::before {
+  background: rgba(253, 230, 138, 0.85);
+  box-shadow: 0 0 6px rgba(253, 230, 138, 0.35);
+}
+.home-fruit-online-legend .is-queue::before {
+  background: rgba(251, 146, 60, 0.9);
+  box-shadow: 0 0 6px rgba(251, 146, 60, 0.35);
+}
+
+@media (max-width: 1100px) {
+  .home-fruit-online {
+    width: min(320px, 42vw);
+    padding: 12px 12px 10px;
+  }
+  .home-fruit-online-body {
+    grid-template-columns: 92px minmax(0, 1fr);
+    gap: 10px;
+  }
+  .home-fruit-ring,
+  .home-fruit-ring svg {
+    width: 92px;
+    height: 92px;
+  }
+  .home-fruit-ring-core strong {
+    font-size: 1.3rem;
+  }
+}
+
 /* Ивент дня на хабе — правая колонка, карты друг под другом */
 .home-page.is-hub .home-event-day {
   position: absolute;
@@ -26280,6 +26522,11 @@ body:has(.faction-page) .site-footer {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: 16px;
+  align-items: stretch;
+}
+.market-cases-grid > li {
+  display: flex;
+  min-width: 0;
 }
 .market-case-card {
   position: relative;
@@ -26287,6 +26534,8 @@ body:has(.faction-page) .site-footer {
   flex-direction: column;
   align-items: stretch;
   gap: 6px;
+  width: 100%;
+  height: 100%;
   text-align: left;
   padding: 12px;
   border-radius: 16px;
@@ -26318,6 +26567,41 @@ body:has(.faction-page) .site-footer {
 .market-case-card.currency-bbc {
   border-color: rgba(250, 204, 21, 0.45);
 }
+.market-case-card.currency-bbc.is-ny {
+  border-color: rgba(125, 211, 252, 0.5);
+  box-shadow: 0 0 0 1px rgba(186, 230, 253, 0.1),
+    0 18px 40px rgba(14, 116, 144, 0.16);
+}
+.market-case-card.is-coming-soon .market-case-badge {
+  color: #e0f2fe;
+}
+.market-case-card.is-coming-soon .market-case-price {
+  color: #bae6fd;
+}
+.market-case-card.is-coming-soon .market-case-jackpot-live.is-muted {
+  color: #7dd3fc;
+  opacity: 0.72;
+}
+.market-case-coming-soon {
+  margin: 18px 8px 8px;
+  padding: 22px 20px;
+  border-radius: 16px;
+  border: 1px solid rgba(125, 211, 252, 0.28);
+  background: linear-gradient(
+    160deg,
+    rgba(15, 23, 42, 0.92),
+    rgba(12, 74, 110, 0.35)
+  );
+  text-align: center;
+}
+.market-case-coming-soon h4 {
+  margin: 6px 0 10px;
+  font-size: 1.25rem;
+}
+.market-case-coming-soon .market-note {
+  margin: 0 auto 16px;
+  max-width: 36ch;
+}
 .market-case-badge {
   position: absolute;
   top: 18px;
@@ -26338,8 +26622,10 @@ body:has(.faction-page) .site-footer {
   width: 100%;
   aspect-ratio: 1;
   object-fit: cover;
+  object-position: center;
   border-radius: 12px;
   background: #0b0912;
+  flex: 0 0 auto;
 }
 .market-case-name {
   margin-top: 6px;
@@ -26821,14 +27107,15 @@ body:has(.faction-page) .site-footer {
 .market-case-roulette-pointer {
   position: absolute;
   left: 50%;
-  top: -2px;
+  top: 0;
   z-index: 2;
   width: 0;
   height: 0;
   transform: translateX(-50%);
-  border-left: 8px solid transparent;
-  border-right: 8px solid transparent;
-  border-top: 12px solid #fde047;
+  /* Короче: кончик в паддинге окна, не до края карточки (~4px запас). */
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-top: 6px solid #fde047;
   filter: drop-shadow(0 0 6px rgba(250, 204, 21, 0.8));
 }
 .market-case-roulette-window {
@@ -26844,6 +27131,19 @@ body:has(.faction-page) .site-footer {
   padding: 0 12px;
   width: max-content;
   will-change: transform;
+}
+/* Зеркало: та же анимация, визуально крутит в другую сторону */
+.market-case-roulette-flip {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+}
+.market-case-roulette.is-reverse .market-case-roulette-flip {
+  transform: scaleX(-1);
+}
+.market-case-roulette.is-reverse .market-case-roule-cell {
+  transform: scaleX(-1);
 }
 .market-case-roule-cell {
   flex: 0 0 128px;
@@ -26895,6 +27195,8 @@ body:has(.faction-page) .site-footer {
 .market-case-roule-cell:hover .market-case-roule-rarity {
   display: block;
 }
+.market-case-roule-cell.is-arcana .market-case-roule-rarity { color: #86efac !important; }
+.market-case-roule-cell.is-immortal .market-case-roule-rarity { color: #fde68a !important; }
 .market-case-roule-cell.is-rare .market-case-roule-rarity { color: #93c5fd !important; }
 .market-case-roule-cell.is-excellent .market-case-roule-rarity { color: #e9d5ff !important; }
 .market-case-roule-cell.is-interesting .market-case-roule-rarity { color: #86efac !important; }
@@ -27081,6 +27383,23 @@ body:has(.faction-page) .site-footer {
   background: rgba(36, 28, 52, 0.98);
   transform: translateY(-2px);
 }
+.market-case-loot-cell.is-arcana,
+.market-case-roule-cell.is-arcana,
+.market-case-result.is-arcana,
+.market-case-inspect-art.is-arcana {
+  border-color: rgba(74, 222, 128, 0.7);
+  background:
+    linear-gradient(
+      155deg,
+      rgba(134, 239, 172, 0.38) 0%,
+      rgba(34, 197, 94, 0.42) 45%,
+      rgba(6, 78, 59, 0.72) 100%
+    );
+  box-shadow:
+    inset 0 0 22px rgba(74, 222, 128, 0.28),
+    0 0 18px rgba(52, 211, 153, 0.28);
+  position: relative;
+}
 .market-case-loot-cell.is-immortal,
 .market-case-roule-cell.is-immortal,
 .market-case-result.is-immortal,
@@ -27223,18 +27542,17 @@ body:has(.faction-page) .site-footer {
   text-transform: uppercase;
   color: #fde68a;
   text-shadow: 0 0 8px rgba(250, 204, 21, 0.45);
-  opacity: 0;
-  max-height: 0;
-  overflow: hidden;
-  transition: opacity 0.15s ease, max-height 0.15s ease, margin 0.15s ease;
-}
-.market-case-loot-cell:hover .market-case-loot-rarity,
-.market-case-loot-cell:focus-visible .market-case-loot-rarity,
-.market-case-loot-cell.is-immortal .market-case-loot-rarity,
-.market-case-loot-cell.is-rare .market-case-loot-rarity {
   opacity: 1;
   max-height: 1.4em;
-  margin: 0 0 2px;
+  overflow: hidden;
+}
+.market-case-loot-cell.is-arcana .market-case-loot-rarity {
+  color: #86efac;
+  text-shadow: 0 0 8px rgba(52, 211, 153, 0.5);
+}
+.market-case-loot-cell.is-immortal .market-case-loot-rarity {
+  color: #fde68a;
+  text-shadow: 0 0 8px rgba(250, 204, 21, 0.45);
 }
 .market-case-loot-cell.is-rare .market-case-loot-rarity {
   color: #93c5fd;
@@ -27261,6 +27579,8 @@ body:has(.faction-page) .site-footer {
   text-transform: uppercase;
   color: #fde68a;
 }
+.market-case-inspect-rarity.is-arcana { color: #86efac; }
+.market-case-inspect-rarity.is-immortal { color: #fde68a; }
 .market-case-inspect-rarity.is-rare { color: #93c5fd; }
 .market-case-inspect-rarity.is-excellent { color: #e9d5ff; }
 .market-case-inspect-rarity.is-interesting { color: #86efac; }
@@ -27537,6 +27857,36 @@ body:has(.faction-page) .site-footer {
 }
 .market-cases-wip-dialog {
   text-align: center;
+}
+.market-cases-lock-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(4, 6, 10, 0.72);
+  backdrop-filter: blur(4px);
+}
+.market-cases-lock-dialog {
+  width: min(420px, 100%);
+  padding: 28px 26px 22px;
+  border-radius: 16px;
+  border: 1px solid rgba(250, 204, 21, 0.35);
+  background: linear-gradient(160deg, #14110a, #0c1016 55%, #0a0e14);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+  text-align: center;
+}
+.market-cases-lock-text {
+  margin: 0 0 10px;
+  font-size: 1.35rem;
+  font-weight: 800;
+  line-height: 1.3;
+  color: #fde68a;
+}
+.market-cases-lock-sub {
+  margin: 0 0 18px;
+  font-size: 0.95rem;
 }
 
 @media (prefers-reduced-motion: reduce) {

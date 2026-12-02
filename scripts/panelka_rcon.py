@@ -842,6 +842,49 @@ def process_uptime_sec(pid):
     except Exception:
         return None
 
+def round_info_from_log(key):
+    """Seconds since Match→InProgress + last match state (from SquadGame.log)."""
+    import calendar
+    log_path = f"/home/squad/servers/{host(key)}/SquadGame/Saved/Logs/SquadGame.log"
+    try:
+        size = os.path.getsize(log_path)
+    except OSError:
+        return None, None
+    start = max(0, size - 8_000_000)
+    re_line = re.compile(
+        r"\[(\d{4})\.(\d{2})\.(\d{2})-(\d{2})\.(\d{2})\.(\d{2}):(\d+)\].*"
+        r"Match State Changed from (\w+) to (\w+)"
+    )
+    last_inprog_ts = None
+    last_state = None
+    try:
+        with open(log_path, "rb") as f:
+            if start:
+                f.seek(start)
+                f.readline()
+            for raw in f:
+                if b"Match State Changed" not in raw:
+                    continue
+                try:
+                    line = raw.decode("utf-8", "replace")
+                except Exception:
+                    continue
+                m = re_line.search(line)
+                if not m:
+                    continue
+                y, mo, d, h, mi, s = (int(m.group(i)) for i in range(1, 7))
+                ts = calendar.timegm((y, mo, d, h, mi, s, 0, 0, 0))
+                to_state = m.group(9)
+                last_state = to_state
+                if to_state == "InProgress":
+                    last_inprog_ts = ts
+    except Exception:
+        return None, None
+    round_sec = None
+    if last_state == "InProgress" and last_inprog_ts is not None:
+        round_sec = max(0, int(time.time() - last_inprog_ts))
+    return round_sec, last_state
+
 def server_row(key):
     info = rcon(key, "ShowServerInfo")
     current = rcon(key, "ShowCurrentMap")
@@ -855,7 +898,15 @@ def server_row(key):
                 uptime = u
     except Exception:
         uptime = None
-    return {"key": key, "info": info, "current": current, "uptimeSec": uptime}
+    round_sec, match_state = round_info_from_log(key)
+    return {
+        "key": key,
+        "info": info,
+        "current": current,
+        "uptimeSec": uptime,
+        "roundSec": round_sec,
+        "matchState": match_state,
+    }
 
 def read_staff_map():
     path = "/home/squad/admins/Admins.cfg"
@@ -2532,6 +2583,8 @@ def _status_row(row: dict) -> dict:
             "maxPlayers": 100,
             "queue": 0,
             "uptimeSec": None,
+            "roundSec": None,
+            "matchState": None,
             "error": row["error"],
         }
     info = parse_info(row.get("info") or "")
@@ -2548,6 +2601,16 @@ def _status_row(row: dict) -> dict:
             uptime_sec = None
     except (TypeError, ValueError):
         uptime_sec = None
+    round_raw = row.get("roundSec")
+    try:
+        round_sec = int(round_raw) if round_raw is not None else None
+        if round_sec is not None and round_sec < 0:
+            round_sec = None
+    except (TypeError, ValueError):
+        round_sec = None
+    match_state = row.get("matchState")
+    if match_state is not None:
+        match_state = str(match_state).strip() or None
     label = str(info.get("ServerName_s") or key).strip() or key
     if key == "PB1" and label in ("PB1", "TPUB1", ""):
         label = "PB1 · BlackBerry Public"
@@ -2560,6 +2623,8 @@ def _status_row(row: dict) -> dict:
         "maxPlayers": max_players,
         "queue": queue,
         "uptimeSec": uptime_sec,
+        "roundSec": round_sec,
+        "matchState": match_state,
         "error": None,
     }
 
@@ -2597,6 +2662,8 @@ def status(only_key: str | None = None) -> dict:
             "maxPlayers": 100,
             "queue": 0,
             "uptimeSec": None,
+            "roundSec": None,
+            "matchState": None,
             "error": "нет ответа",
         }
         return {"ok": True, "servers": [row], "key": only_key}
@@ -2613,6 +2680,8 @@ def status(only_key: str | None = None) -> dict:
                     "maxPlayers": 100,
                     "queue": 0,
                     "uptimeSec": None,
+                    "roundSec": None,
+                    "matchState": None,
                     "error": "нет ответа",
                 }
             )
