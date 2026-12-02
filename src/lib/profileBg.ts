@@ -24,6 +24,21 @@ export const PROFILE_BG_OPTIONS = [
     gate: "bp-hw2",
   },
   {
+    id: "ny2027-bg-side-trees",
+    file: "ny2027-bg-01-side-trees.jpg",
+    label: "Новый год · Огни елей",
+  },
+  {
+    id: "ny2027-bg-velvet-fir",
+    file: "ny2027-bg-02-velvet-fir.jpg",
+    label: "Новый год · Бархатная ель",
+  },
+  {
+    id: "ny2027-bg-frost-lanterns",
+    file: "ny2027-bg-03-frost-lanterns.jpg",
+    label: "Новый год · Морозные фонари",
+  },
+  {
     id: "bp-l5-gold",
     file: "profile-bg-keech-gold-tournament-02.jpg",
     label: "Турнирное золото II",

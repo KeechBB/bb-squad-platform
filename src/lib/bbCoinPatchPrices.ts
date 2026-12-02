@@ -40,6 +40,15 @@ export const PATCH_MARKET_TITLE: Record<MarketPatchId, string> = {
   "creator-immortal-malyuk-sunflower": "Малюк «Подсолнух»",
   "creator-immortal-malyuk-hex-tryzub": "Малюк «Тризуб-соты»",
   "creator-immortal-ak74m-ember-hex": "АК-74М «Тлеющий гекс»",
+  "ny2027-arcana-m110-aurora": "M110 «Северное сияние»",
+  "ny2027-immortal-m4-midnight-crown": "M4 «Корона полночи»",
+  "ny2027-immortal-m249-snowfall": "M249 «Снегопад»",
+  "ny2027-rare-g36-frost": "G3 «Иней»",
+  "ny2027-rare-l129a1-polar-hunter": "L129A1 «Полярный охотник»",
+  "ny2027-rare-m9-champagne": "M9 «Шампанское»",
+  "ny2027-rare-mp443-frost-grach": "MP-443 «Морозный грач»",
+  "ny2027-common-m72-cracker": "M72 «Хлопушка»",
+  "ny2027-common-at4-garland": "AT4 «Гирлянда»",
 };
 
 /** Откуда награда (подпись под названием). */
@@ -67,6 +76,15 @@ export const PATCH_MARKET_SOURCE: Record<MarketPatchId, string> = {
   "creator-immortal-malyuk-sunflower": "Кейс Жатва · v2 · Rare 2%",
   "creator-immortal-malyuk-hex-tryzub": "Кейс Жатва · v2 · Rare 2%",
   "creator-immortal-ak74m-ember-hex": "Кейс Жатва · v2 · Rare 2%",
+  "ny2027-arcana-m110-aurora": "Новогодний кейс · Arcana",
+  "ny2027-immortal-m4-midnight-crown": "Новогодний кейс · Immortal",
+  "ny2027-immortal-m249-snowfall": "Новогодний кейс · Immortal",
+  "ny2027-rare-g36-frost": "Новогодний кейс · Интересное",
+  "ny2027-rare-l129a1-polar-hunter": "Новогодний кейс · Интересное",
+  "ny2027-rare-m9-champagne": "Новогодний кейс · Rare",
+  "ny2027-rare-mp443-frost-grach": "Новогодний кейс · Rare",
+  "ny2027-common-m72-cracker": "Новогодний кейс · Common",
+  "ny2027-common-at4-garland": "Новогодний кейс · Common",
 };
 
 /** Цена «купить» (BBC или $, см. patchDefaultCurrency). Sell = 80%. */
@@ -99,6 +117,15 @@ export const PATCH_BUY_PRICES_BBC: Record<MarketPatchId, number> = {
   "creator-immortal-malyuk-sunflower": 31_250,
   "creator-immortal-malyuk-hex-tryzub": 31_250,
   "creator-immortal-ak74m-ember-hex": 31_250,
+  "ny2027-arcana-m110-aurora": 250_000,
+  "ny2027-immortal-m4-midnight-crown": 50_000,
+  "ny2027-immortal-m249-snowfall": 50_000,
+  "ny2027-rare-g36-frost": 5_000,
+  "ny2027-rare-l129a1-polar-hunter": 5_000,
+  "ny2027-rare-m9-champagne": 10_000,
+  "ny2027-rare-mp443-frost-grach": 10_000,
+  "ny2027-common-m72-cracker": 1_000,
+  "ny2027-common-at4-garland": 1_000,
 };
 
 /** Валюта по умолчанию: фракционные нашивки — казна ($). */
@@ -150,7 +177,7 @@ export function marketPatchMeta(id: MarketPatchId) {
     id,
     title: PATCH_MARKET_TITLE[id],
     source: PATCH_MARKET_SOURCE[id],
-    image: profilePatchUrl(id) || (opt ? `/bp-assets/nick-flat/${opt.file}?v=flat3` : ""),
+    image: profilePatchUrl(id) || (opt ? `/bp-assets/nick-flat/${opt.file}?v=flat4` : ""),
     buy: patchBuyPriceBbc(id),
     sell: patchSellPriceBbc(id),
     buyBase: patchBuyPriceBbc(id),

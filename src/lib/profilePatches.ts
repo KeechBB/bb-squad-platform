@@ -175,6 +175,70 @@ export const PROFILE_PATCH_OPTIONS = [
     tip: "АК-74М «Тлеющий гекс» · Rare · Жатва v2 / Ивент дня · продажа по цене площадки",
     gate: "creator" as const,
   },
+  // Превью · Новый год 2027 · кейс позже (пока только профиль Keech)
+  {
+    id: "ny2027-arcana-m110-aurora",
+    file: "ny2027-arcana-m110-aurora-v3.png",
+    label: "M110 «Северное сияние»",
+    tip: "M110 SASS «Северное сияние» · Arcana · Новогодний кейс / площадка",
+    gate: "creator" as const,
+  },
+  {
+    id: "ny2027-immortal-m4-midnight-crown",
+    file: "ny2027-immortal-m4-midnight-crown-v3.png",
+    label: "M4 «Корона полночи»",
+    tip: "M4 «Корона полночи» · Immortal · Новогодний кейс / площадка",
+    gate: "creator" as const,
+  },
+  {
+    id: "ny2027-immortal-m249-snowfall",
+    file: "ny2027-immortal-m249-snowfall-v3.png",
+    label: "M249 «Снегопад»",
+    tip: "M249 SAW «Снегопад» · Immortal · Новогодний кейс / площадка",
+    gate: "creator" as const,
+  },
+  {
+    id: "ny2027-rare-g36-frost",
+    file: "ny2027-rare-g36-frost-v3.png",
+    label: "G3 «Иней»",
+    tip: "G3 «Иней» · Интересное · Новогодний кейс / площадка",
+    gate: "creator" as const,
+  },
+  {
+    id: "ny2027-rare-l129a1-polar-hunter",
+    file: "ny2027-rare-l129a1-polar-hunter-v3.png",
+    label: "L129A1 «Полярный охотник»",
+    tip: "L129A1 «Полярный охотник» · Интересное · Новогодний кейс / площадка",
+    gate: "creator" as const,
+  },
+  {
+    id: "ny2027-rare-m9-champagne",
+    file: "ny2027-rare-m9-champagne-v3.png",
+    label: "M9 «Шампанское»",
+    tip: "M9 «Шампанское» · Rare · Новогодний кейс / площадка",
+    gate: "creator" as const,
+  },
+  {
+    id: "ny2027-rare-mp443-frost-grach",
+    file: "ny2027-rare-mp443-frost-grach-v3.png",
+    label: "MP-443 «Морозный грач»",
+    tip: "MP-443 «Морозный грач» · Rare · Новогодний кейс / площадка",
+    gate: "creator" as const,
+  },
+  {
+    id: "ny2027-common-m72-cracker",
+    file: "ny2027-common-m72-cracker-v3.png",
+    label: "M72 «Хлопушка»",
+    tip: "M72 LAW «Хлопушка» · Common · Новогодний кейс / площадка",
+    gate: "creator" as const,
+  },
+  {
+    id: "ny2027-common-at4-garland",
+    file: "ny2027-common-at4-garland-v3.png",
+    label: "AT4 «Гирлянда»",
+    tip: "AT4 «Гирлянда» · Common · Новогодний кейс / площадка",
+    gate: "creator" as const,
+  },
 ] as const;
 
 export type ProfilePatchId = (typeof PROFILE_PATCH_OPTIONS)[number]["id"];
@@ -226,7 +290,7 @@ export function profilePatchUrl(
   const opt = BY_ID.get(id);
   if (!opt) return null;
   // nick-flat/ = hard binary cutouts, no baked bloom (idle flat; glow only on hover)
-  return `/bp-assets/nick-flat/${opt.file}?v=flat4`;
+  return `/bp-assets/nick-flat/${opt.file}?v=flat7`;
 }
 
 export function profilePatchTip(id: ProfilePatchId): string {

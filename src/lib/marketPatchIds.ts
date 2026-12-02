@@ -26,6 +26,28 @@ export const MARKET_PATCH_ORDER = [
   "creator-immortal-malyuk-sunflower",
   "creator-immortal-malyuk-hex-tryzub",
   "creator-immortal-ak74m-ember-hex",
+  // Новый год 2027 · Новогодний кейс
+  "ny2027-arcana-m110-aurora",
+  "ny2027-immortal-m4-midnight-crown",
+  "ny2027-immortal-m249-snowfall",
+  "ny2027-rare-g36-frost",
+  "ny2027-rare-l129a1-polar-hunter",
+  "ny2027-rare-m9-champagne",
+  "ny2027-rare-mp443-frost-grach",
+  "ny2027-common-m72-cracker",
+  "ny2027-common-at4-garland",
+] as const;
+
+export const NY2027_PATCH_IDS = [
+  "ny2027-arcana-m110-aurora",
+  "ny2027-immortal-m4-midnight-crown",
+  "ny2027-immortal-m249-snowfall",
+  "ny2027-rare-g36-frost",
+  "ny2027-rare-l129a1-polar-hunter",
+  "ny2027-rare-m9-champagne",
+  "ny2027-rare-mp443-frost-grach",
+  "ny2027-common-m72-cracker",
+  "ny2027-common-at4-garland",
 ] as const;
 
 export type MarketPatchId = (typeof MARKET_PATCH_ORDER)[number];
