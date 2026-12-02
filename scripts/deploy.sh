@@ -365,6 +365,13 @@ EOF
   chmod 644 /etc/cron.d/bb-squad-warm-public
 fi
 
+# tier-board живёт вне git (KV autofit) — подтянуть с локального blackberry-kv зеркала
+if [[ -f /var/www/blackberry-kv/data/tier-board.json ]]; then
+  mkdir -p "$ROOT/data/kv-cache/data"
+  cp -f /var/www/blackberry-kv/data/tier-board.json "$ROOT/data/kv-cache/data/tier-board.json"
+  echo "==> tier-board.json restored into kv-cache/data"
+fi
+
 echo "==> attendance hourly publish cron (:00 MSK)"
 chmod +x "$ROOT/scripts/publish_attendance_hourly.sh" 2>/dev/null || true
 cat >/etc/cron.d/bb-attendance-hourly <<EOF

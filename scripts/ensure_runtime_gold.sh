@@ -101,13 +101,19 @@ if [[ -d "$GOLD/kv-data/training" ]]; then
 fi
 for f in training-index.json tiers.json index.json \
   rifle-ladder.json medic-ladder.json lat-ladder.json \
-  mvp-ledger.json nick-patches.json factions.json orr.json; do
+  mvp-ledger.json nick-patches.json factions.json orr.json tier-board.json; do
   if [[ -f "$GOLD/kv-data/$f" && ( ! -f "$CACHE/data/$f" || ! -s "$CACHE/data/$f" ) ]]; then
     mkdir -p "$CACHE/data"
     cp -a "$GOLD/kv-data/$f" "$CACHE/data/$f"
     echo "  restored data/$f"
   fi
 done
+# tier-board often only on KV mirror (autofit), not in gold — keep board alive
+if [[ ! -s "$CACHE/data/tier-board.json" && -f /var/www/blackberry-kv/data/tier-board.json ]]; then
+  mkdir -p "$CACHE/data"
+  cp -a /var/www/blackberry-kv/data/tier-board.json "$CACHE/data/tier-board.json"
+  echo "  restored data/tier-board.json from blackberry-kv"
+fi
 # CW index.months: rebuild from on-disk 20XX-MM.json so Sep/Oct/Nov never vanish
 # when a thin Dec-only index is written or restored.
 if [[ -d "$CACHE/data" ]]; then

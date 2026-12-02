@@ -1,3 +1,9 @@
+## v. 1.3.115 — 02.12.2026 · Warm loopback + tier-board
+
+Warm/cron снова работают с plaza loopback (как attendance), даже без CRON_SECRET в `.env`. `tier-board.json` подтягивается в kv-cache при ensure/deploy.
+
+Beta v1.3.115
+
 ## v. 1.3.114 — 02.12.2026 · Стабильность · очередь фиксов
 
 Атомарные списания BBC/B$ (без двойного клика), ingest ролей без шума Unique, warm за CRON_SECRET, roster без Steam ID и без write-на-GET, джекпот-полл 10с + кэш лута 30с, deploy heap 8GB + gate критичных экспортов, NY-ассеты и лог переводов в git, tier-board восстановлен.
