@@ -11,8 +11,13 @@ import { writeNickPatchesCache } from "@/lib/nickPatchesCache";
 import { marketPatchMeta, patchDefaultCurrency } from "@/lib/bbCoinPatchPrices";
 import { marketBgMeta } from "@/lib/bbCoinBgPrices";
 import { marketFontMeta } from "@/lib/bbCoinFontPrices";
-import { isMarketPatchId, MARKET_PATCH_ORDER } from "@/lib/marketPatchIds";
-import { MARKET_BG_ORDER } from "@/lib/marketBgIds";
+import {
+  isMarketPatchId,
+  MARKET_PATCH_ORDER,
+  NY2027_PATCH_IDS,
+} from "@/lib/marketPatchIds";
+import { MARKET_BG_ORDER, NY2027_BG_IDS } from "@/lib/marketBgIds";
+import { patchRarity } from "@/lib/patchRarity";
 import { MARKET_FONT_ORDER } from "@/lib/marketFontIds";
 import {
   resolveListingPrice,
@@ -20,7 +25,7 @@ import {
   type ResolvedListingPrice,
 } from "@/lib/marketListingPrices";
 import { chargeMarketBuy, hasInfiniteMarketWallet } from "@/lib/marketCharge";
-import { creditBbCoins, getBbCoinBalance } from "@/lib/bbCoins";
+import { creditBbCoins, debitBbCoins, getBbCoinBalance } from "@/lib/bbCoins";
 import {
   addCaseJackpot,
   claimCaseJackpot,
@@ -31,6 +36,7 @@ import {
 import { consumeForceJackpot } from "@/lib/caseForceJackpot";
 import {
   creditPersonalBd,
+  debitPersonalBd,
   getFactionPayCtx,
   getPersonalBdBalance,
 } from "@/lib/marketFactionPay";
@@ -45,16 +51,27 @@ import type { PatchRarity } from "@/lib/patchRarity";
 import { BD_MARK, BD_NAME } from "@/lib/blueberryDollar";
 import {
   applyGroupBoost,
+  applyJackpotTargetPct,
+  caseAllowsAllIn,
   caseBoostKindPrice,
+  CASE_ALLIN_JACKPOT_PCT,
+  CASE_ALLIN_MIN_BBC,
+  CASE_ALLIN_MIN_BD,
   CASE_JACKPOT_CHANCE_PCT,
   CASE_RED_IMMORTAL_ADD,
   CASE_RED_RARE_ADD,
   CASE_SPIN_MS,
   type CaseBoostKind,
 } from "@/lib/marketCaseBoost";
+import { isNamedBankerSteam } from "@/lib/bank";
+import { isCasesClosedForTraining } from "@/lib/marketCasesHours";
 import { randomBytes } from "crypto";
 
-export type MarketCaseId = "faction-sad" | "faction-sad-v2" | "bbc-urozhay";
+export type MarketCaseId =
+  | "faction-sad"
+  | "faction-sad-v2"
+  | "bbc-urozhay"
+  | "bbc-ny2027";
 
 export type CaseLootKind = "patch" | "bg" | "empty" | "currency" | "font";
 
@@ -87,6 +104,8 @@ export type MarketCaseDef = {
   currencyLabel: string;
   price: number;
   image: string;
+  /** Карточка видна, открытие заглушено («в разработке»). */
+  comingSoon?: boolean;
 };
 
 /** Легендарки / эксклюзивы кейса (в пуле по цене продажи → шанс ∝ 1/цене). */
@@ -234,7 +253,32 @@ export const MARKET_CASES: MarketCaseDef[] = [
     price: 750,
     image: "/market-cases/case-bbc-urozhay.jpg",
   },
+  {
+    id: "bbc-ny2027",
+    name: "Новогодний кейс",
+    blurb: "Новый год 2027 · BBC · джекпоты BBC и $ общие с другими кейсами",
+    currency: "BBC",
+    currencyLabel: "BBC",
+    price: 1250,
+    image: "/market-cases/case-bbc-ny2027.jpg?v=full2",
+  },
 ];
+
+/** Фоны Новогоднего кейса: 15% суммарно → поровну на 3 фона. */
+export const NY2027_BG_CHANCE_PCT = 5;
+
+/** Фиксированные шансы оружия Новогоднего кейса (per item). Arcana без гаранта. */
+export const NY2027_WEAPON_CHANCE_PCT: Record<string, number> = {
+  "ny2027-common-m72-cracker": 10,
+  "ny2027-common-at4-garland": 10,
+  "ny2027-rare-g36-frost": 4,
+  "ny2027-rare-l129a1-polar-hunter": 4,
+  "ny2027-rare-m9-champagne": 2,
+  "ny2027-rare-mp443-frost-grach": 2,
+  "ny2027-immortal-m4-midnight-crown": 0.5,
+  "ny2027-immortal-m249-snowfall": 0.5,
+  "ny2027-arcana-m110-aurora": 0.08,
+};
 
 export function getMarketCase(id: string): MarketCaseDef | null {
   return MARKET_CASES.find((c) => c.id === id) || null;
@@ -284,11 +328,20 @@ const CASE_V2_ONLY_PATCH_IDS = new Set<string>([
   ...FACTION_SAD_V2_IMMORTAL_PATCH_IDS,
 ]);
 
+/** Новый год 2027 — свой кейс позже; в текущие кейсы не кладём. */
+function isNy2027PreviewPatch(id: string): boolean {
+  return id.startsWith("ny2027-");
+}
+
 async function loadCasePool(currency: MarketCurrency): Promise<RawItem[]> {
   const out: RawItem[] = [];
   for (const id of MARKET_PATCH_ORDER) {
     // Жатва v2 — отдельный фиксированный пул, сюда не мешаем.
-    if (CASE_V2_ONLY_PATCH_IDS.has(id) || id.startsWith("creator-immortal-")) {
+    if (
+      CASE_V2_ONLY_PATCH_IDS.has(id) ||
+      id.startsWith("creator-immortal-") ||
+      isNy2027PreviewPatch(id)
+    ) {
       continue;
     }
     // РПГ — только BD-кейс; остальные sell-only (СВД/РГ-6) — в оба.
@@ -334,6 +387,8 @@ async function loadCasePool(currency: MarketCurrency): Promise<RawItem[]> {
     });
   }
   for (const id of MARKET_BG_ORDER) {
+    // NY фоны — только фиксированный пул «Новогодний кейс».
+    if ((NY2027_BG_IDS as readonly string[]).includes(id)) continue;
     const price = await resolveListingPrice("bg", id);
     const isFactionBg = id.startsWith("bd-faction-");
     const cur = isFactionBg ? "BD" : price?.currency ?? "BBC";
@@ -504,7 +559,7 @@ export function injectCaseSpecials(
       Math.round(((itemsShare * weights[i]) / wSum) * 100) / 100;
   }
   const next = [...fillers, ...pool];
-  // Жёстко фиксируем джекпот: 0.02%, остальное пропорционально сжимаем.
+  // Жёстко фиксируем джекпот (CASE_JACKPOT_CHANCE_PCT), остальное пропорционально сжимаем.
   const jpRow = next.find((e) => e.itemId === jackpot.itemId);
   if (jpRow) {
     const others = next.filter((e) => e !== jpRow);
@@ -564,7 +619,7 @@ async function v2PatchLootEntry(
 }
 
 /**
- * Жатва v2: Rare по 2%, Immortal QBZ по 0.5%, джекпот 0.02% (общий BD с v1),
+ * Жатва v2: Rare по 2%, Immortal QBZ по 0.5%, джекпот CASE_JACKPOT_CHANCE_PCT (общий BD с v1),
  * остаток — 500/1000/2000/3000 $ в долях 40/30/20/10.
  * Цены продажи = живые с торговой площадки (resolveListingPrice).
  */
@@ -604,10 +659,80 @@ export async function buildFactionSadV2LootTable(): Promise<CaseLootEntry[]> {
   return entries.sort((a, b) => b.chancePct - a.chancePct);
 }
 
+/**
+ * Новогодний кейс (фиксированные ставки):
+ * · Common трубы 10% · Интересное (Uncommon) 4% · Rare пистолеты 2% · Immortal 0.5% · Arcana 0.08% (без гаранта)
+ * · 3 NY-фона суммарно 15% (по 5%)
+ * · мелочь 100/200/500 BBC как у Первого Плода (18/10/7%) + pad остатка
+ * · джекпоты BBC и $ (общие котлы) по CASE_JACKPOT_CHANCE_PCT каждый
+ */
+export async function buildBbcNy2027LootTable(): Promise<CaseLootEntry[]> {
+  const entries: CaseLootEntry[] = [];
+
+  for (const id of NY2027_BG_IDS) {
+    const meta = marketBgMeta(id);
+    const live = await resolveListingPrice("bg", id);
+    const buy = Math.max(1, Math.trunc(live?.buy ?? meta.buy));
+    const sell = Math.max(0, Math.trunc(live?.sell ?? meta.sell));
+    entries.push({
+      key: `bg:${id}`,
+      kind: "bg",
+      itemId: id,
+      title: meta.title,
+      image: meta.image,
+      price: buy,
+      sellPrice: sell,
+      sellCurrency: "BBC",
+      chancePct: NY2027_BG_CHANCE_PCT,
+    });
+  }
+
+  for (const f of CASE_FILLER_BBC) {
+    entries.push(fillerCashEntry("BBC", f.id, f.amount, f.chancePct));
+  }
+
+  for (const id of NY2027_PATCH_IDS) {
+    if (!isMarketPatchId(id)) continue;
+    const chancePct = NY2027_WEAPON_CHANCE_PCT[id];
+    if (chancePct == null) continue;
+    const meta = marketPatchMeta(id);
+    const live = await resolveListingPrice("patch", id);
+    entries.push({
+      key: `patch:${id}`,
+      kind: "patch",
+      itemId: id,
+      title: meta.title,
+      image: meta.image,
+      price: Math.max(1, Math.trunc(live?.buy ?? meta.buy)),
+      sellPrice: Math.max(0, Math.trunc(live?.sell ?? meta.sell)),
+      sellCurrency: "BBC",
+      chancePct,
+      rarity: patchRarity(id),
+    });
+  }
+
+  const jackpotBbc = cashJackpotEntry("BBC");
+  jackpotBbc.chancePct = CASE_JACKPOT_CHANCE_PCT;
+  const jackpotBd = cashJackpotEntry("BD");
+  jackpotBd.chancePct = CASE_JACKPOT_CHANCE_PCT;
+  entries.push(jackpotBbc, jackpotBd);
+
+  const sum = entries.reduce((a, e) => a + e.chancePct, 0);
+  const pad = entries
+    .filter((e) => e.kind === "currency" && isCaseFillerCash(e.itemId))
+    .sort((a, b) => b.chancePct - a.chancePct)[0];
+  if (pad && Math.abs(sum - 100) > 0.05) {
+    pad.chancePct = Math.round((pad.chancePct + (100 - sum)) * 100) / 100;
+  }
+  return entries.sort((a, b) => b.chancePct - a.chancePct);
+}
+
 export async function getCaseLootTable(caseId: MarketCaseId): Promise<CaseLootEntry[]> {
   const def = getMarketCase(caseId);
   if (!def) return [];
+  if (def.comingSoon) return [];
   if (caseId === "faction-sad-v2") return await buildFactionSadV2LootTable();
+  if (caseId === "bbc-ny2027") return await buildBbcNy2027LootTable();
   const pool = await loadCasePool(def.currency);
   return injectCaseSpecials(buildLootChances(pool, def.currency), def.currency);
 }
@@ -748,6 +873,14 @@ function jackpotItemId(currency: MarketCurrency): string {
   return currency === "BBC" ? CASE_CASH_BBC_ID : CASE_CASH_BD_ID;
 }
 
+function isJackpotItemId(itemId: string | null | undefined): boolean {
+  return itemId === CASE_CASH_BBC_ID || itemId === CASE_CASH_BD_ID;
+}
+
+function jackpotCurrencyOf(itemId: string): MarketCurrency {
+  return itemId === CASE_CASH_BD_ID ? "BD" : "BBC";
+}
+
 function paintJackpotAmount(
   entry: CaseLootEntry,
   currency: MarketCurrency,
@@ -764,15 +897,45 @@ function paintJackpotAmount(
   };
 }
 
+const CASE_JACKPOT_IDS = new Set([CASE_CASH_BBC_ID, CASE_CASH_BD_ID]);
+
+/** После буста round2 мог обнулить 0.002% — вернуть фикс каждому джекпоту. */
+function pinJackpotChances(entries: CaseLootEntry[]): CaseLootEntry[] {
+  const jps = entries.filter((e) => isJackpotItemId(e.itemId));
+  if (!jps.length) return entries;
+  const next = entries.map((e) => ({ ...e }));
+  const jpRows = next.filter((e) => isJackpotItemId(e.itemId));
+  const others = next.filter((e) => !isJackpotItemId(e.itemId));
+  const jpTarget = CASE_JACKPOT_CHANCE_PCT * jpRows.length;
+  const otherSum = others.reduce((a, e) => a + e.chancePct, 0) || 1;
+  const targetOthers = Math.max(0.01, 100 - jpTarget);
+  for (const e of others) {
+    e.chancePct =
+      Math.round(((e.chancePct * targetOthers) / otherSum) * 100) / 100;
+  }
+  for (const e of jpRows) {
+    e.chancePct = CASE_JACKPOT_CHANCE_PCT;
+  }
+  const sum = next.reduce((a, e) => a + e.chancePct, 0);
+  const pad = others.slice().sort((a, b) => b.chancePct - a.chancePct)[0];
+  if (pad && Math.abs(sum - 100) > 0.05) {
+    pad.chancePct = Math.round((pad.chancePct + (100 - sum)) * 100) / 100;
+  }
+  return next.sort((a, b) => b.chancePct - a.chancePct);
+}
+
 function boostedRollTable(
   table: CaseLootEntry[],
   kind: CaseBoostKind,
   caseId: MarketCaseId
 ): CaseLootEntry[] {
-  void kind;
-  // Джекпот вне буста — остаётся CASE_JACKPOT_CHANCE_PCT.
+  if (kind === "allin") {
+    return applyJackpotTargetPct(table, CASE_JACKPOT_IDS, CASE_ALLIN_JACKPOT_PCT);
+  }
+  // Джекпот вне красного буста — остаётся CASE_JACKPOT_CHANCE_PCT.
+  let boosted: CaseLootEntry[];
   if (caseId === "faction-sad-v2") {
-    return applyGroupBoost(table, [
+    boosted = applyGroupBoost(table, [
       {
         ids: new Set(FACTION_SAD_V2_RARE_PATCH_IDS),
         addPct: CASE_RED_RARE_ADD,
@@ -784,21 +947,82 @@ function boostedRollTable(
         perItem: true,
       },
     ]);
+  } else if (caseId === "bbc-ny2027") {
+    const rares = NY2027_PATCH_IDS.filter((id) => patchRarity(id) === "rare");
+    const highs = NY2027_PATCH_IDS.filter(
+      (id) => patchRarity(id) === "immortal" || patchRarity(id) === "arcana"
+    );
+    boosted = applyGroupBoost(table, [
+      { ids: new Set(rares), addPct: CASE_RED_RARE_ADD, perItem: true },
+      { ids: new Set(highs), addPct: CASE_RED_IMMORTAL_ADD, perItem: true },
+    ]);
+  } else {
+    boosted = applyGroupBoost(table, [
+      { ids: new Set([CASE_RPG_PATCH_ID]), addPct: CASE_RED_RARE_ADD, perItem: true },
+      {
+        ids: new Set(CASE_PITY_PATCH_IDS),
+        addPct: CASE_RED_IMMORTAL_ADD,
+        perItem: true,
+      },
+    ]);
   }
-  return applyGroupBoost(table, [
-    { ids: new Set([CASE_RPG_PATCH_ID]), addPct: CASE_RED_RARE_ADD, perItem: true },
-    {
-      ids: new Set(CASE_PITY_PATCH_IDS),
-      addPct: CASE_RED_IMMORTAL_ADD,
-      perItem: true,
-    },
-  ]);
+  return pinJackpotChances(boosted);
 }
 
 function boostNote(kind: CaseBoostKind, caseId: MarketCaseId): string {
-  void kind;
   void caseId;
+  if (kind === "allin") {
+    return `ALL IN · весь BBC + весь ${BD_MARK} · джекпот ${CASE_ALLIN_JACKPOT_PCT}%`;
+  }
   return `буст каждому: Rare +${CASE_RED_RARE_ADD}%, Immortal +${CASE_RED_IMMORTAL_ADD}% (джекпот без буста ${CASE_JACKPOT_CHANCE_PCT}%)`;
+}
+
+type CaseOpenPay =
+  | { ok: true; pay: number; payBd?: number }
+  | { ok: false; error: string };
+
+async function resolveCaseOpenPay(opts: {
+  def: { id: MarketCaseId; currency: MarketCurrency; price: number };
+  userId: string;
+  steamId: string;
+  boostKind: CaseBoostKind | null;
+}): Promise<CaseOpenPay> {
+  const { def, userId, steamId, boostKind } = opts;
+  if (!boostKind) return { ok: true, pay: def.price };
+  if (boostKind === "red") {
+    return {
+      ok: true,
+      pay: caseBoostKindPrice(
+        "red",
+        def.id as "bbc-urozhay" | "bbc-ny2027" | "faction-sad" | "faction-sad-v2"
+      ),
+    };
+  }
+  // ALL IN — только Новогодний: весь BBC + весь личный $, пороги 1М / 200к.
+  if (!caseAllowsAllIn(def.id)) {
+    return { ok: false, error: "allin_case" };
+  }
+  // Банкир Pymba — без ALL IN (касса банка не для кейсового ва-банка).
+  if (await isNamedBankerSteam(steamId)) {
+    return { ok: false, error: "allin_banker" };
+  }
+  if (hasInfiniteMarketWallet(steamId)) {
+    return {
+      ok: true,
+      pay: CASE_ALLIN_MIN_BBC,
+      payBd: CASE_ALLIN_MIN_BD,
+    };
+  }
+  const balBbc = await getBbCoinBalance(userId);
+  const balBd = await getPersonalBdBalance(userId);
+  if (balBbc < CASE_ALLIN_MIN_BBC || balBd < CASE_ALLIN_MIN_BD) {
+    return { ok: false, error: "insufficient_allin" };
+  }
+  return {
+    ok: true,
+    pay: Math.max(CASE_ALLIN_MIN_BBC, Math.trunc(balBbc)),
+    payBd: Math.max(CASE_ALLIN_MIN_BD, Math.trunc(balBd)),
+  };
 }
 
 /** Хватает ли баланса на несколько прокрутов сразу, до первого списания. */
@@ -812,10 +1036,21 @@ export async function ensureCaseFunds(opts: {
   if (hasInfiniteMarketWallet(opts.steamId)) return { ok: true };
   const def = getMarketCase(opts.caseId);
   if (!def) return { ok: false, error: "case" };
+  if (def.comingSoon) return { ok: false, error: "coming_soon" };
+  // ALL IN всегда x1 и требует минимум обычной цены кейса.
+  if (opts.boostKind === "allin") {
+    const priced = await resolveCaseOpenPay({
+      def,
+      userId: opts.userId,
+      steamId: opts.steamId,
+      boostKind: "allin",
+    });
+    return priced.ok ? { ok: true } : priced;
+  }
   const unit = opts.boostKind
     ? caseBoostKindPrice(
         opts.boostKind,
-        def.id as "bbc-urozhay" | "faction-sad" | "faction-sad-v2"
+        def.id as "bbc-urozhay" | "bbc-ny2027" | "faction-sad" | "faction-sad-v2"
       )
     : def.price;
   const need = unit * Math.max(1, opts.count);
@@ -925,7 +1160,9 @@ async function settlePendingSpin(
   const def = getMarketCase(row.caseId);
   if (!def) throw new Error("case");
   const result = row.resultJson as CaseLootEntry;
-  const boostKind = (row.boostKind === "red" ? "red" : null) as CaseBoostKind | null;
+  const boostKind = (
+    row.boostKind === "red" || row.boostKind === "allin" ? row.boostKind : null
+  ) as CaseBoostKind | null;
   const currency = (row.currency === "BD" ? "BD" : "BBC") as MarketCurrency;
   const jackpotHit = row.jackpotHit;
   const jackpotPaid = row.jackpotPaid;
@@ -956,7 +1193,11 @@ async function settlePendingSpin(
       credited = creditedRes.ok;
     }
     if (jackpotHit && !credited) {
-      await restoreCaseJackpotIfFloor(currency, jackpotPaid);
+      const jpCur =
+        result.sellCurrency === "BD" || result.sellCurrency === "BBC"
+          ? result.sellCurrency
+          : currency;
+      await restoreCaseJackpotIfFloor(jpCur, jackpotPaid);
     }
   }
 
@@ -965,9 +1206,12 @@ async function settlePendingSpin(
     select: { nick: true, steamName: true, steamId: true },
   });
   const nick = personLabel(actor || { steamId });
-  const spendLabel = `${row.spent.toLocaleString("ru-RU")} ${
-    currency === "BD" ? BD_MARK : "BBC"
-  }`;
+  const spendLabel =
+    boostKind === "allin"
+      ? `${row.spent.toLocaleString("ru-RU")} BBC + весь личный ${BD_MARK}`
+      : `${row.spent.toLocaleString("ru-RU")} ${
+          currency === "BD" ? BD_MARK : "BBC"
+        }`;
   const dropLabel =
     result.kind === "empty"
       ? "пусто"
@@ -1089,7 +1333,9 @@ export async function openMarketCase(opts: {
       spent: number;
       boost: boolean;
       boostKind: CaseBoostKind | null;
-      paidFrom?: "treasury" | "personal" | "bbc" | "infinite";
+      paidFrom?: "treasury" | "personal" | "bbc" | "infinite" | "allin";
+      spentBd?: number;
+      balanceBd?: number;
       result: CaseLootEntry;
       strip: CaseLootEntry[];
       landIndex: number;
@@ -1104,8 +1350,12 @@ export async function openMarketCase(opts: {
   if (!(await canAccessMarketCases(opts.steamId))) {
     return { ok: false, error: "wip" };
   }
+  if (isCasesClosedForTraining()) {
+    return { ok: false, error: "training_lock" };
+  }
   const def = getMarketCase(opts.caseId);
   if (!def) return { ok: false, error: "case" };
+  if (def.comingSoon) return { ok: false, error: "coming_soon" };
 
   const existing = await prisma.caseSpinPending.findMany({
     where: { userId: opts.userId },
@@ -1134,35 +1384,100 @@ export async function openMarketCase(opts: {
   if (!table.length) return { ok: false, error: "empty_pool" };
 
   const boostKind = opts.boostKind || null;
-  const pay = boostKind
-    ? caseBoostKindPrice(
-        boostKind,
-        def.id as "bbc-urozhay" | "faction-sad" | "faction-sad-v2"
-      )
-    : def.price;
-  const price: ResolvedListingPrice = {
-    catalog: "patch",
-    itemId: boostKind ? `case:${def.id}:${boostKind}-boost` : `case:${def.id}`,
-    currency: def.currency,
-    buy: pay,
-    sell: 0,
-    buyBase: pay,
-    sellBase: 0,
-    deal: null,
-  };
-
-  const charged = await chargeMarketBuy({
+  const priced = await resolveCaseOpenPay({
+    def,
     userId: opts.userId,
     steamId: opts.steamId,
-    price,
-    kind: "case_open",
-    noteItem: boostKind
-      ? `кейс «${def.name}» · ${boostNote(boostKind, def.id)}`
-      : `кейс «${def.name}»`,
+    boostKind,
   });
-  if (!charged.ok) return charged;
+  if (!priced.ok) return priced;
+  const pay = priced.pay;
+  const payBd = priced.payBd ?? 0;
 
-  if (charged.paidFrom !== "infinite") {
+  let charged: {
+    ok: true;
+    balance: number;
+    currency: MarketCurrency;
+    paidFrom?: "treasury" | "personal" | "bbc" | "infinite" | "allin";
+  };
+
+  if (boostKind === "allin") {
+    if (hasInfiniteMarketWallet(opts.steamId)) {
+      await addCaseJackpot("BBC", pay);
+      await addCaseJackpot("BD", payBd);
+      charged = {
+        ok: true,
+        balance: pay,
+        currency: "BBC",
+        paidFrom: "infinite",
+      };
+    } else {
+      const note = `кейс «${def.name}» · ${boostNote("allin", def.id)} (−${pay.toLocaleString("ru-RU")} BBC · −${payBd.toLocaleString("ru-RU")} ${BD_MARK})`;
+      const debBbc = await debitBbCoins({
+        userId: opts.userId,
+        amount: pay,
+        kind: "case_open",
+        ref: null,
+        note,
+      });
+      if (!debBbc.ok) {
+        return {
+          ok: false,
+          error: debBbc.error === "insufficient" ? "insufficient" : "debit",
+        };
+      }
+      const debBd = await debitPersonalBd({
+        userId: opts.userId,
+        amount: payBd,
+      });
+      if (!debBd.ok) {
+        // Откат BBC, если $ не списались.
+        await creditBbCoins({
+          userId: opts.userId,
+          amount: pay,
+          kind: "case_open_refund",
+          ref: null,
+          note: `refund ALL IN «${def.name}»`,
+        });
+        return {
+          ok: false,
+          error: debBd.error === "insufficient" ? "insufficient_allin" : "debit",
+        };
+      }
+      await addCaseJackpot("BBC", pay);
+      await addCaseJackpot("BD", payBd);
+      charged = {
+        ok: true,
+        balance: debBbc.balance,
+        currency: "BBC",
+        paidFrom: "allin",
+      };
+    }
+  } else {
+    const price: ResolvedListingPrice = {
+      catalog: "patch",
+      itemId: boostKind ? `case:${def.id}:${boostKind}-boost` : `case:${def.id}`,
+      currency: def.currency,
+      buy: pay,
+      sell: 0,
+      buyBase: pay,
+      sellBase: 0,
+      deal: null,
+    };
+
+    const buy = await chargeMarketBuy({
+      userId: opts.userId,
+      steamId: opts.steamId,
+      price,
+      kind: "case_open",
+      noteItem: boostKind
+        ? `кейс «${def.name}» · ${boostNote(boostKind, def.id)}`
+        : `кейс «${def.name}»`,
+    });
+    if (!buy.ok) return buy;
+    charged = buy;
+
+    // В котёл всегда кладём цену открытия (даже infinite Keech — иначе джекпот «стоит»).
     await addCaseJackpot(def.currency, pay);
   }
 
@@ -1184,18 +1499,20 @@ export async function openMarketCase(opts: {
     ? boostedRollTable(table, boostKind, def.id)
     : table;
   const pityForced = Boolean(pityHit && pityPick);
-  const jackpotEntry = rollTable.find(
-    (e) => e.kind === "currency" && e.itemId === jackpotItemId(def.currency)
+  const jackpotEntries = rollTable.filter(
+    (e) => e.kind === "currency" && isJackpotItemId(e.itemId)
   );
   const forceJackpot =
-    Boolean(jackpotEntry) &&
+    jackpotEntries.length > 0 &&
     consumeForceJackpot({
       userId: opts.userId,
       steamId: opts.steamId,
     });
   let result: CaseLootEntry;
-  if (forceJackpot && jackpotEntry) {
-    result = jackpotEntry;
+  if (forceJackpot) {
+    result =
+      jackpotEntries.find((e) => e.itemId === jackpotItemId(def.currency)) ||
+      jackpotEntries[0];
   } else if (pityForced && pityPick) {
     result = pityPick;
   } else {
@@ -1204,19 +1521,30 @@ export async function openMarketCase(opts: {
   const rolledChance =
     rollTable.find((e) => e.key === result.key)?.chancePct ?? result.chancePct;
   const jackpotHit =
-    result.kind === "currency" && result.itemId === jackpotItemId(def.currency);
+    result.kind === "currency" && isJackpotItemId(result.itemId);
   let jackpotPaid = 0;
-  if (jackpotHit) {
-    jackpotPaid = await claimCaseJackpot(def.currency);
-    result = paintJackpotAmount(result, def.currency, jackpotPaid);
+  const poolsNow = await readCaseJackpots();
+  if (jackpotHit && result.itemId) {
+    const jpCur = jackpotCurrencyOf(result.itemId);
+    jackpotPaid = await claimCaseJackpot(jpCur);
+    result = paintJackpotAmount(result, jpCur, jackpotPaid);
   }
-  const shownPool = jackpotHit
-    ? jackpotPaid
-    : (await readCaseJackpots())[def.currency];
-  const paintedTable = rollTable.map((entry) =>
-    paintJackpotAmount(entry, def.currency, shownPool)
-  );
-  if (!jackpotHit) result = paintJackpotAmount(result, def.currency, shownPool);
+  const paintedTable = rollTable.map((entry) => {
+    if (!isJackpotItemId(entry.itemId) || !entry.itemId) return entry;
+    const jpCur = jackpotCurrencyOf(entry.itemId);
+    const shown =
+      jackpotHit && result.itemId === entry.itemId
+        ? jackpotPaid
+        : poolsNow[jpCur];
+    return paintJackpotAmount(entry, jpCur, shown);
+  });
+  if (!jackpotHit && isJackpotItemId(result.itemId) && result.itemId) {
+    result = paintJackpotAmount(
+      result,
+      jackpotCurrencyOf(result.itemId),
+      poolsNow[jackpotCurrencyOf(result.itemId)]
+    );
+  }
   const pityNextAtOut = pityHit ? openIndex + rollPityGap() : pityNextAt;
   const landIndex = 52;
   const strip = buildRouletteStrip(paintedTable, result, { length: 64, landIndex });
@@ -1243,13 +1571,20 @@ export async function openMarketCase(opts: {
     },
   });
 
+  const balanceBd =
+    boostKind === "allin" && charged.paidFrom !== "infinite"
+      ? await getPersonalBdBalance(opts.userId)
+      : undefined;
+
   return {
     ok: true,
     caseId: def.id,
     currency: charged.currency,
     balance: charged.balance,
+    balanceBd,
     paidFrom: charged.paidFrom,
     spent: pay,
+    spentBd: boostKind === "allin" ? payBd : undefined,
     boost: Boolean(boostKind),
     boostKind,
     result,
@@ -1266,7 +1601,7 @@ export async function openMarketCase(opts: {
 export async function listMarketCasesPayload() {
   const cases = [];
   for (const def of MARKET_CASES) {
-    const loot = await getCaseLootTable(def.id);
+    const loot = def.comingSoon ? [] : await getCaseLootTable(def.id);
     cases.push({
       ...def,
       loot,

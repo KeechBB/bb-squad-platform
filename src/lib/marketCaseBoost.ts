@@ -2,17 +2,29 @@
  * Платные бусты одного прокрута. Цена кнопки — вместо обычной цены кейса.
  * Прибавка в процентных пунктах к выбранной группе, остальное сжимается.
  * Джекпот красной кнопкой НЕ трогаем — всегда фиксированный CASE_JACKPOT_CHANCE_PCT.
+ * ALL IN (только Новогодний кейс): весь BBC + весь личный $ · джекпот = CASE_ALLIN_JACKPOT_PCT.
  */
-export type CaseBoostKind = "red";
+export type CaseBoostKind = "red" | "allin";
 
 /** Красная кнопка: Rare (РПГ) +2.5 п.п. каждому. */
 export const CASE_RED_RARE_ADD = 2.5;
 /** Красная кнопка: Immortal +1.5 п.п. каждому. */
 export const CASE_RED_IMMORTAL_ADD = 1.5;
 
-/** @deprecated джекпот больше не бустится. */
+/** ALL IN: суммарный шанс джекпота (%). Только bbc-ny2027. */
+export const CASE_ALLIN_JACKPOT_PCT = 5;
+/** ALL IN: минимум BBC на балансе. */
+export const CASE_ALLIN_MIN_BBC = 1_000_000;
+/** ALL IN: минимум личного черничного $ на балансе. */
+export const CASE_ALLIN_MIN_BD = 200_000;
+
+export function caseAllowsAllIn(caseId: string): boolean {
+  return caseId === "bbc-ny2027";
+}
+
+/** @deprecated джекпот больше не бустится красной. */
 export const CASE_RED_JACKPOT_ADD_BBC = 0;
-/** @deprecated джекпот больше не бустится. */
+/** @deprecated джекпот больше не бустится красной. */
 export const CASE_RED_JACKPOT_ADD = 0;
 
 export function caseRedJackpotAdd(_caseId: string): number {
@@ -26,19 +38,21 @@ export const CASE_IMMORTAL_BOOST_ADD_PCT = CASE_RED_IMMORTAL_ADD;
 export const CASE_SPIN_MS = 11_000;
 
 /** Фиксированный шанс джекпота (%). Красная кнопка его не меняет. */
-export const CASE_JACKPOT_CHANCE_PCT = 0.02;
+export const CASE_JACKPOT_CHANCE_PCT = 0.002;
 
 export type BoostPricedCaseId =
   | "bbc-urozhay"
+  | "bbc-ny2027"
   | "faction-sad"
   | "faction-sad-v2";
 
 export const CASE_BOOST_KIND_PRICE: Record<
-  CaseBoostKind,
+  "red",
   Record<BoostPricedCaseId, number>
 > = {
   red: {
     "bbc-urozhay": 7_500,
+    "bbc-ny2027": 12_500,
     "faction-sad": 20_000,
     "faction-sad-v2": 20_000,
   },
@@ -50,10 +64,11 @@ export const CASE_BOOST_PRICE = CASE_BOOST_KIND_PRICE.red;
 export function caseBoostPrice(caseId: string): number | null {
   if (
     caseId === "bbc-urozhay" ||
+    caseId === "bbc-ny2027" ||
     caseId === "faction-sad" ||
     caseId === "faction-sad-v2"
   ) {
-    return CASE_BOOST_PRICE[caseId];
+    return CASE_BOOST_PRICE[caseId as BoostPricedCaseId];
   }
   return null;
 }
@@ -62,6 +77,9 @@ export function caseBoostKindPrice(
   kind: CaseBoostKind,
   caseId: BoostPricedCaseId
 ): number {
+  if (kind === "allin") {
+    throw new Error("allin price is dynamic (full wallet)");
+  }
   return CASE_BOOST_KIND_PRICE.red[caseId];
 }
 
@@ -172,4 +190,44 @@ export function applyImmortalBoost<T extends ChanceRow>(
   addPct = CASE_IMMORTAL_BOOST_ADD_PCT
 ): T[] {
   return applyGroupBoost(entries, [{ ids: immortalIds, addPct, perItem: true }]);
+}
+
+/**
+ * ALL IN: суммарный шанс джекпота → targetPct, остальное пропорционально сжимается.
+ * Несколько джекпот-строк делят targetPct пропорционально текущим весам.
+ */
+export function applyJackpotTargetPct<T extends ChanceRow>(
+  entries: T[],
+  jackpotIds: ReadonlySet<string>,
+  targetPct = CASE_ALLIN_JACKPOT_PCT
+): T[] {
+  const jps = entries.filter((e) => e.itemId && jackpotIds.has(e.itemId));
+  const rest = entries.filter((e) => !(e.itemId && jackpotIds.has(e.itemId)));
+  if (!jps.length || !rest.length) return entries.map((e) => ({ ...e }));
+
+  const total = entries.reduce((a, e) => a + e.chancePct, 0) || 100;
+  const target = Math.min(Math.max(0, targetPct), total - 0.5);
+  const jpSum = jps.reduce((a, e) => a + e.chancePct, 0) || jps.length;
+  const restSum = rest.reduce((a, e) => a + e.chancePct, 0) || 1;
+  const restTarget = total - target;
+
+  const scaled: T[] = [
+    ...jps.map((e) => ({
+      ...e,
+      chancePct: round2(target * (e.chancePct / jpSum)),
+    })),
+    ...rest.map((e) => ({
+      ...e,
+      chancePct: round2(e.chancePct * (restTarget / restSum)),
+    })),
+  ];
+  const sum = scaled.reduce((a, e) => a + e.chancePct, 0);
+  const pad = scaled
+    .filter((e) => !(e.itemId && jackpotIds.has(e.itemId)))
+    .sort((a, b) => b.chancePct - a.chancePct)[0];
+  if (pad) {
+    pad.chancePct = round2(pad.chancePct + (100 - sum));
+    if (pad.chancePct < 0) pad.chancePct = 0;
+  }
+  return scaled.sort((a, b) => b.chancePct - a.chancePct);
 }

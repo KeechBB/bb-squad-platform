@@ -3,11 +3,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { primeCaseAudio, watchCaseReel } from "@/lib/caseSpinAudio";
 import {
+  CASE_ALLIN_JACKPOT_PCT,
+  CASE_ALLIN_MIN_BBC,
+  CASE_ALLIN_MIN_BD,
   CASE_BOOST_KIND_PRICE,
   CASE_JACKPOT_CHANCE_PCT,
   CASE_RED_IMMORTAL_ADD,
   CASE_RED_RARE_ADD,
   CASE_SPIN_MS,
+  caseAllowsAllIn,
   type CaseBoostKind,
 } from "@/lib/marketCaseBoost";
 import {
@@ -34,6 +38,16 @@ type LootEntry = {
   chancePct: number;
   rarity?: PatchRarity | null;
 };
+
+/** 0.002% не должен схлопнуться в «0%» через toFixed(2). */
+function formatChancePct(n: number): string {
+  const v = Number(n) || 0;
+  const raw =
+    Math.abs(v) > 0 && Math.abs(v) < 0.01
+      ? v.toFixed(3)
+      : v.toFixed(2);
+  return `${raw.replace(/\.?0+$/, "").replace(".", ",")}%`;
+}
 
 function FontLootSample({
   cssClass,
@@ -122,11 +136,94 @@ function isImmortalLoot(
   return entryRarity(e) === "immortal";
 }
 
-/** Дольше крутим, чтобы успевать разглядеть скины на ленте. */
-const SPIN_MS = CASE_SPIN_MS;
 /** Ширина ячейки ленты — держать в синхроне с CSS `.market-case-roule-cell`. */
 const ROULE_CELL_PX = 128;
 const ROULE_GAP_PX = 12;
+const ROULE_STEP_PX = ROULE_CELL_PX + ROULE_GAP_PX;
+
+const SPIN_EASES = [
+  "cubic-bezier(0.05, 0.55, 0.08, 1)",
+  "cubic-bezier(0.08, 0.42, 0.1, 1)",
+  "cubic-bezier(0.03, 0.62, 0.12, 1)",
+  "cubic-bezier(0.12, 0.48, 0.05, 1)",
+  "cubic-bezier(0.06, 0.7, 0.08, 0.98)",
+  "cubic-bezier(0.15, 0.35, 0.05, 1)",
+] as const;
+
+type ReelMotion = {
+  ms: number;
+  ease: string;
+  /** Старт позже (мс) — x2 ленты не одновременно. */
+  delayMs: number;
+  /** true → визуально справа налево (зеркало окна). */
+  reverse: boolean;
+};
+
+function rollSpinMs(): number {
+  // Не короче серверного lock (CASE_SPIN_MS − 1.5s); чуть длиннее базы — ок.
+  const min = CASE_SPIN_MS - 300;
+  const max = CASE_SPIN_MS + 3200;
+  return Math.round(min + Math.random() * (max - min));
+}
+
+function pickSpinEase(): string {
+  return SPIN_EASES[Math.floor(Math.random() * SPIN_EASES.length)];
+}
+
+function clampSpinMs(ms: number): number {
+  const min = CASE_SPIN_MS - 300;
+  const max = CASE_SPIN_MS + 3200;
+  return Math.max(min, Math.min(max, Math.round(ms)));
+}
+
+function rollReelMotions(count: 1 | 2): [ReelMotion, ReelMotion] {
+  // Обе ленты справа → налево, старт сразу (без delay).
+  // x2: длительности разные — кто остановится раньше, каждый раз случайно.
+  let aMs = rollSpinMs();
+  let bMs = rollSpinMs();
+  if (count === 2) {
+    const gap = 1200 + Math.round(Math.random() * 2000);
+    if (Math.abs(aMs - bMs) < gap) {
+      if (Math.random() < 0.5) {
+        // верхняя раньше
+        aMs = clampSpinMs(Math.min(aMs, bMs));
+        bMs = clampSpinMs(aMs + gap);
+      } else {
+        // нижняя раньше
+        bMs = clampSpinMs(Math.min(aMs, bMs));
+        aMs = clampSpinMs(bMs + gap);
+      }
+    }
+  }
+  const a: ReelMotion = {
+    ms: aMs,
+    ease: pickSpinEase(),
+    delayMs: 0,
+    reverse: false,
+  };
+  const b: ReelMotion = {
+    ms: bMs,
+    ease: pickSpinEase(),
+    delayMs: 0,
+    reverse: false,
+  };
+  return [a, b];
+}
+
+function aimReelEnd(
+  track: HTMLDivElement | null,
+  landAt: number
+): number {
+  // parent = .market-case-roulette-flip или .market-case-roulette-window
+  const viewport = track?.parentElement?.clientWidth || 640;
+  const center = viewport / 2;
+  // Стрелка почти по центру ячейки — не до края (иначе кажется, что выпало соседнее).
+  const maxJitterPx = 8;
+  const jitter = Math.random() * (maxJitterPx * 2) - maxJitterPx;
+  const target =
+    landAt * ROULE_STEP_PX + ROULE_CELL_PX / 2 - center + jitter;
+  return -Math.max(0, target);
+}
 
 type CaseCard = {
   id: string;
@@ -138,6 +235,7 @@ type CaseCard = {
   image: string;
   loot: LootEntry[];
   nothingChancePct: number;
+  comingSoon?: boolean;
 };
 
 type Props = {
@@ -185,10 +283,17 @@ export function MarketCasesPanel({ onBalances, onRefreshCatalog }: Props) {
   const [result2, setResult2] = useState<LootEntry | null>(null);
   const [spinX, setSpinX] = useState(0);
   const [spinX2, setSpinX2] = useState(0);
+  const [spinLive, setSpinLive] = useState(false);
+  const [reelMotions, setReelMotions] = useState<[ReelMotion, ReelMotion]>(() =>
+    rollReelMotions(1)
+  );
   const [spinCount, setSpinCount] = useState<1 | 2>(1);
   const [openLog, setOpenLog] = useState<OpenLogRow[]>([]);
   const [inspect, setInspect] = useState<LootEntry | null>(null);
   const [jackpots, setJackpots] = useState<JackpotPools | null>(null);
+  const [walletBbc, setWalletBbc] = useState<number | null>(null);
+  const [walletBd, setWalletBd] = useState<number | null>(null);
+  const [allInBankerBlocked, setAllInBankerBlocked] = useState(false);
   const [sellBusyId, setSellBusyId] = useState<string | null>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const trackRef2 = useRef<HTMLDivElement>(null);
@@ -211,9 +316,17 @@ export function MarketCasesPanel({ onBalances, onRefreshCatalog }: Props) {
         return;
       }
       setCases(Array.isArray(data.cases) ? data.cases : []);
-      if (data.jackpots?.BBC && data.jackpots?.BD) {
-        setJackpots({ BBC: Number(data.jackpots.BBC), BD: Number(data.jackpots.BD) });
+      if (data.jackpots && typeof data.jackpots.BBC === "number") {
+        setJackpots({
+          BBC: Number(data.jackpots.BBC) || 0,
+          BD: Number(data.jackpots.BD) || 0,
+        });
       }
+      if (data.balances) {
+        if (typeof data.balances.BBC === "number") setWalletBbc(data.balances.BBC);
+        if (typeof data.balances.BD === "number") setWalletBd(data.balances.BD);
+      }
+      setAllInBankerBlocked(Boolean(data.allInBankerBlocked));
     } catch {
       setErr("Сеть недоступна");
     }
@@ -264,6 +377,9 @@ export function MarketCasesPanel({ onBalances, onRefreshCatalog }: Props) {
     if (c.id === "faction-sad" || c.id === "faction-sad-v2") {
       return CASE_BOOST_KIND_PRICE.red[c.id];
     }
+    if (c.id === "bbc-ny2027") {
+      return CASE_BOOST_KIND_PRICE.red["bbc-ny2027"];
+    }
     return CASE_BOOST_KIND_PRICE.red["bbc-urozhay"];
   };
 
@@ -277,12 +393,36 @@ export function MarketCasesPanel({ onBalances, onRefreshCatalog }: Props) {
     setResult2(null);
     setSpinX(0);
     setSpinX2(0);
+    setSpinLive(false);
     setMsg(null);
     setInspect(null);
   }
 
+  function walletFor(c: CaseCard): number | null {
+    return c.currency === "BD" ? walletBd : walletBbc;
+  }
+
   async function openCase(c: CaseCard, boostKind?: CaseBoostKind) {
     if (busy) return;
+    if (boostKind === "allin") {
+      if (allInBankerBlocked) {
+        setErr("Банкир не может жать ALL IN");
+        return;
+      }
+      if (
+        typeof walletBbc !== "number" ||
+        typeof walletBd !== "number" ||
+        walletBbc < CASE_ALLIN_MIN_BBC ||
+        walletBd < CASE_ALLIN_MIN_BD
+      ) {
+        setErr(
+          `ALL IN от ${CASE_ALLIN_MIN_BBC.toLocaleString("ru-RU")} BBC и ${CASE_ALLIN_MIN_BD.toLocaleString("ru-RU")} $ на личном балансе`
+        );
+        return;
+      }
+    }
+    const openCount: 1 | 2 = boostKind === "allin" ? 1 : spinCount;
+    if (boostKind === "allin") setSpinCount(1);
     primeCaseAudio();
     spinSoundStop.current?.();
     spinSoundStop.current = null;
@@ -291,6 +431,7 @@ export function MarketCasesPanel({ onBalances, onRefreshCatalog }: Props) {
     setMsg(null);
     setSpinX(0);
     setSpinX2(0);
+    setSpinLive(false);
     setStrip([]);
     setStrip2([]);
     setPhase("opening");
@@ -302,18 +443,23 @@ export function MarketCasesPanel({ onBalances, onRefreshCatalog }: Props) {
       const res = await fetch("/api/bb-coins/cases", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ caseId: c.id, boostKind, count: spinCount }),
+        body: JSON.stringify({ caseId: c.id, boostKind, count: openCount }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
         const map: Record<string, string> = {
           insufficient: "Не хватает BBC / $",
+          insufficient_allin: `ALL IN от ${CASE_ALLIN_MIN_BBC.toLocaleString("ru-RU")} BBC и ${CASE_ALLIN_MIN_BD.toLocaleString("ru-RU")} $ на личном балансе`,
           insufficient_personal:
             "Не хватает на личном балансе $ (кейс не берёт казну)",
+          allin_case: "ALL IN только в Новогоднем кейсе",
+          allin_banker: "Банкир не может жать ALL IN",
+          training_lock: "Хорош крутить, иди на тренировку!",
           no_faction: "Нужна фракция для кейса за $",
           forbidden_seat:
             "Нет доступа к казне (для кейсов не нужна — плати личным $)",
           wip: "Кейсы пока в разработке",
+          coming_soon: "Кейс в разработке",
           spin_in_progress:
             "Досмотри прокрут до конца — новый запуск заблокирован, оплата не вернётся",
         };
@@ -324,14 +470,27 @@ export function MarketCasesPanel({ onBalances, onRefreshCatalog }: Props) {
       batchId = typeof data.batchId === "string" ? data.batchId : null;
       pendingBatchRef.current = batchId;
       confirmedBatchRef.current = null;
-      if (data.jackpots?.BBC && data.jackpots?.BD) {
-        setJackpots({ BBC: Number(data.jackpots.BBC), BD: Number(data.jackpots.BD) });
+      if (data.jackpots && typeof data.jackpots.BBC === "number") {
+        setJackpots({
+          BBC: Number(data.jackpots.BBC) || 0,
+          BD: Number(data.jackpots.BD) || 0,
+        });
       }
       if (typeof data.balance === "number" && data.currency) {
+        if (data.currency === "BBC") setWalletBbc(data.balance);
+        else setWalletBd(data.balance);
         onBalances?.({
           currency: data.currency,
           balance: data.balance,
           paidFrom: data.paidFrom,
+        });
+      }
+      if (typeof data.balanceBd === "number") {
+        setWalletBd(data.balanceBd);
+        onBalances?.({
+          currency: "BD",
+          balance: data.balanceBd,
+          paidFrom: "personal",
         });
       }
       type SpinPayload = {
@@ -361,40 +520,42 @@ export function MarketCasesPanel({ onBalances, onRefreshCatalog }: Props) {
       setStrip2(second?.strip || []);
       setLandIndex2(land2);
       setResult2(second?.result || null);
-      setPhase("spinning");
 
+      const motions = rollReelMotions(second ? 2 : 1);
+      setReelMotions(motions);
+      setSpinLive(false);
       setSpinX(0);
       setSpinX2(0);
-      await new Promise((r) => requestAnimationFrame(() => r(null)));
-      requestAnimationFrame(() => {
-        const aim = (track: HTMLDivElement | null, landAt: number) => {
-          const viewport = track?.parentElement?.clientWidth || 640;
-          const center = viewport / 2;
-          const target =
-            landAt * (ROULE_CELL_PX + ROULE_GAP_PX) +
-            ROULE_CELL_PX / 2 -
-            center +
-            (Math.random() * 28 - 14);
-          return -Math.max(0, target);
-        };
-        setSpinX(aim(trackRef.current, land));
-        if (second) setSpinX2(aim(trackRef2.current, land2));
-        const wonList = spins.map((spin) => spin.result);
-        const fanfare = wonList.some((won) => isImmortalLoot(won))
-          ? "immortal"
-          : wonList.some(
-                (won) =>
-                  won.kind === "currency" &&
-                  won.itemId &&
-                  !CASE_FILLER_CASH_IDS.has(won.itemId)
-              )
-            ? "jackpot"
-            : null;
-        const track = trackRef.current;
-        if (track) spinSoundStop.current = watchCaseReel(track, SPIN_MS, fanfare);
-      });
+      setPhase("spinning");
 
-      await new Promise((r) => setTimeout(r, SPIN_MS));
+      // Обе ленты справа→налево; у каждой своя длительность и delay старта.
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+      const end1 = aimReelEnd(trackRef.current, land);
+      const end2 = second ? aimReelEnd(trackRef2.current, land2) : 0;
+      setSpinLive(true);
+      setSpinX(end1);
+      if (second) setSpinX2(end2);
+
+      const wonList = spins.map((spin) => spin.result);
+      const fanfare = wonList.some((won) => isImmortalLoot(won))
+        ? "immortal"
+        : wonList.some(
+              (won) =>
+                won.kind === "currency" &&
+                won.itemId &&
+                !CASE_FILLER_CASH_IDS.has(won.itemId)
+            )
+          ? "jackpot"
+          : null;
+      const spinWaitMs = Math.max(
+        motions[0].ms + motions[0].delayMs,
+        second ? motions[1].ms + motions[1].delayMs : motions[0].ms
+      );
+      const track = trackRef.current;
+      if (track) spinSoundStop.current = watchCaseReel(track, spinWaitMs, fanfare);
+
+      await new Promise((r) => setTimeout(r, spinWaitMs));
 
       if (batchId) {
         const confirmRes = await fetch("/api/bb-coins/cases", {
@@ -420,10 +581,10 @@ export function MarketCasesPanel({ onBalances, onRefreshCatalog }: Props) {
               setPhase("idle");
               return;
             }
-            if (retryData.jackpots?.BBC && retryData.jackpots?.BD) {
+            if (retryData.jackpots && typeof retryData.jackpots.BBC === "number") {
               setJackpots({
-                BBC: Number(retryData.jackpots.BBC),
-                BD: Number(retryData.jackpots.BD),
+                BBC: Number(retryData.jackpots.BBC) || 0,
+                BD: Number(retryData.jackpots.BD) || 0,
               });
             }
             if (typeof retryData.balance === "number" && retryData.currency) {
@@ -442,10 +603,10 @@ export function MarketCasesPanel({ onBalances, onRefreshCatalog }: Props) {
             return;
           }
         } else {
-          if (confirmData.jackpots?.BBC && confirmData.jackpots?.BD) {
+          if (confirmData.jackpots && typeof confirmData.jackpots.BBC === "number") {
             setJackpots({
-              BBC: Number(confirmData.jackpots.BBC),
-              BD: Number(confirmData.jackpots.BD),
+              BBC: Number(confirmData.jackpots.BBC) || 0,
+              BD: Number(confirmData.jackpots.BD) || 0,
             });
           }
           if (typeof confirmData.balance === "number" && confirmData.currency) {
@@ -585,6 +746,14 @@ export function MarketCasesPanel({ onBalances, onRefreshCatalog }: Props) {
     return [...active.loot].sort((a, b) => b.chancePct - a.chancePct);
   }, [active]);
 
+  const allInReady =
+    !allInBankerBlocked &&
+    Boolean(active && caseAllowsAllIn(active.id)) &&
+    typeof walletBbc === "number" &&
+    typeof walletBd === "number" &&
+    walletBbc >= CASE_ALLIN_MIN_BBC &&
+    walletBd >= CASE_ALLIN_MIN_BD;
+
   const logStats = useMemo(() => {
     const attempts = openLog.length;
     let spentBbc = 0;
@@ -650,6 +819,8 @@ export function MarketCasesPanel({ onBalances, onRefreshCatalog }: Props) {
               type="button"
               className={`market-case-card currency-${c.currency.toLowerCase()}${
                 c.id === "faction-sad-v2" ? " is-snow" : ""
+              }${c.comingSoon ? " is-coming-soon" : ""}${
+                c.id === "bbc-ny2027" ? " is-ny" : ""
               }`}
               onClick={() => {
                 setActive(c);
@@ -661,27 +832,50 @@ export function MarketCasesPanel({ onBalances, onRefreshCatalog }: Props) {
                 setMsg(null);
                 setSpinX(0);
                 setSpinX2(0);
+                setSpinLive(false);
+                setErr(null);
               }}
             >
               <span className="market-case-badge">
-                {c.currency === "BD" ? "КАЗНА $" : "BBC"}
+                {c.comingSoon
+                  ? "СКОРО"
+                  : c.currency === "BD"
+                    ? "КАЗНА $"
+                    : "BBC"}
               </span>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={c.image} alt="" className="market-case-art" />
               <span className="market-case-name">{c.name}</span>
               <span className="market-case-blurb">{c.blurb}</span>
-              <span className="market-case-price">{priceLabel(c)}</span>
-              <span className="market-case-jackpot-live">
-                Джекпот{" "}
-                {jackpots
-                  ? c.currency === "BD"
-                    ? `${jackpots.BD.toLocaleString("ru-RU")} $`
-                    : `${jackpots.BBC.toLocaleString("ru-RU")} BBC`
-                  : "…"}
-              </span>
-              <span className="market-case-hint">
-                {c.currency === "BD" ? "мелочь 500–2000 $" : "мелочь 50–200 BBC"}
-              </span>
+              {c.comingSoon ? (
+                <>
+                  <span className="market-case-price">В разработке</span>
+                  <span className="market-case-jackpot-live is-muted">
+                    Джекпот скоро
+                  </span>
+                  <span className="market-case-hint">открытие позже</span>
+                </>
+              ) : (
+                <>
+                  <span className="market-case-price">{priceLabel(c)}</span>
+                  <span className="market-case-jackpot-live">
+                    {c.id === "bbc-ny2027"
+                      ? jackpots
+                        ? `Джекпот ${jackpots.BBC.toLocaleString("ru-RU")} BBC · ${jackpots.BD.toLocaleString("ru-RU")} $`
+                        : "Джекпот …"
+                      : jackpots
+                        ? c.currency === "BD"
+                          ? `Джекпот ${jackpots.BD.toLocaleString("ru-RU")} $`
+                          : `Джекпот ${jackpots.BBC.toLocaleString("ru-RU")} BBC`
+                        : "Джекпот …"}
+                  </span>
+                  <span className="market-case-hint">
+                    {c.currency === "BD"
+                      ? "мелочь 500–2000 $"
+                      : "мелочь 100–500 BBC"}
+                  </span>
+                </>
+              )}
             </button>
           </li>
         ))}
@@ -850,80 +1044,134 @@ export function MarketCasesPanel({ onBalances, onRefreshCatalog }: Props) {
                   {active.currency === "BD" ? "Черничный доллар" : "BB Coins"}
                 </p>
                 <h3 id="market-case-title">{active.name}</h3>
-                <p className="market-case-dialog-price">
-                  Стоимость: <strong>{priceLabel(active)}</strong>
-                </p>
-                <p className="market-case-jackpot-live">
-                  Джекпот{" "}
-                  <strong>
-                    {jackpots
-                      ? active.currency === "BD"
-                        ? `${jackpots.BD.toLocaleString("ru-RU")} $`
-                        : `${jackpots.BBC.toLocaleString("ru-RU")} BBC`
-                      : "…"}
-                  </strong>
-                </p>
+                {active.comingSoon ? (
+                  <p className="market-case-dialog-price">В разработке</p>
+                ) : (
+                  <>
+                    <p className="market-case-dialog-price">
+                      Стоимость: <strong>{priceLabel(active)}</strong>
+                    </p>
+                    <p className="market-case-jackpot-live">
+                      Джекпот{" "}
+                      <strong>
+                        {jackpots
+                          ? active.id === "bbc-ny2027"
+                            ? `${jackpots.BBC.toLocaleString("ru-RU")} BBC · ${jackpots.BD.toLocaleString("ru-RU")} $`
+                            : active.currency === "BD"
+                              ? `${jackpots.BD.toLocaleString("ru-RU")} $`
+                              : `${jackpots.BBC.toLocaleString("ru-RU")} BBC`
+                          : "…"}
+                      </strong>
+                    </p>
+                  </>
+                )}
               </header>
 
+              {active.comingSoon ? (
+                <div className="market-case-coming-soon" role="status">
+                  <p className="market-cases-kicker">Новый год 2027</p>
+                  <h4>Кейс в разработке</h4>
+                  <p className="market-note">
+                    «{active.name}» скоро откроется. Нашивки уже готовятся —
+                    пока открытие недоступно.
+                  </p>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={closeDetail}
+                  >
+                    Понятно
+                  </button>
+                </div>
+              ) : null}
+
+              {!active.comingSoon ? (
+              <>
               {(
                 [
-                  { cells: strip, land: landIndex, x: spinX, ref: trackRef },
+                  {
+                    cells: strip,
+                    land: landIndex,
+                    x: spinX,
+                    ref: trackRef,
+                    motion: reelMotions[0],
+                  },
                   ...(spinCount === 2
-                    ? [{ cells: strip2, land: landIndex2, x: spinX2, ref: trackRef2 }]
+                    ? [
+                        {
+                          cells: strip2,
+                          land: landIndex2,
+                          x: spinX2,
+                          ref: trackRef2,
+                          motion: reelMotions[1],
+                        },
+                      ]
                     : []),
                 ] as const
               ).map((reel, reelIndex) => (
               <div
                 key={reelIndex}
-                className="market-case-roulette"
+                className={`market-case-roulette${
+                  reel.motion.reverse ? " is-reverse" : ""
+                }`}
                 aria-label={reelIndex === 0 ? "Прокрутка кейса" : "Вторая прокрутка"}
               >
                 <div className="market-case-roulette-pointer" />
                 <div className="market-case-roulette-window">
                   {reel.cells.length > 0 ? (
                     <div
-                      ref={reel.ref}
-                      className="market-case-roulette-track"
-                      style={{
-                        transform: `translate3d(${reel.x}px,0,0)`,
-                        transition:
-                          phase === "spinning"
-                            ? `transform ${SPIN_MS / 1000}s cubic-bezier(0.05, 0.55, 0.08, 1)`
-                            : "none",
-                      }}
+                      className={
+                        reel.motion.reverse
+                          ? "market-case-roulette-flip"
+                          : "market-case-roulette-flip is-forward"
+                      }
                     >
-                      {reel.cells.map((cell, i) => (
-                        <div
-                          key={`${cell.key}-${reelIndex}-${i}`}
-                          className={`market-case-roule-cell ${lootCellClass(cell)}${
-                            phase === "revealed" && i === reel.land
-                              ? " is-win"
-                              : ""
-                          }`}
-                          title={
-                            lootRarityLabel(cell)
-                              ? `${lootRarityLabel(cell)} · ${cell.title}`
-                              : cell.title
-                          }
-                        >
-                          {cell.kind === "font" ? (
-                            <FontLootSample cssClass={cell.cssClass} size="sm" />
-                          ) : cell.image ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img src={cell.image} alt="" />
-                          ) : (
-                            <span className="market-case-empty-glyph">∅</span>
-                          )}
-                          {lootRarityLabel(cell) ? (
-                            <span className="market-case-roule-rarity">
-                              {lootRarityLabel(cell)}
+                      <div
+                        ref={reel.ref}
+                        className="market-case-roulette-track"
+                        style={{
+                          transform: `translate3d(${reel.x}px,0,0)`,
+                          transition:
+                            phase === "spinning" && spinLive
+                              ? `transform ${reel.motion.ms / 1000}s ${reel.motion.ease} ${
+                                  reel.motion.delayMs / 1000
+                                }s`
+                              : "none",
+                        }}
+                      >
+                        {reel.cells.map((cell, i) => (
+                          <div
+                            key={`${cell.key}-${reelIndex}-${i}`}
+                            className={`market-case-roule-cell ${lootCellClass(cell)}${
+                              phase === "revealed" && i === reel.land
+                                ? " is-win"
+                                : ""
+                            }`}
+                            title={
+                              lootRarityLabel(cell)
+                                ? `${lootRarityLabel(cell)} · ${cell.title}`
+                                : cell.title
+                            }
+                          >
+                            {cell.kind === "font" ? (
+                              <FontLootSample cssClass={cell.cssClass} size="sm" />
+                            ) : cell.image ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img src={cell.image} alt="" />
+                            ) : (
+                              <span className="market-case-empty-glyph">∅</span>
+                            )}
+                            {lootRarityLabel(cell) ? (
+                              <span className="market-case-roule-rarity">
+                                {lootRarityLabel(cell)}
+                              </span>
+                            ) : null}
+                            <span>
+                              {cell.kind === "empty" ? "Пусто" : cell.title}
                             </span>
-                          ) : null}
-                          <span>
-                            {cell.kind === "empty" ? "Пусто" : cell.title}
-                          </span>
-                        </div>
-                      ))}
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   ) : (
                     <div className="market-case-roulette-placeholder">
@@ -1016,7 +1264,7 @@ export function MarketCasesPanel({ onBalances, onRefreshCatalog }: Props) {
                       {e.kind === "empty" ? "Пусто" : jackpotLiveTitle(e, jackpots)}
                     </span>
                     <span className="market-case-loot-chance">
-                      {e.chancePct.toFixed(2).replace(/\.?0+$/, "")}%
+                      {formatChancePct(e.chancePct)}
                     </span>
                   </button>
                 ))}
@@ -1070,7 +1318,55 @@ export function MarketCasesPanel({ onBalances, onRefreshCatalog }: Props) {
                     {moneyLabel(active, kindUnit(active, "red") * spinCount)}
                   </span>
                 </button>
+                {caseAllowsAllIn(active.id) ? (
+                  allInBankerBlocked ? (
+                    <button
+                      type="button"
+                      className="market-case-boost-btn is-green"
+                      disabled
+                      title="Банкир не может жать ALL IN"
+                    >
+                      <span className="market-case-btn-effect">ALL IN</span>
+                      <span className="market-case-btn-effect">
+                        недоступно банкиру
+                      </span>
+                      <span className="market-case-btn-price">заглушка</span>
+                    </button>
+                  ) : (
+                  <button
+                    type="button"
+                    className="market-case-boost-btn is-green"
+                    disabled={
+                      busy ||
+                      phase === "spinning" ||
+                      phase === "opening" ||
+                      !allInReady
+                    }
+                    title={
+                      allInReady
+                        ? `ALL IN: весь BBC и весь личный $ с кошелька. Джекпот ${CASE_ALLIN_JACKPOT_PCT}%. Один прокрут.`
+                        : `Нужно минимум ${CASE_ALLIN_MIN_BBC.toLocaleString("ru-RU")} BBC и ${CASE_ALLIN_MIN_BD.toLocaleString("ru-RU")} $ на личном балансе`
+                    }
+                    onClick={() => {
+                      if (!allInReady) return;
+                      void openCase(active, "allin");
+                    }}
+                  >
+                    <span className="market-case-btn-effect">ALL IN</span>
+                    <span className="market-case-btn-effect">
+                      JP {CASE_ALLIN_JACKPOT_PCT}%
+                    </span>
+                    <span className="market-case-btn-price">
+                      {allInReady
+                        ? `${walletBbc!.toLocaleString("ru-RU")} BBC + ${walletBd!.toLocaleString("ru-RU")} $`
+                        : `от ${CASE_ALLIN_MIN_BBC.toLocaleString("ru-RU")} BBC + ${CASE_ALLIN_MIN_BD.toLocaleString("ru-RU")} $`}
+                    </span>
+                  </button>
+                  )
+                ) : null}
               </div>
+              </>
+              ) : null}
             </div>
           </div>
 
@@ -1145,7 +1441,7 @@ export function MarketCasesPanel({ onBalances, onRefreshCatalog }: Props) {
                           : "Нашивка"}
                   {" · "}
                   шанс{" "}
-                  {inspect.chancePct.toFixed(2).replace(/\.?0+$/, "")}%
+                  {formatChancePct(inspect.chancePct)}
                   {inspect.kind !== "empty" &&
                   (inspect.sellPrice ?? 0) > 0 ? (
                     <>
