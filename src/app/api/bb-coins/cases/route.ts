@@ -58,7 +58,7 @@ export async function GET() {
     ok: true,
     access: true,
     wip: false,
-    trainingLock: isCasesClosedForTraining(),
+    trainingLock: isCasesClosedForTraining(new Date(), user.steamId),
     cases,
     jackpots,
     balances: { BBC: bbcBal, BD: bdBal },
@@ -112,7 +112,7 @@ export async function POST(req: Request) {
     return NextResponse.json(res);
   }
 
-  if (isCasesClosedForTraining()) {
+  if (isCasesClosedForTraining(new Date(), user.steamId)) {
     return NextResponse.json(
       { ok: false, error: "training_lock" },
       { status: 403 }

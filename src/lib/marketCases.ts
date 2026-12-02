@@ -1350,7 +1350,7 @@ export async function openMarketCase(opts: {
   if (!(await canAccessMarketCases(opts.steamId))) {
     return { ok: false, error: "wip" };
   }
-  if (isCasesClosedForTraining()) {
+  if (isCasesClosedForTraining(new Date(), opts.steamId)) {
     return { ok: false, error: "training_lock" };
   }
   const def = getMarketCase(opts.caseId);

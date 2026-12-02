@@ -99,6 +99,8 @@ type FontCard = {
 
 type Props = {
   loggedIn: boolean;
+  /** Для исключения из блокa кейсов на тренировку (iKEppA и др.). */
+  steamId?: string | null;
 };
 
 const MAIN_TABS: { id: MainTab; label: string }[] = [
@@ -109,7 +111,7 @@ const MAIN_TABS: { id: MainTab; label: string }[] = [
   { id: "bank", label: "Банк" },
 ];
 
-export function MarketplaceClient({ loggedIn }: Props) {
+export function MarketplaceClient({ loggedIn, steamId = null }: Props) {
   const [tab, setTab] = useState<Tab>("patches");
   const [casesTrainingLock, setCasesTrainingLock] = useState(false);
   const [balance, setBalance] = useState<number | null>(null);
@@ -197,7 +199,7 @@ export function MarketplaceClient({ loggedIn }: Props) {
 
   useEffect(() => {
     const next = readStoredMarketTab();
-    if (next === "cases" && isCasesClosedForTraining()) {
+    if (next === "cases" && isCasesClosedForTraining(new Date(), steamId)) {
       setTab("patches");
       writeStoredMarketTab("patches");
       setCasesTrainingLock(true);
@@ -211,10 +213,10 @@ export function MarketplaceClient({ loggedIn }: Props) {
       return;
     }
     setTab(next);
-  }, []);
+  }, [steamId]);
 
   function selectMainTab(id: MainTab) {
-    if (id === "cases" && isCasesClosedForTraining()) {
+    if (id === "cases" && isCasesClosedForTraining(new Date(), steamId)) {
       setCasesTrainingLock(true);
       return;
     }
