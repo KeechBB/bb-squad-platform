@@ -1,4 +1,5 @@
 import { spawn } from "child_process";
+import fs from "fs";
 import path from "path";
 
 export type PanelkaServer = {
@@ -93,4 +94,35 @@ export function runPanelka(
 
 export function isPanelkaKey(key: string): boolean {
   return KEYS.has(key);
+}
+
+/** Plaza disk cache written by panelka_rcon.py — instant roster paint across PM2 workers. */
+export function readPanelkaRosterDiskCache(
+  key: string,
+  maxAgeSec = 8
+): { ok: true; teams: unknown[]; ms?: number; cached: true; cacheAge?: number; via?: string } | null {
+  if (!isPanelkaKey(key)) return null;
+  const file = path.join("/tmp/bb-panelka-roster-cache", `${key}.json`);
+  try {
+    const st = fs.statSync(file);
+    const ageSec = (Date.now() - st.mtimeMs) / 1000;
+    if (ageSec < 0 || ageSec > maxAgeSec) return null;
+    const raw = JSON.parse(fs.readFileSync(file, "utf8")) as {
+      ok?: boolean;
+      teams?: unknown[];
+      ms?: number;
+      via?: string;
+    };
+    if (!raw?.ok || !Array.isArray(raw.teams)) return null;
+    return {
+      ok: true,
+      teams: raw.teams,
+      ms: raw.ms,
+      via: raw.via,
+      cached: true,
+      cacheAge: Math.round(ageSec * 100) / 100,
+    };
+  } catch {
+    return null;
+  }
 }

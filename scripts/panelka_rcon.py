@@ -2293,6 +2293,10 @@ _roster_inflight: dict[str, threading.Event] = {}
 _roster_inflight_lock = threading.Lock()
 _roster_inflight_result: dict[str, dict] = {}
 _AGENT_SYNCED = False
+AGENT_SYNC_MARK = Path("/tmp/bb-panelka-agent-sync.mark")
+ROSTER_CACHE_DIR = Path("/tmp/bb-panelka-roster-cache")
+ROSTER_CACHE_TTL = 8.0
+ROSTER_STALE_TTL = 90.0
 
 
 def _ssh_connect() -> paramiko.SSHClient:
@@ -2366,6 +2370,19 @@ def sync_panelka_agent(force: bool = False) -> None:
         return
     body = local.read_text(encoding="utf-8")
     digest = hashlib.sha1(body.encode("utf-8")).hexdigest()
+    # Cross-process skip: each Next worker spawns a fresh Python — without this
+    # every roster/chat/status pays a full SSH sync (~5–15s) and stampedes the host.
+    if not force:
+        try:
+            raw = AGENT_SYNC_MARK.read_text(encoding="utf-8").strip().split()
+            if len(raw) >= 2 and raw[0] == digest:
+                age = time.time() - float(raw[1])
+                if 0 <= age < 180:
+                    _AGENT_DIGEST = digest
+                    _AGENT_SYNCED = True
+                    return
+        except Exception:
+            pass
     client = _ssh_connect()
     sftp = client.open_sftp()
     code_changed = False
@@ -2482,6 +2499,10 @@ PY"""
         print("agent-sync-err", err[:300], file=sys.stderr)
     _AGENT_DIGEST = digest
     _AGENT_SYNCED = True
+    try:
+        AGENT_SYNC_MARK.write_text(f"{digest} {time.time():.0f}\n", encoding="utf-8")
+    except Exception:
+        pass
 
 
 def agent_request(
@@ -3172,8 +3193,58 @@ def leaves(key: str, limit: int = 80) -> dict:
     return {"ok": True, "leaves": out, "key": key, "ttlMin": 30}
 
 
+def _roster_cache_path(key: str) -> Path:
+    return ROSTER_CACHE_DIR / f"{key}.json"
+
+
+def _read_roster_disk_cache(key: str, max_age: float) -> dict | None:
+    path = _roster_cache_path(key)
+    try:
+        age = time.time() - path.stat().st_mtime
+        if age < 0 or age > max_age:
+            return None
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict) or not data.get("ok"):
+            return None
+        out = dict(data)
+        out["cached"] = True
+        out["cacheAge"] = round(age, 2)
+        return out
+    except Exception:
+        return None
+
+
+def _write_roster_disk_cache(key: str, result: dict) -> None:
+    if not result.get("ok"):
+        return
+    people = _people_from_roster(result)
+    if not people:
+        # Не затираем живой кэш пустым ответом (ложный ListPlayers).
+        prev = _read_roster_disk_cache(key, ROSTER_STALE_TTL)
+        if prev and _people_from_roster(prev):
+            return
+    try:
+        ROSTER_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        path = _roster_cache_path(key)
+        tmp = path.with_suffix(".tmp")
+        payload = {
+            "ok": True,
+            "teams": result.get("teams") or [],
+            "ms": result.get("ms"),
+            "via": result.get("via") or "agent",
+        }
+        tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(path)
+    except Exception:
+        pass
+
+
 def roster(key: str) -> dict:
-    """Fast path: game-host agent. Dedup parallel polls from PM2 workers."""
+    """Fast path: plaza disk cache → game-host agent. Dedup parallel polls."""
+    hit = _read_roster_disk_cache(key, ROSTER_CACHE_TTL)
+    if hit is not None:
+        return hit
+
     with _roster_inflight_lock:
         ev = _roster_inflight.get(key)
         if ev is not None:
@@ -3186,12 +3257,21 @@ def roster(key: str) -> dict:
         cached = _roster_inflight_result.get(key)
         if cached:
             return cached
+        stale = _read_roster_disk_cache(key, ROSTER_STALE_TTL)
+        if stale is not None:
+            return stale
     try:
         try:
             raw = agent_request("GET", f"/roster?key={key}&light=1", timeout=22)
             raw["via"] = "agent"
             result = _parse_roster_payload(raw)
         except Exception as agent_err:
+            # Prefer last good plaza cache over empty/error while SSH flaps.
+            stale = _read_roster_disk_cache(key, ROSTER_STALE_TTL)
+            if stale is not None:
+                stale["stale"] = True
+                stale["via"] = f"stale:{type(agent_err).__name__}"
+                return stale
             # fallback legacy REMOTE (still safe)
             data = ssh_job({"op": "roster", "key": key})
             data["via"] = f"legacy:{type(agent_err).__name__}"
@@ -3201,6 +3281,12 @@ def roster(key: str) -> dict:
                 _track_roster_leaves(key, result)
             except Exception:
                 pass
+            _write_roster_disk_cache(key, result)
+        else:
+            stale = _read_roster_disk_cache(key, ROSTER_STALE_TTL)
+            if stale is not None:
+                stale["stale"] = True
+                return stale
         _roster_inflight_result[key] = result
         return result
     finally:

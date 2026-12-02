@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requirePanelkaAccess } from "@/lib/requireAdmin";
-import { isPanelkaKey, runPanelka } from "@/lib/panelkaRcon";
+import { isPanelkaKey, readPanelkaRosterDiskCache, runPanelka } from "@/lib/panelkaRcon";
 import {
   listSteamNickHistory,
   recordSteamNicks,
@@ -106,6 +106,17 @@ export async function GET(req: Request) {
       }
       // quiet=1 — автополл: без записи ников и без тяжёлой покраски ролей
       const quiet = url.searchParams.get("quiet") === "1";
+      // Instant path: plaza disk cache (filled by panelka_rcon). Quiet polls love this.
+      const disk = readPanelkaRosterDiskCache(key, quiet ? 12 : 8);
+      if (disk) {
+        let payload: typeof disk & { teams?: unknown[] } = disk;
+        if (!quiet) {
+          payload = (await enrichPanelkaRosterPaint(disk)) as typeof payload;
+          // Refresh in background so next open stays warm (do not block UI).
+          void runPanelka([op, key], 25000).catch(() => undefined);
+        }
+        return NextResponse.json(payload);
+      }
       let data = (await runPanelka([op, key], 25000)) as {
         ok?: boolean;
         teams?: {

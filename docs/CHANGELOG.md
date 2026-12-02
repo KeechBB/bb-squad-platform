@@ -1,3 +1,9 @@
+## v. 1.3.116 — 02.12.2026 · Панелька · ники PB1 быстрее
+
+Список игроков на PB1 больше не висит по 15–60с: кэш ростера на plaza, редкий agent-sync по маркеру, защита от пустого ListPlayers, первый кадр без штампа SSH.
+
+Beta v1.3.116
+
 ## v. 1.3.115 — 02.12.2026 · Warm loopback + tier-board
 
 Warm/cron снова работают с plaza loopback (как attendance), даже без CRON_SECRET в `.env`. `tier-board.json` подтягивается в kv-cache при ensure/deploy.

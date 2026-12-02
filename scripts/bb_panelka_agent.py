@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-AGENT_VERSION = "2026-11-29-chat-cmds-v3.12"
+AGENT_VERSION = "2026-12-02-roster-cache-v3.13"
 LISTEN_HOST = "127.0.0.1"
 LISTEN_PORT = 18765
 KEYS = ("TR1", "TR2", "TR3", "TR4", "TR5", "PB1")
@@ -1324,6 +1324,20 @@ def do_roster(key: str, light: bool = True) -> dict[str, Any]:
         ms = int((time.time() - t0) * 1000)
         data["ms"] = ms
         data["cached"] = False
+        steams = data.get("steams") or []
+        prev = worker._roster_cache
+        # RCON иногда отдаёт пустой ListPlayers при живом сервере — не травим кэш.
+        if (not steams) and prev and (time.time() - prev[0] < 60):
+            prev_blob = str((prev[1] or {}).get("players") or "")
+            prev_steams = re.findall(r"steam:\s*(7656\d{13})", prev_blob, re.I)
+            if prev_steams:
+                stale = dict(prev[1])
+                stale["cached"] = True
+                stale["stale"] = True
+                stale["emptySkip"] = True
+                stale["ms"] = ms
+                _metric("roster_empty_skip", key=key, ms=ms)
+                return stale
         worker._roster_cache = (time.time(), data)
         _metric("roster_ok", key=key, ms=ms)
         return data

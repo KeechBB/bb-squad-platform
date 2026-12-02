@@ -293,8 +293,9 @@ export function AdminPanelka({
     [mergeServer]
   );
 
-  const loadRoster = useCallback(async (key: string, quiet = false) => {
-    if (!quiet) setRosterBusy(true);
+  const loadRoster = useCallback(async (key: string, quiet = false, showBusy = !quiet) => {
+    // showBusy: первый quiet-кадр — да; автополл раз в 10с — нет (не мигать кнопкой).
+    if (showBusy) setRosterBusy(true);
     try {
       const q = quiet ? "&quiet=1" : "";
       const res = await fetch(`/api/admin/panelka?op=roster&key=${encodeURIComponent(key)}${q}`, {
@@ -350,7 +351,7 @@ export function AdminPanelka({
       setTeams(next);
       setRosterOnce(true);
     } finally {
-      if (!quiet) setRosterBusy(false);
+      if (showBusy) setRosterBusy(false);
     }
   }, []);
 
@@ -455,17 +456,22 @@ export function AdminPanelka({
       return;
     }
     setRosterOnce(false);
-    setTeams([]);
+    // Не чистим teams сразу — иначе «Гружу…» на пустых колонках, пока SSH отвечает.
     setLeaves([]);
     setServerMods([]);
     paintCacheRef.current = new Map();
     let stop = false;
     const key = selected;
     const boot = async () => {
-      // Быстрый первый кадр: статус + игроки + чат + выходы. Моды — отдельно (медленнее).
-      void refreshOne(key);
-      await Promise.all([loadRoster(key), loadChat(key), loadLeaves(key)]);
+      // 1) Тихий roster первым (диск-кэш / без покраски) — ники на экране.
+      // 2) Потом статус/чат/выходы. Полная покраска ролей — фоном.
+      // Так не долбим SSH четырьмя python-процессами одновременно.
+      await loadRoster(key, true, true);
       if (stop) return;
+      void loadRoster(key, false, false);
+      void refreshOne(key);
+      void loadChat(key);
+      void loadLeaves(key);
       void loadMods(key);
     };
     void boot();
@@ -474,7 +480,7 @@ export function AdminPanelka({
       if (stop) return;
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       void refreshOne(key);
-      void loadRoster(key, true);
+      void loadRoster(key, true, false);
       void loadChat(key);
       void loadLeaves(key);
     }, 10000);
@@ -1200,7 +1206,7 @@ export function AdminPanelka({
               />
             </div>
             {rosterBusy && !rosterOnce ? (
-              <p className="panelka-chat-empty">Гружу список игроков… обычно до 5 сек.</p>
+              <p className="panelka-chat-empty">Гружу список игроков…</p>
             ) : null}
             {!teamA && !teamB && rosterOnce && !rosterBusy ? (
               <p className="panelka-chat-empty">На сервере никого нет.</p>
