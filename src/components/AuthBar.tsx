@@ -14,7 +14,7 @@ function DiscordHeaderLink() {
   return (
     <a
       className="nav-discord"
-      href="https://discord.gg/zthxsxxjp"
+      href="https://discord.gg/m3ZXCfrfH"
       target="_blank"
       rel="noopener noreferrer"
       aria-label="Discord сервер BlackBerry"
