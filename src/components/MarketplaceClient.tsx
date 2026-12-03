@@ -115,6 +115,25 @@ const MAIN_TABS: { id: MainTab; label: string }[] = [
   { id: "bank", label: "Банк" },
 ];
 
+function MarketBaseBoosts(props: {
+  buyPct?: number;
+  sellPct?: number;
+}) {
+  const buy = Math.max(0, Math.trunc(props.buyPct || 0));
+  const sell = Math.max(0, Math.trunc(props.sellPct || 0));
+  if (buy < 1 && sell < 1) return null;
+  return (
+    <div className="market-base-boosts" aria-label="Бусты базы фракции">
+      {buy > 0 ? (
+        <span className="market-base-chip is-buy">база −{buy}%</span>
+      ) : null}
+      {sell > 0 ? (
+        <span className="market-base-chip is-sell">база +{sell}%</span>
+      ) : null}
+    </div>
+  );
+}
+
 export function MarketplaceClient({ loggedIn, steamId = null }: Props) {
   const [tab, setTab] = useState<Tab>("patches");
   const [casesTrainingLock, setCasesTrainingLock] = useState(false);
@@ -906,22 +925,6 @@ export function MarketplaceClient({ loggedIn, steamId = null }: Props) {
                         ПРОДАЖА +20%
                       </span>
                     ) : null}
-                    {(p.baseBuyDiscountPct || 0) > 0 ? (
-                      <span
-                        className="market-deal-ribbon"
-                        aria-label={`Скидка базы ${p.baseBuyDiscountPct}%`}
-                      >
-                        БАЗА −{p.baseBuyDiscountPct}%
-                      </span>
-                    ) : null}
-                    {(p.baseSellPremiumPct || 0) > 0 ? (
-                      <span
-                        className="market-deal-ribbon market-deal-ribbon--sell"
-                        aria-label={`Наценка базы ${p.baseSellPremiumPct}%`}
-                      >
-                        БАЗА +{p.baseSellPremiumPct}%
-                      </span>
-                    ) : null}
                     <div className="market-patch-art">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={p.image} alt={p.title} />
@@ -941,13 +944,19 @@ export function MarketplaceClient({ loggedIn, steamId = null }: Props) {
                       </span>
                     </div>
                     <div className="market-patch-meta">
-                      <strong>{p.title}</strong>
-                      <span className="muted">{p.source}</span>
-                      {p.mine > 0 ? (
-                        <span className="market-owned-tag">
-                          у тебя ×{p.mine}
-                        </span>
-                      ) : null}
+                      <div className="market-patch-meta-text">
+                        <strong>{p.title}</strong>
+                        <span className="muted">{p.source}</span>
+                        {p.mine > 0 ? (
+                          <span className="market-owned-tag">
+                            у тебя ×{p.mine}
+                          </span>
+                        ) : null}
+                      </div>
+                      <MarketBaseBoosts
+                        buyPct={p.baseBuyDiscountPct}
+                        sellPct={p.baseSellPremiumPct}
+                      />
                     </div>
                     <div className="market-patch-prices">
                       <button
@@ -1077,22 +1086,6 @@ export function MarketplaceClient({ loggedIn, steamId = null }: Props) {
                         ПРОДАЖА +20%
                       </span>
                     ) : null}
-                    {(p.baseBuyDiscountPct || 0) > 0 ? (
-                      <span
-                        className="market-deal-ribbon"
-                        aria-label={`Скидка базы ${p.baseBuyDiscountPct}%`}
-                      >
-                        БАЗА −{p.baseBuyDiscountPct}%
-                      </span>
-                    ) : null}
-                    {(p.baseSellPremiumPct || 0) > 0 ? (
-                      <span
-                        className="market-deal-ribbon market-deal-ribbon--sell"
-                        aria-label={`Наценка базы ${p.baseSellPremiumPct}%`}
-                      >
-                        БАЗА +{p.baseSellPremiumPct}%
-                      </span>
-                    ) : null}
                     <div className="market-patch-art market-bg-art">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={p.image} alt={p.title} />
@@ -1112,13 +1105,19 @@ export function MarketplaceClient({ loggedIn, steamId = null }: Props) {
                       </span>
                     </div>
                     <div className="market-patch-meta">
-                      <strong>{p.title}</strong>
-                      <span className="muted">{p.source}</span>
-                      {p.mine > 0 ? (
-                        <span className="market-owned-tag">
-                          у тебя ×{p.mine}
-                        </span>
-                      ) : null}
+                      <div className="market-patch-meta-text">
+                        <strong>{p.title}</strong>
+                        <span className="muted">{p.source}</span>
+                        {p.mine > 0 ? (
+                          <span className="market-owned-tag">
+                            у тебя ×{p.mine}
+                          </span>
+                        ) : null}
+                      </div>
+                      <MarketBaseBoosts
+                        buyPct={p.baseBuyDiscountPct}
+                        sellPct={p.baseSellPremiumPct}
+                      />
                     </div>
                     <div className="market-patch-prices">
                       <button
@@ -1238,22 +1237,6 @@ export function MarketplaceClient({ loggedIn, steamId = null }: Props) {
                         ПРОДАЖА +20%
                       </span>
                     ) : null}
-                    {(p.baseBuyDiscountPct || 0) > 0 ? (
-                      <span
-                        className="market-deal-ribbon"
-                        aria-label={`Скидка базы ${p.baseBuyDiscountPct}%`}
-                      >
-                        БАЗА −{p.baseBuyDiscountPct}%
-                      </span>
-                    ) : null}
-                    {(p.baseSellPremiumPct || 0) > 0 ? (
-                      <span
-                        className="market-deal-ribbon market-deal-ribbon--sell"
-                        aria-label={`Наценка базы ${p.baseSellPremiumPct}%`}
-                      >
-                        БАЗА +{p.baseSellPremiumPct}%
-                      </span>
-                    ) : null}
                     <div className="market-patch-art market-font-art">
                       <span
                         className={`public-rating-nick-label market-font-sample${
@@ -1279,13 +1262,19 @@ export function MarketplaceClient({ loggedIn, steamId = null }: Props) {
                       </span>
                     </div>
                     <div className="market-patch-meta">
-                      <strong>{p.title}</strong>
-                      <span className="muted">{p.source}</span>
-                      {p.mine > 0 ? (
-                        <span className="market-owned-tag">
-                          у тебя ×{p.mine}
-                        </span>
-                      ) : null}
+                      <div className="market-patch-meta-text">
+                        <strong>{p.title}</strong>
+                        <span className="muted">{p.source}</span>
+                        {p.mine > 0 ? (
+                          <span className="market-owned-tag">
+                            у тебя ×{p.mine}
+                          </span>
+                        ) : null}
+                      </div>
+                      <MarketBaseBoosts
+                        buyPct={p.baseBuyDiscountPct}
+                        sellPct={p.baseSellPremiumPct}
+                      />
                     </div>
                     <div className="market-patch-prices">
                       <button
