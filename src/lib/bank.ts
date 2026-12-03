@@ -22,7 +22,9 @@ export const BANK_SEED_BBC = 10_000_000;
 export const BANK_SEED_BD = 2_000_000;
 export const BANKER_NICK = "Pymba";
 export const BANK_MISS_AUCTION_AFTER = 3;
-export const BANK_PAGE_SIZE = 20;
+export const BANK_PAGE_SIZE = 10;
+/** Закрытые заявки/кредиты в истории: 7 дней, потом удаляются. */
+export const BANK_HISTORY_KEEP_DAYS = 7;
 
 function namesMatchBanker(names: Array<string | null | undefined>): boolean {
   return names.some(
@@ -987,6 +989,7 @@ export async function collectDueBankPayments(now = new Date()) {
   const deposits = await import("@/lib/bankDeposits").then((m) =>
     m.settleDueBankDeposits(now)
   );
+  const purged = await purgeStaleBankHistory(now);
   return {
     charged,
     missed,
@@ -994,7 +997,25 @@ export async function collectDueBankPayments(now = new Date()) {
     scanned: due.length,
     depositsAccrued: deposits.accruedUpdated,
     depositsMatured: deposits.matured,
+    purgedCredits: purged.credits,
+    purgedDeposits: purged.deposits,
   };
+}
+
+/** Неактуальные кредиты/вклады старше BANK_HISTORY_KEEP_DAYS — стереть. */
+export async function purgeStaleBankHistory(now = new Date()) {
+  const cutoff = new Date(
+    now.getTime() - BANK_HISTORY_KEEP_DAYS * 24 * 3600 * 1000
+  );
+  const credits = await prisma.bankCredit.deleteMany({
+    where: {
+      status: { in: ["rejected", "paid", "defaulted"] },
+      updatedAt: { lt: cutoff },
+    },
+  });
+  const { purgeStaleDepositHistory } = await import("@/lib/bankDeposits");
+  const deposits = await purgeStaleDepositHistory(cutoff);
+  return { credits: credits.count, deposits, cutoff: cutoff.toISOString() };
 }
 
 export async function bankerTransfer(opts: {
@@ -1150,9 +1171,13 @@ export async function getBankPayload(opts: {
   const banker = await isBankerSteam(opts.steamId);
   const page = Math.max(1, Math.trunc(opts.page || 1));
   const take = BANK_PAGE_SIZE;
-  const skip = (page - 1) * take;
   const fac = await factionSeat(opts.userId);
   const rates = await listRateRules();
+  // Чистим просроченную историю при каждом открытии вкладки (дёшево).
+  await purgeStaleBankHistory();
+  const historyCutoff = new Date(
+    Date.now() - BANK_HISTORY_KEEP_DAYS * 24 * 3600 * 1000
+  );
 
   const [mine, history, historyTotal, activeAll] = await Promise.all([
     prisma.bankCredit.findMany({
@@ -1163,14 +1188,22 @@ export async function getBankPayload(opts: {
       orderBy: { createdAt: "desc" },
     }),
     prisma.bankCredit.findMany({
-      orderBy: { createdAt: "desc" },
-      skip,
-      take,
+      where: {
+        status: { in: ["rejected", "paid", "defaulted"] },
+        updatedAt: { gte: historyCutoff },
+      },
+      orderBy: { updatedAt: "desc" },
+      take: 200,
       include: {
         user: { select: { nick: true, steamName: true, steamId: true } },
       },
     }),
-    prisma.bankCredit.count(),
+    prisma.bankCredit.count({
+      where: {
+        status: { in: ["rejected", "paid", "defaulted"] },
+        updatedAt: { gte: historyCutoff },
+      },
+    }),
     prisma.bankCredit.findMany({
       where: { status: "active" },
       orderBy: { createdAt: "desc" },
@@ -1260,6 +1293,7 @@ export async function getBankPayload(opts: {
     pending: pending.map((r) => mapRow(r)),
     borrowers,
     history: history.map((r) => mapRow(r)),
+    historyKeepDays: BANK_HISTORY_KEEP_DAYS,
     page,
     pageSize: take,
     total: historyTotal,

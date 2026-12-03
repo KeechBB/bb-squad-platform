@@ -619,11 +619,38 @@ export async function settleDueBankDeposits(now = new Date()): Promise<{
   return { accruedUpdated, matured };
 }
 
+const DEPOSIT_HISTORY_KEEP_DAYS = 7;
+
+export async function purgeStaleDepositHistory(cutoff: Date) {
+  const res = await prisma.bankDeposit.deleteMany({
+    where: {
+      status: { in: ["matured", "closed_early"] },
+      OR: [
+        { closedAt: { lt: cutoff } },
+        { closedAt: null, updatedAt: { lt: cutoff } },
+      ],
+    },
+  });
+  return res.count;
+}
+
 export async function listUserDeposits(userId: string) {
+  const cutoff = new Date(
+    Date.now() - DEPOSIT_HISTORY_KEEP_DAYS * 24 * 3600 * 1000
+  );
   const rows = await prisma.bankDeposit.findMany({
     where: {
       userId,
-      status: { in: ["active", "matured", "closed_early"] },
+      OR: [
+        { status: "active" },
+        {
+          status: { in: ["matured", "closed_early"] },
+          OR: [
+            { closedAt: { gte: cutoff } },
+            { closedAt: null, updatedAt: { gte: cutoff } },
+          ],
+        },
+      ],
     },
     orderBy: { createdAt: "desc" },
     take: 50,
@@ -648,12 +675,24 @@ export async function listActiveDepositsForBanker() {
   );
 }
 
-/** Лента вкладов (активные + закрытые) с ником — для общей таблицы банка. */
+/** Лента вкладов (активные + закрытые ≤7 дн.) с ником — для общей таблицы банка. */
 export async function listDepositLedger(opts?: { take?: number }) {
   const take = Math.min(300, Math.max(20, Math.trunc(opts?.take || 120)));
+  const cutoff = new Date(
+    Date.now() - DEPOSIT_HISTORY_KEEP_DAYS * 24 * 3600 * 1000
+  );
   const rows = await prisma.bankDeposit.findMany({
     where: {
-      status: { in: ["active", "matured", "closed_early"] },
+      OR: [
+        { status: "active" },
+        {
+          status: { in: ["matured", "closed_early"] },
+          OR: [
+            { closedAt: { gte: cutoff } },
+            { closedAt: null, updatedAt: { gte: cutoff } },
+          ],
+        },
+      ],
     },
     orderBy: { createdAt: "desc" },
     take,

@@ -1957,7 +1957,7 @@ model BankDeposit {
   @@index([status, lastAccrueYmd])
 }
 
-/// Заявка / кредит. История не удаляется.
+/// Заявка / кредит. Закрытые (rejected/paid/defaulted) хранятся 7 дней.
 model BankCredit {
   id             String    @id @default(cuid())
   userId         String

@@ -31634,8 +31634,14 @@ body:has(.faction-mgmt-denied-page) .site-footer {
   min-width: 160px;
 }
 .market-bank-table-wrap {
-  max-height: min(52vh, 560px);
+  max-height: min(42vh, 420px);
   overflow: auto;
+}
+.market-bank-pager-meta {
+  font-style: normal;
+  opacity: 0.65;
+  font-size: 0.85rem;
+  font-weight: 400;
 }
 .market-bank-table thead th button {
   background: none;

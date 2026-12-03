@@ -182,8 +182,8 @@ export function MarketBankPanel() {
   );
   const [depCurrency, setDepCurrency] = useState<Currency>("BBC");
   const [depAmountStr, setDepAmountStr] = useState("10000");
-  const [page, setPage] = useState(1);
-  const [pages, setPages] = useState(1);
+  const [ledgerPage, setLedgerPage] = useState(1);
+  const LEDGER_PAGE_SIZE = 10;
   const [modal, setModal] = useState<ModalKind>(null);
   const [help, setHelp] = useState<HelpKind>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -212,10 +212,10 @@ export function MarketBankPanel() {
   >("date");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
-  const load = useCallback(async (p = page) => {
+  const load = useCallback(async () => {
     setErr(null);
     try {
-      const res = await fetch(`/api/bb-coins/bank?page=${p}`, {
+      const res = await fetch(`/api/bb-coins/bank`, {
         cache: "no-store",
       });
       const data = await res.json();
@@ -248,18 +248,16 @@ export function MarketBankPanel() {
       setDepositLedger(
         Array.isArray(data.depositLedger) ? data.depositLedger : []
       );
-      setPages(Number(data.pages) || 1);
-      setPage(Number(data.page) || 1);
     } catch {
       setErr("Сеть недоступна");
     } finally {
       setLoading(false);
     }
-  }, [page]);
+  }, []);
 
   useEffect(() => {
-    void load(page);
-  }, [load, page]);
+    void load();
+  }, [load]);
 
   const selectedRule = useMemo(
     () =>
@@ -364,7 +362,7 @@ export function MarketBankPanel() {
         );
         return false;
       }
-      await load(page);
+      await load();
       return true;
     } catch {
       setErr("Сеть недоступна");
@@ -497,6 +495,24 @@ export function MarketBankPanel() {
     });
     return rows;
   }, [ledgerRows, nickQ, kindFilter, statusFilter, sortKey, sortDir]);
+
+  const ledgerPages = Math.max(
+    1,
+    Math.ceil(filteredLedger.length / LEDGER_PAGE_SIZE)
+  );
+  const safeLedgerPage = Math.min(ledgerPage, ledgerPages);
+  const pagedLedger = useMemo(() => {
+    const start = (safeLedgerPage - 1) * LEDGER_PAGE_SIZE;
+    return filteredLedger.slice(start, start + LEDGER_PAGE_SIZE);
+  }, [filteredLedger, safeLedgerPage, LEDGER_PAGE_SIZE]);
+
+  useEffect(() => {
+    setLedgerPage(1);
+  }, [nickQ, kindFilter, statusFilter, sortKey, sortDir]);
+
+  useEffect(() => {
+    if (ledgerPage > ledgerPages) setLedgerPage(ledgerPages);
+  }, [ledgerPage, ledgerPages]);
 
   const toggleSort = (key: typeof sortKey) => {
     if (sortKey === key) {
@@ -857,8 +873,8 @@ export function MarketBankPanel() {
               </tr>
             </thead>
             <tbody>
-              {filteredLedger.length ? (
-                filteredLedger.map((r) => (
+              {pagedLedger.length ? (
+                pagedLedger.map((r) => (
                   <tr key={r.id}>
                     <td>
                       <span
@@ -950,29 +966,33 @@ export function MarketBankPanel() {
           </table>
         </div>
 
-        {pages > 1 ? (
-          <div className="market-bank-pager">
-            <button
-              type="button"
-              className="btn"
-              disabled={page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-            >
-              Назад
-            </button>
-            <span>
-              {page} / {pages}
-            </span>
-            <button
-              type="button"
-              className="btn"
-              disabled={page >= pages}
-              onClick={() => setPage((p) => p + 1)}
-            >
-              Дальше
-            </button>
-          </div>
-        ) : null}
+        <div className="market-bank-pager">
+          <button
+            type="button"
+            className="btn"
+            disabled={safeLedgerPage <= 1}
+            onClick={() => setLedgerPage((p) => Math.max(1, p - 1))}
+          >
+            Назад
+          </button>
+          <span>
+            {safeLedgerPage} / {ledgerPages}
+            <em className="market-bank-pager-meta">
+              {" "}
+              · {filteredLedger.length} записей · история закрытых 7 дн.
+            </em>
+          </span>
+          <button
+            type="button"
+            className="btn"
+            disabled={safeLedgerPage >= ledgerPages}
+            onClick={() =>
+              setLedgerPage((p) => Math.min(ledgerPages, p + 1))
+            }
+          >
+            Дальше
+          </button>
+        </div>
       </div>
 
       {reason ? (
