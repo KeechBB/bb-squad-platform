@@ -124,9 +124,19 @@ export function emptyBaseLevels(): FactionBaseLevels {
   };
 }
 
+/** Безопасный ключ файла базы (без path traversal). */
+export function safeBaseSlug(slug: string): string {
+  const s = String(slug || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}_-]+/gu, "")
+    .slice(0, 64);
+  return s || "unknown";
+}
+
 function statePath(slug: string): string {
   const root = process.env.FACTION_BASE_DIR || path.join(process.cwd(), "data", "faction-base");
-  return path.join(root, `${slug}.json`);
+  return path.join(root, `${safeBaseSlug(slug)}.json`);
 }
 
 export async function readBaseLevels(slug: string): Promise<FactionBaseLevels> {
@@ -150,6 +160,227 @@ export async function writeBaseLevels(slug: string, levels: FactionBaseLevels): 
   const tmp = `${file}.${process.pid}.tmp`;
   await fs.writeFile(tmp, JSON.stringify(levels, null, 2), "utf8");
   await fs.rename(tmp, file);
+}
+
+export type FactionBaseReport = {
+  faction: {
+    id: string;
+    name: string;
+    slug: string;
+    logoUrl: string;
+    treasury: number;
+  };
+  levels: FactionBaseLevels;
+  modules: Array<{
+    key: FactionBaseModuleKey;
+    name: string;
+    blurb: string;
+    maxLevel: number;
+    level: number;
+    x: number;
+    y: number;
+    currentEffect: string;
+    nextEffect: string | null;
+    nextCost: number | null;
+    invested: number;
+    remainingToMax: number;
+  }>;
+  summary: {
+    levelsSum: number;
+    levelsMax: number;
+    buildPct: number;
+    investedTotal: number;
+    remainingTotal: number;
+    activeBays: number;
+    emptyBays: number;
+    grindBonusPct: number;
+    transferFeePct: number;
+    caseDiscountPct: number;
+    vaultDaily: number;
+    vaultMonthly: number;
+    raceGraceHours: number;
+    marketBuyDiscountPct: number;
+    marketSellPremiumPct: number;
+    cheapestNext: {
+      key: string;
+      name: string;
+      cost: number | null;
+      toLevel: number;
+    } | null;
+    affordableCount: number;
+  };
+  mark: string;
+};
+
+/** Полный доклад базы по slug фракции (уровни + казна). */
+export async function buildFactionBaseReport(slug: string): Promise<FactionBaseReport | null> {
+  const { prisma } = await import("@/lib/prisma");
+  const raw = String(slug || "").trim();
+  const key = safeBaseSlug(raw);
+  const select = {
+    id: true,
+    name: true,
+    slug: true,
+    logoUrl: true,
+    blueberryBalance: true,
+  } as const;
+  let fac =
+    (raw
+      ? await prisma.faction.findUnique({ where: { slug: raw }, select })
+      : null) ||
+    (key ? await prisma.faction.findUnique({ where: { slug: key }, select }) : null);
+  if (!fac && key) {
+    fac = await prisma.faction.findFirst({
+      where: { slug: { equals: key, mode: "insensitive" } },
+      select,
+    });
+  }
+  if (!fac?.slug) return null;
+
+  const levels = await readBaseLevels(fac.slug);
+  const modules = FACTION_BASE_MODULES.map((m) => {
+    const level = levels[m.key] || 0;
+    const next = level < m.maxLevel ? level + 1 : null;
+    return {
+      key: m.key,
+      name: m.name,
+      blurb: m.blurb,
+      maxLevel: m.maxLevel,
+      level,
+      x: m.x,
+      y: m.y,
+      currentEffect: level > 0 ? m.effectAt(level) : "Отсек пуст · купи 1 уровень",
+      nextEffect: next ? m.effectAt(next) : null,
+      nextCost: next ? m.costTo(next) : null,
+      invested: investedInModule(m, level),
+      remainingToMax: remainingToMax(m, level),
+    };
+  });
+
+  const farmL = levels.farm || 0;
+  const wireL = levels.wire || 0;
+  const stashL = levels.stash || 0;
+  const vaultL = levels.vault || 0;
+  const hqL = levels.hq || 0;
+  const buyL = levels.buy || 0;
+  const sellL = levels.sell || 0;
+  const investedTotal = modules.reduce((s, m) => s + m.invested, 0);
+  const remainingTotal = modules.reduce((s, m) => s + m.remainingToMax, 0);
+  const levelsSum = modules.reduce((s, m) => s + m.level, 0);
+  const levelsMax = modules.reduce((s, m) => s + m.maxLevel, 0);
+  const nextUpgrades = modules
+    .filter((m) => m.nextCost != null)
+    .slice()
+    .sort((a, b) => (a.nextCost || 0) - (b.nextCost || 0));
+  const cheapest = nextUpgrades[0] || null;
+  const treasury = fac.blueberryBalance || 0;
+
+  return {
+    faction: {
+      id: fac.id,
+      name: fac.name || fac.slug,
+      slug: fac.slug,
+      logoUrl: fac.logoUrl || "",
+      treasury,
+    },
+    levels,
+    modules,
+    summary: {
+      levelsSum,
+      levelsMax,
+      buildPct: levelsMax > 0 ? Math.round((100 * levelsSum) / levelsMax) : 0,
+      investedTotal,
+      remainingTotal,
+      activeBays: modules.filter((m) => m.level > 0).length,
+      emptyBays: modules.filter((m) => m.level <= 0).length,
+      grindBonusPct: farmL * 5,
+      transferFeePct: Math.max(0, 5 - wireL),
+      caseDiscountPct: stashL * 5,
+      vaultDaily: vaultL * 50_000,
+      vaultMonthly: vaultL * 50_000 * 30,
+      raceGraceHours: hqL * 8,
+      marketBuyDiscountPct: buyL * 2,
+      marketSellPremiumPct: sellL * 2,
+      cheapestNext: cheapest
+        ? {
+            key: cheapest.key,
+            name: cheapest.name,
+            cost: cheapest.nextCost,
+            toLevel: cheapest.level + 1,
+          }
+        : null,
+      affordableCount: nextUpgrades.filter(
+        (m) => (m.nextCost || 0) <= treasury
+      ).length,
+    },
+    mark: BD_MARK,
+  };
+}
+
+export async function upgradeFactionBaseModule(opts: {
+  slug: string;
+  key: string;
+  userId?: string | null;
+}): Promise<
+  | { ok: true; key: string; level: number; cost: number }
+  | {
+      ok: false;
+      error:
+        | "faction_missing"
+        | "bad_module"
+        | "max_level"
+        | "treasury_low"
+        | "failed";
+    }
+> {
+  const { prisma } = await import("@/lib/prisma");
+  const def = moduleByKey(String(opts.key || ""));
+  if (!def) return { ok: false, error: "bad_module" };
+
+  const report = await buildFactionBaseReport(opts.slug);
+  if (!report) return { ok: false, error: "faction_missing" };
+  const slug = report.faction.slug;
+  const factionId = report.faction.id;
+
+  const levels = await readBaseLevels(slug);
+  const cur = levels[def.key] || 0;
+  if (cur >= def.maxLevel) return { ok: false, error: "max_level" };
+  const next = cur + 1;
+  const cost = def.costTo(next);
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      const fresh = await tx.faction.findUnique({
+        where: { id: factionId },
+        select: { blueberryBalance: true },
+      });
+      if (!fresh || fresh.blueberryBalance < cost) throw new Error("treasury_low");
+      await tx.faction.update({
+        where: { id: factionId },
+        data: { blueberryBalance: { decrement: cost } },
+      });
+      await tx.factionLedgerEntry.create({
+        data: {
+          factionId,
+          amount: -cost,
+          kind: "base_upgrade",
+          sourceKey: `base_upgrade:${slug}:${def.key}:${next}:${Date.now()}`,
+          note: `База · ${def.name} → ур. ${next} (−${cost.toLocaleString("ru-RU")} ${BD_MARK})`,
+          userId: opts.userId || null,
+        },
+      });
+    });
+  } catch (e) {
+    if (e instanceof Error && e.message === "treasury_low") {
+      return { ok: false, error: "treasury_low" };
+    }
+    console.error("base upgrade", slug, e);
+    return { ok: false, error: "failed" };
+  }
+
+  levels[def.key] = next;
+  await writeBaseLevels(slug, levels);
+  return { ok: true, key: def.key, level: next, cost };
 }
 
 export function moduleByKey(key: string): FactionBaseModuleDef | null {

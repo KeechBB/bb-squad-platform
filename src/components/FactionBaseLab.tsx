@@ -131,23 +131,39 @@ function buildSummary(modules: ModuleCard[], treasury: number, incoming?: Partia
   return { ...base, ...incoming, cheapestNext: incoming.cheapestNext ?? base.cheapestNext };
 }
 
-export function FactionBaseLab() {
+type Props = {
+  slug?: string;
+  apiPath?: string;
+  backHref?: string;
+  canUpgrade?: boolean;
+};
+
+export function FactionBaseLab({
+  slug = "nora",
+  apiPath = "/api/base",
+  backHref = "/",
+  canUpgrade = true,
+}: Props) {
   const [data, setData] = useState<Payload | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [sort, setSort] = useState<"order" | "cost" | "invested" | "level">("order");
+  const [upgradeAllowed, setUpgradeAllowed] = useState(canUpgrade);
 
   const load = useCallback(async () => {
     setErr("");
     try {
-      const res = await fetch("/api/base", { cache: "no-store" });
-      if (res.status === 404) {
+      const res = await fetch(apiPath, { cache: "no-store" });
+      if (res.status === 404 || res.status === 403) {
         setErr("Нет доступа");
         setData(null);
         return;
       }
-      const json = (await res.json()) as Partial<Payload> & { error?: string };
+      const json = (await res.json()) as Partial<Payload> & {
+        error?: string;
+        canUpgrade?: boolean;
+      };
       if (!res.ok) {
         setErr(json.error || "Не удалось загрузить базу");
         setData(null);
@@ -158,14 +174,17 @@ export function FactionBaseLab() {
         setData(null);
         return;
       }
+      if (typeof json.canUpgrade === "boolean") {
+        setUpgradeAllowed(json.canUpgrade);
+      }
       const modules = normalizeModules(json.modules);
       const treasury = Number(json.faction.treasury) || 0;
       const summary = buildSummary(modules, treasury, json.summary || null);
       setData({
         faction: {
           id: String(json.faction.id || ""),
-          name: String(json.faction.name || "Нора"),
-          slug: String(json.faction.slug || "nora"),
+          name: String(json.faction.name || slug),
+          slug: String(json.faction.slug || slug),
           logoUrl: String(json.faction.logoUrl || "/faction-base/nora-logo.jpg"),
           treasury,
         },
@@ -178,7 +197,7 @@ export function FactionBaseLab() {
       setErr("Сеть недоступна");
       setData(null);
     }
-  }, []);
+  }, [apiPath, slug]);
 
   useEffect(() => {
     void load();
@@ -211,10 +230,14 @@ export function FactionBaseLab() {
   }, [data]);
 
   async function upgrade(key: string) {
+    if (!upgradeAllowed) {
+      setErr("Апгрейды базы — только главе и заму");
+      return;
+    }
     setBusy(true);
     setErr("");
     try {
-      const res = await fetch("/api/base", {
+      const res = await fetch(apiPath, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ op: "upgrade", key }),
@@ -224,6 +247,7 @@ export function FactionBaseLab() {
         const map: Record<string, string> = {
           treasury_low: "В казне не хватает B$",
           max_level: "Уже максимальный уровень",
+          forbidden: "Апгрейды базы — только главе и заму",
         };
         setErr(map[json.error || ""] || json.error || "Апгрейд не прошёл");
         return;
@@ -268,13 +292,19 @@ export function FactionBaseLab() {
           <div className="fb-progress">
             Застройка {s.buildPct}% · {s.levelsSum}/{s.levelsMax}
           </div>
-          <Link href="/" className="fb-btn fb-btn-ghost">
-            На главную
+          <Link href={backHref} className="fb-btn fb-btn-ghost">
+            К фракции
           </Link>
         </div>
       </header>
 
       {err ? <p className="fb-err">{err}</p> : null}
+      {!upgradeAllowed ? (
+        <p className="fb-muted" style={{ margin: "0 0 12px" }}>
+          Просмотр открыт всем участникам · апгрейды тратят казну — только глава
+          и зам.
+        </p>
+      ) : null}
 
       <section className="fb-kpis" aria-label="Сводка">
         <div className="fb-kpi">
@@ -467,7 +497,7 @@ export function FactionBaseLab() {
                       <button
                         type="button"
                         className="fb-btn fb-btn-primary fb-btn-sm"
-                        disabled={busy || !ok}
+                        disabled={busy || !ok || !upgradeAllowed}
                         onClick={() => void upgrade(m.key)}
                       >
                         Ап
@@ -545,8 +575,13 @@ export function FactionBaseLab() {
                     <button
                       type="button"
                       className="fb-btn fb-btn-primary"
-                      disabled={busy || !ok}
+                      disabled={busy || !ok || !upgradeAllowed}
                       onClick={() => void upgrade(m.key)}
+                      title={
+                        upgradeAllowed
+                          ? undefined
+                          : "Апгрейды — главе и заму"
+                      }
                     >
                       L{m.level + 1} · {money(m.nextCost)} {mark}
                     </button>
@@ -633,7 +668,9 @@ export function FactionBaseLab() {
                 <button
                   type="button"
                   className="fb-btn fb-btn-primary"
-                  disabled={busy || treasury < active.nextCost}
+                  disabled={
+                    busy || treasury < active.nextCost || !upgradeAllowed
+                  }
                   onClick={() => void upgrade(active.key)}
                 >
                   Улучшить за {money(active.nextCost)} {mark}

@@ -37,7 +37,7 @@ import {
   FactionWeekBoard,
 } from "@/components/FactionBoards";
 import { BdAmount } from "@/components/BdMark";
-import { factionMgmtPath } from "@/lib/factionMgmtBg";
+import { factionBasePath, factionMgmtPath } from "@/lib/factionMgmtBg";
 
 const TABS = [
   ["online", "Онлайн"],
@@ -392,6 +392,7 @@ export function FactionPageClient({
   const [analyticsKey, setAnalyticsKey] = useState(0);
   const [ratingsKey, setRatingsKey] = useState(0);
   const [mgmtStubOpen, setMgmtStubOpen] = useState(false);
+  const [baseStubOpen, setBaseStubOpen] = useState(false);
   const [error, setError] = useState("");
   const [flash, setFlash] = useState("");
   const [busy, setBusy] = useState(false);
@@ -448,6 +449,14 @@ export function FactionPageClient({
       return;
     }
     setMgmtStubOpen(true);
+  }
+
+  function onBaseClick() {
+    if (canOpenMgmt) {
+      router.push(factionBasePath(view.slug));
+      return;
+    }
+    setBaseStubOpen(true);
   }
 
   async function reload(href?: string) {
@@ -1023,6 +1032,13 @@ export function FactionPageClient({
               >
                 Менеджмент
               </button>
+              <button
+                type="button"
+                className="admin-tab faction-base-tab"
+                onClick={onBaseClick}
+              >
+                База
+              </button>
             </div>
             {tab === "online" ? <FactionOnline slug={view.slug} loadKey={onlineKey} /> : null}
             {tab === "growth" ? <FactionGrowthBoard slug={view.slug} loadKey={growthKey} /> : null}
@@ -1084,6 +1100,51 @@ export function FactionPageClient({
                   type="button"
                   className="btn primary"
                   onClick={() => setMgmtStubOpen(false)}
+                >
+                  Понятно
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {baseStubOpen ? (
+        <div
+          className="profile-match-modal"
+          role="presentation"
+          onClick={() => setBaseStubOpen(false)}
+        >
+          <div className="profile-match-modal-backdrop" />
+          <div
+            className="profile-match-modal-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="faction-base-stub-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <header className="profile-match-modal-head">
+              <div>
+                <h3 id="faction-base-stub-title">База фракции</h3>
+                <p className="profile-match-modal-sub muted">
+                  База доступна участникам этой фракции. Вступи в состав —
+                  увидишь уровни и бусты.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="profile-match-modal-close"
+                onClick={() => setBaseStubOpen(false)}
+              >
+                ×
+              </button>
+            </header>
+            <div className="profile-match-modal-body">
+              <div className="clan-invite-row" style={{ marginTop: 4 }}>
+                <button
+                  type="button"
+                  className="btn primary"
+                  onClick={() => setBaseStubOpen(false)}
                 >
                   Понятно
                 </button>

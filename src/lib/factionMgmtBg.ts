@@ -20,3 +20,7 @@ export function factionMgmtPath(slug: string): string {
   // Latin segment: Cyrillic `/менеджмент` 404'd in Next/prod routing.
   return `/factions/${encodeURIComponent(slug)}/management`;
 }
+
+export function factionBasePath(slug: string): string {
+  return `/factions/${encodeURIComponent(slug)}/base`;
+}
