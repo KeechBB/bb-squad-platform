@@ -1,8 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
 import Link from "next/link";
-import { baseArtTier, baseModuleArtUrl, baseTerrainUrl } from "@/lib/factionBaseArt";
+import { baseArtTier, baseModuleArtUrl } from "@/lib/factionBaseArt";
 import type { FactionBaseModuleKey } from "@/lib/factionBase";
 
 type ModuleCard = {
@@ -35,17 +42,6 @@ function money(n: number) {
   return n.toLocaleString("ru-RU");
 }
 
-function LevelPips({ level, max }: { level: number; max: number }) {
-  const shown = Math.min(max, 10);
-  return (
-    <div className="fb-pips" aria-label={`Уровень ${level} из ${max}`}>
-      {Array.from({ length: shown }, (_, i) => (
-        <span key={i} className={`fb-pip${i < level ? " is-on" : ""}`} />
-      ))}
-    </div>
-  );
-}
-
 export function FactionBaseLab() {
   const [data, setData] = useState<Payload | null>(null);
   const [err, setErr] = useState("");
@@ -53,6 +49,8 @@ export function FactionBaseLab() {
   const [hoverKey, setHoverKey] = useState<string | null>(null);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [shopOpen, setShopOpen] = useState(false);
+  const sceneRef = useRef<HTMLDivElement | null>(null);
+  const [parallax, setParallax] = useState({ x: 0, y: 0 });
 
   const load = useCallback(async () => {
     setErr("");
@@ -84,6 +82,21 @@ export function FactionBaseLab() {
     () => data?.modules.find((m) => m.key === activeKey) || null,
     [data, activeKey],
   );
+  const hover = useMemo(
+    () => data?.modules.find((m) => m.key === hoverKey) || null,
+    [data, hoverKey],
+  );
+
+  const buildProgress = useMemo(() => {
+    if (!data?.modules.length) return 0;
+    let cur = 0;
+    let max = 0;
+    for (const m of data.modules) {
+      cur += m.level;
+      max += m.maxLevel;
+    }
+    return max > 0 ? Math.min(1, cur / max) : 0;
+  }, [data]);
 
   const activeTier = useMemo(() => {
     if (!active) return null;
@@ -94,6 +107,15 @@ export function FactionBaseLab() {
         : null;
     return { cur, next };
   }, [active]);
+
+  function onSceneMove(e: ReactMouseEvent<HTMLDivElement>) {
+    const el = sceneRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const nx = ((e.clientX - r.left) / r.width) * 2 - 1;
+    const ny = ((e.clientY - r.top) / r.height) * 2 - 1;
+    setParallax({ x: nx * 10, y: ny * 6 });
+  }
 
   async function upgrade(key: string) {
     setBusy(true);
@@ -135,7 +157,7 @@ export function FactionBaseLab() {
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={data.faction.logoUrl} alt="" width={56} height={56} className="fb-logo" />
           <div>
-            <p className="fb-eyebrow">Военная база · вид сверху</p>
+            <p className="fb-eyebrow">Живая база · как hideout</p>
             <h1 className="fb-title">База · {data.faction.name}</h1>
           </div>
         </div>
@@ -145,6 +167,9 @@ export function FactionBaseLab() {
             <strong>
               {money(data.faction.treasury)} {data.mark}
             </strong>
+          </div>
+          <div className="fb-progress" title="Застроенность базы">
+            База {Math.round(buildProgress * 100)}%
           </div>
           <button
             type="button"
@@ -161,44 +186,86 @@ export function FactionBaseLab() {
 
       {err ? <p className="fb-err">{err}</p> : null}
 
-      <div className="fb-map" role="application" aria-label="Схема военной базы">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img className="fb-map-terrain" src={baseTerrainUrl()} alt="" />
-        <div className="fb-map-vignette" aria-hidden />
+      <div
+        className="fb-scene"
+        ref={sceneRef}
+        onMouseMove={onSceneMove}
+        onMouseLeave={() => setParallax({ x: 0, y: 0 })}
+        role="application"
+        aria-label="Живая военная база"
+      >
+        <div
+          className="fb-scene-world"
+          style={{
+            transform: `translate3d(${parallax.x}px, ${parallax.y}px, 0) scale(1.06)`,
+          }}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            className="fb-scene-layer fb-scene-empty"
+            src="/faction-base/scene-empty.jpg"
+            alt=""
+            draggable={false}
+          />
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            className="fb-scene-layer fb-scene-built"
+            src="/faction-base/scene-built.jpg"
+            alt=""
+            draggable={false}
+            style={{ opacity: buildProgress }}
+          />
 
+          {/* «Живые» объекты поверх сцены — без карточек, только силуэт постройки */}
+          {data.modules.map((m) => {
+            if (m.level <= 0) return null;
+            const tier = baseArtTier(m.level, m.maxLevel);
+            const lit = hoverKey === m.key || activeKey === m.key;
+            return (
+              <div
+                key={`obj-${m.key}`}
+                className={`fb-obj${lit ? " is-lit" : ""}`}
+                style={{ left: `${m.x}%`, top: `${m.y}%` }}
+                aria-hidden
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={baseModuleArtUrl(m.key, tier)} alt="" draggable={false} />
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Невидимые зоны клика по объектам базы */}
         {data.modules.map((m) => {
-          const tier = baseArtTier(m.level, m.maxLevel);
           const lit = hoverKey === m.key || activeKey === m.key;
-          const art = baseModuleArtUrl(m.key, tier);
           return (
             <button
-              key={m.key}
+              key={`hit-${m.key}`}
               type="button"
-              className={`fb-slot${lit ? " is-lit" : ""}${m.level <= 0 ? " is-empty" : ""}`}
+              className={`fb-hit${lit ? " is-lit" : ""}`}
               style={{ left: `${m.x}%`, top: `${m.y}%` }}
+              aria-label={`${m.name}, уровень ${m.level} из ${m.maxLevel}`}
               onMouseEnter={() => setHoverKey(m.key)}
               onMouseLeave={() => setHoverKey((k) => (k === m.key ? null : k))}
               onFocus={() => setHoverKey(m.key)}
               onBlur={() => setHoverKey((k) => (k === m.key ? null : k))}
               onClick={() => setActiveKey(m.key)}
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img className="fb-slot-art" src={art} alt="" />
-              <span className="fb-slot-plate">
-                <span className="fb-slot-name">{m.name}</span>
-                <span className="fb-slot-lvl">
-                  {m.level}/{m.maxLevel}
-                </span>
-                <LevelPips level={m.level} max={m.maxLevel} />
-              </span>
-              {lit ? (
-                <span className="fb-slot-tip">
-                  {m.level > 0 ? m.currentEffect : `Площадка · ${m.blurb}`}
-                </span>
-              ) : null}
-            </button>
+            />
           );
         })}
+
+        {hover ? (
+          <div
+            className="fb-float-tip"
+            style={{ left: `${hover.x}%`, top: `${Math.max(8, hover.y - 14)}%` }}
+          >
+            <strong>{hover.name}</strong>
+            <span>
+              {hover.level}/{hover.maxLevel}
+            </span>
+            <em>{hover.level > 0 ? hover.currentEffect : hover.blurb}</em>
+          </div>
+        ) : null}
       </div>
 
       {active && activeTier ? (
