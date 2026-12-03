@@ -31715,9 +31715,86 @@ body:has(.faction-mgmt-denied-page) .site-footer {
   max-width: 880px;
   max-height: min(92vh, 900px);
   overflow: auto;
+  overflow-x: hidden;
   text-align: left;
   gap: 12px;
   padding: 22px 26px 18px;
+  box-sizing: border-box;
+}
+.market-bank-settings {
+  width: min(720px, 96vw);
+  max-width: 720px;
+}
+.market-bank-settings .market-bank-xfer {
+  width: 100%;
+}
+.market-bank-settings .market-bank-xfer > * {
+  min-width: 0;
+  flex: 1 1 120px;
+}
+.market-bank-settings .market-bank-xfer .btn {
+  flex: 0 0 auto;
+}
+.market-bank-edit-list {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+.market-bank-edit-card {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(251, 191, 36, 0.28);
+  background: rgba(15, 10, 4, 0.45);
+  box-sizing: border-box;
+}
+.market-bank-edit-title,
+.market-bank-edit-grid label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 0.8rem;
+  color: #cbd5e1;
+}
+.market-bank-edit-title input,
+.market-bank-edit-grid input,
+.market-bank-edit-grid select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  background: #0b1220;
+  border: 1px solid #334155;
+  color: #f8fafc;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.market-bank-edit-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.market-bank-edit-preset-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: baseline;
+}
+.market-bank-edit-preset-head strong {
+  color: #fef3c7;
+}
+.market-bank-edit-del {
+  justify-self: start;
+}
+@media (max-width: 640px) {
+  .market-bank-edit-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .market-bank-modal-head {
   display: flex;

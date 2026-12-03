@@ -1389,101 +1389,95 @@ export function MarketBankPanel() {
             </div>
 
             <h3>Кредитные пакеты</h3>
-            <div className="admin-table-wrap">
-              <table className="admin-table">
-                <thead>
-                  <tr>
-                    <th>Название</th>
-                    <th>Валюта</th>
-                    <th>Сумма</th>
-                    <th>Дней</th>
-                    <th>%</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {editRates.map((r, i) => (
-                    <tr key={r.id || i}>
-                      <td>
-                        <input
-                          value={r.title}
-                          onChange={(e) => {
-                            const next = [...editRates];
-                            next[i] = { ...r, title: e.target.value };
-                            setEditRates(next);
-                          }}
-                        />
-                      </td>
-                      <td>
-                        <select
-                          value={r.currency}
-                          onChange={(e) => {
-                            const next = [...editRates];
-                            next[i] = {
-                              ...r,
-                              currency: e.target.value as Currency,
-                            };
-                            setEditRates(next);
-                          }}
-                        >
-                          <option value="BBC">BBC</option>
-                          <option value="BD">$</option>
-                        </select>
-                      </td>
-                      <td>
-                        <input
-                          value={r.amount}
-                          onChange={(e) => {
-                            const next = [...editRates];
-                            next[i] = {
-                              ...r,
-                              amount: Number(e.target.value) || 0,
-                            };
-                            setEditRates(next);
-                          }}
-                        />
-                      </td>
-                      <td>
-                        <input
-                          value={r.days}
-                          onChange={(e) => {
-                            const next = [...editRates];
-                            next[i] = {
-                              ...r,
-                              days: Number(e.target.value) || 1,
-                            };
-                            setEditRates(next);
-                          }}
-                        />
-                      </td>
-                      <td>
-                        <input
-                          value={r.percent}
-                          onChange={(e) => {
-                            const next = [...editRates];
-                            next[i] = {
-                              ...r,
-                              percent: Number(e.target.value) || 0,
-                            };
-                            setEditRates(next);
-                          }}
-                        />
-                      </td>
-                      <td>
-                        <button
-                          type="button"
-                          className="btn"
-                          onClick={() =>
-                            setEditRates(editRates.filter((_, j) => j !== i))
-                          }
-                        >
-                          ×
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="market-bank-edit-list">
+              {editRates.map((r, i) => (
+                <div key={r.id || i} className="market-bank-edit-card">
+                  <label className="market-bank-edit-title">
+                    Название
+                    <input
+                      value={r.title}
+                      onChange={(e) => {
+                        const next = [...editRates];
+                        next[i] = { ...r, title: e.target.value };
+                        setEditRates(next);
+                      }}
+                    />
+                  </label>
+                  <div className="market-bank-edit-grid">
+                    <label>
+                      Валюта
+                      <select
+                        value={r.currency}
+                        onChange={(e) => {
+                          const next = [...editRates];
+                          next[i] = {
+                            ...r,
+                            currency: e.target.value as Currency,
+                          };
+                          setEditRates(next);
+                        }}
+                      >
+                        <option value="BBC">BBC</option>
+                        <option value="BD">$</option>
+                      </select>
+                    </label>
+                    <label>
+                      Сумма
+                      <input
+                        value={r.amount}
+                        onChange={(e) => {
+                          const next = [...editRates];
+                          next[i] = {
+                            ...r,
+                            amount: Number(e.target.value) || 0,
+                          };
+                          setEditRates(next);
+                        }}
+                        inputMode="numeric"
+                      />
+                    </label>
+                    <label>
+                      Дней
+                      <input
+                        value={r.days}
+                        onChange={(e) => {
+                          const next = [...editRates];
+                          next[i] = {
+                            ...r,
+                            days: Number(e.target.value) || 1,
+                          };
+                          setEditRates(next);
+                        }}
+                        inputMode="numeric"
+                      />
+                    </label>
+                    <label>
+                      %
+                      <input
+                        value={r.percent}
+                        onChange={(e) => {
+                          const next = [...editRates];
+                          next[i] = {
+                            ...r,
+                            percent: Number(e.target.value) || 0,
+                          };
+                          setEditRates(next);
+                        }}
+                        inputMode="decimal"
+                      />
+                    </label>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn market-bank-edit-del"
+                    onClick={() =>
+                      setEditRates(editRates.filter((_, j) => j !== i))
+                    }
+                  >
+                    Удалить
+                  </button>
+                </div>
+              ))}
             </div>
             <div className="market-bank-actions">
               <button
@@ -1520,79 +1514,77 @@ export function MarketBankPanel() {
             {isNamedBanker ? (
               <>
                 <h3>Вклады · % пресетов</h3>
-                <div className="admin-table-wrap">
-                  <table className="admin-table">
-                    <thead>
-                      <tr>
-                        <th>Пресет</th>
-                        <th>Дней</th>
-                        <th>От</th>
-                        <th>До</th>
-                        <th>% BBC</th>
-                        <th>% $</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {editDepositPresets.map((p, i) => (
-                        <tr key={p.key}>
-                          <td>{p.title}</td>
-                          <td>{p.days}</td>
-                          <td>
-                            <input
-                              value={p.minAmount}
-                              onChange={(e) => {
-                                const next = [...editDepositPresets];
-                                next[i] = {
-                                  ...p,
-                                  minAmount: Number(e.target.value) || 0,
-                                };
-                                setEditDepositPresets(next);
-                              }}
-                            />
-                          </td>
-                          <td>
-                            <input
-                              value={p.maxAmount}
-                              onChange={(e) => {
-                                const next = [...editDepositPresets];
-                                next[i] = {
-                                  ...p,
-                                  maxAmount: Number(e.target.value) || 0,
-                                };
-                                setEditDepositPresets(next);
-                              }}
-                            />
-                          </td>
-                          <td>
-                            <input
-                              value={p.percentBbc}
-                              onChange={(e) => {
-                                const next = [...editDepositPresets];
-                                next[i] = {
-                                  ...p,
-                                  percentBbc: Number(e.target.value) || 0,
-                                };
-                                setEditDepositPresets(next);
-                              }}
-                            />
-                          </td>
-                          <td>
-                            <input
-                              value={p.percentBd}
-                              onChange={(e) => {
-                                const next = [...editDepositPresets];
-                                next[i] = {
-                                  ...p,
-                                  percentBd: Number(e.target.value) || 0,
-                                };
-                                setEditDepositPresets(next);
-                              }}
-                            />
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <div className="market-bank-edit-list">
+                  {editDepositPresets.map((p, i) => (
+                    <div key={p.key} className="market-bank-edit-card">
+                      <div className="market-bank-edit-preset-head">
+                        <strong>{p.title}</strong>
+                        <span>{p.days} дн.</span>
+                      </div>
+                      <div className="market-bank-edit-grid">
+                        <label>
+                          От
+                          <input
+                            value={p.minAmount}
+                            onChange={(e) => {
+                              const next = [...editDepositPresets];
+                              next[i] = {
+                                ...p,
+                                minAmount: Number(e.target.value) || 0,
+                              };
+                              setEditDepositPresets(next);
+                            }}
+                            inputMode="numeric"
+                          />
+                        </label>
+                        <label>
+                          До
+                          <input
+                            value={p.maxAmount}
+                            onChange={(e) => {
+                              const next = [...editDepositPresets];
+                              next[i] = {
+                                ...p,
+                                maxAmount: Number(e.target.value) || 0,
+                              };
+                              setEditDepositPresets(next);
+                            }}
+                            inputMode="numeric"
+                          />
+                        </label>
+                        <label>
+                          % BBC
+                          <input
+                            value={p.percentBbc}
+                            onChange={(e) => {
+                              const next = [...editDepositPresets];
+                              next[i] = {
+                                ...p,
+                                percentBbc: Number(e.target.value) || 0,
+                              };
+                              setEditDepositPresets(next);
+                            }}
+                            inputMode="decimal"
+                          />
+                        </label>
+                        <label>
+                          % $
+                          <input
+                            value={p.percentBd}
+                            onChange={(e) => {
+                              const next = [...editDepositPresets];
+                              next[i] = {
+                                ...p,
+                                percentBd: Number(e.target.value) || 0,
+                              };
+                              setEditDepositPresets(next);
+                            }}
+                            inputMode="decimal"
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  ))}
                 </div>
                 <div className="market-bank-actions">
                   <button
