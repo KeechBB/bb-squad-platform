@@ -211,6 +211,18 @@ export function MarketBankPanel() {
   const [xferCur, setXferCur] = useState<Currency>("BBC");
   const [xferAmt, setXferAmt] = useState("");
   const [editRates, setEditRates] = useState<RateRule[]>([]);
+  const [deskOpen, setDeskOpen] = useState(false);
+  const [deskTab, setDeskTab] = useState<"credits" | "deposits" | "cash">(
+    "credits"
+  );
+  const [deskLoading, setDeskLoading] = useState(false);
+  const [deskErr, setDeskErr] = useState<string | null>(null);
+  const [desk, setDesk] = useState<{
+    credits: Array<Record<string, unknown>>;
+    deposits: Array<Record<string, unknown>>;
+    cash: Array<Record<string, unknown>>;
+    pool?: { bbc: number; bd: number };
+  } | null>(null);
 
   const [nickQ, setNickQ] = useState("");
   const [kindFilter, setKindFilter] = useState<"all" | LedgerKind>("all");
@@ -268,6 +280,43 @@ export function MarketBankPanel() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const loadDesk = useCallback(async () => {
+    setDeskLoading(true);
+    setDeskErr(null);
+    try {
+      const res = await fetch(`/api/bb-coins/bank?view=desk`, {
+        cache: "no-store",
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setDeskErr(
+          data?.error === "forbidden"
+            ? "Только для Keech и Pymba"
+            : "Не удалось открыть пульт"
+        );
+        setDesk(null);
+        return;
+      }
+      setDesk({
+        credits: Array.isArray(data.credits) ? data.credits : [],
+        deposits: Array.isArray(data.deposits) ? data.deposits : [],
+        cash: Array.isArray(data.cash) ? data.cash : [],
+        pool: data.pool,
+      });
+    } catch {
+      setDeskErr("Сеть недоступна");
+      setDesk(null);
+    } finally {
+      setDeskLoading(false);
+    }
+  }, []);
+
+  const openDesk = () => {
+    setDeskOpen(true);
+    setDeskTab("credits");
+    void loadDesk();
+  };
 
   const selectedRule = useMemo(
     () =>
@@ -609,7 +658,9 @@ export function MarketBankPanel() {
       {err ? <p className="market-err">{err}</p> : null}
       {loading ? <p className="market-bank-loading">Загрузка…</p> : null}
 
-      <ul className="market-bank-hero-grid">
+      <ul
+        className={`market-bank-hero-grid${isBanker ? " has-desk" : ""}`}
+      >
         <li>
           <button
             type="button"
@@ -644,6 +695,23 @@ export function MarketBankPanel() {
             <span className="market-bank-hero-cta">Взять</span>
           </button>
         </li>
+        {isBanker ? (
+          <li>
+            <button
+              type="button"
+              className="market-case-card market-bank-hero-card is-desk"
+              onClick={openDesk}
+              disabled={busy}
+            >
+              <span className="market-case-badge">Пульт</span>
+              <span className="market-bank-desk-art" aria-hidden="true">
+                ⌂
+              </span>
+              <span className="market-case-name">Касса · графики</span>
+              <span className="market-bank-hero-cta">Открыть</span>
+            </button>
+          </li>
+        ) : null}
       </ul>
 
       {(myOffers.length ||
@@ -1447,6 +1515,256 @@ export function MarketBankPanel() {
               >
                 Открыть вклад
               </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {deskOpen && isBanker ? (
+        <div
+          className="profile-match-modal market-bank-desk-modal"
+          role="presentation"
+          onClick={() => setDeskOpen(false)}
+        >
+          <div className="profile-match-modal-backdrop" />
+          <div
+            className="profile-match-modal-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="bank-desk-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <header className="profile-match-modal-head">
+              <div>
+                <h3 id="bank-desk-title">Пульт кассы</h3>
+                <p className="profile-match-modal-sub muted">
+                  Keech · Pymba · график кредитов, выплаты вкладов, лог кассы
+                  {desk?.pool
+                    ? ` · касса BBC ${money(Number(desk.pool.bbc) || 0)} / $ ${money(Number(desk.pool.bd) || 0)}`
+                    : ""}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="profile-match-modal-close"
+                onClick={() => setDeskOpen(false)}
+              >
+                ×
+              </button>
+            </header>
+            <div className="profile-match-modal-body">
+              <div className="market-bank-desk-tabs" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  className={deskTab === "credits" ? "is-on" : ""}
+                  aria-selected={deskTab === "credits"}
+                  onClick={() => setDeskTab("credits")}
+                >
+                  1 · Кредиты → банк
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  className={deskTab === "deposits" ? "is-on" : ""}
+                  aria-selected={deskTab === "deposits"}
+                  onClick={() => setDeskTab("deposits")}
+                >
+                  2 · Банк → вклады %
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  className={deskTab === "cash" ? "is-on" : ""}
+                  aria-selected={deskTab === "cash"}
+                  onClick={() => setDeskTab("cash")}
+                >
+                  3 · Лог кассы
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={deskLoading}
+                  onClick={() => void loadDesk()}
+                >
+                  Обновить
+                </button>
+              </div>
+              {deskLoading ? (
+                <p className="market-bank-desk-empty">Загрузка…</p>
+              ) : null}
+              {deskErr ? <p className="market-err">{deskErr}</p> : null}
+              {!deskLoading && desk && deskTab === "credits" ? (
+                desk.credits.length === 0 ? (
+                  <p className="market-bank-desk-empty">
+                    Активных кредитов нет.
+                  </p>
+                ) : (
+                  <div className="market-bank-desk-table-wrap">
+                    <table className="market-bank-desk-table">
+                      <thead>
+                        <tr>
+                          <th>Кто</th>
+                          <th>Остаток</th>
+                          <th>В день</th>
+                          <th>След. платёж</th>
+                          <th>Осталось пл.</th>
+                          <th>Просрочки</th>
+                          <th>Источник</th>
+                          <th>%</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {desk.credits.map((c) => (
+                          <tr key={String(c.id)}>
+                            <td>{String(c.nick)}</td>
+                            <td>
+                              {money(Number(c.remaining) || 0)}{" "}
+                              {String(c.mark || "")}
+                            </td>
+                            <td>
+                              {money(Number(c.dailyPayment) || 0)}{" "}
+                              {String(c.mark || "")}
+                            </td>
+                            <td>{String(c.nextDueLabel || "—")}</td>
+                            <td>{String(c.paymentsLeft ?? "—")}</td>
+                            <td>
+                              {Number(c.missedStreak) || 0}/
+                              {Number(c.missedTotal) || 0}
+                              {c.trainingGarnish ? " · счётчик" : ""}
+                            </td>
+                            <td>
+                              {c.payFrom === "treasury" ? "казна" : "личный"}
+                            </td>
+                            <td>{String(c.ratePct)}%</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )
+              ) : null}
+              {!deskLoading && desk && deskTab === "deposits" ? (
+                desk.deposits.length === 0 ? (
+                  <p className="market-bank-desk-empty">
+                    Активных вкладов нет.
+                  </p>
+                ) : (
+                  <div className="market-bank-desk-table-wrap">
+                    <table className="market-bank-desk-table">
+                      <thead>
+                        <tr>
+                          <th>Кому</th>
+                          <th>Тело</th>
+                          <th>Ставка</th>
+                          <th>≈/день</th>
+                          <th>Уже выпл.</th>
+                          <th>Ещё %</th>
+                          <th>Дни</th>
+                          <th>Закрытие</th>
+                          <th>Куда</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {desk.deposits.map((d) => (
+                          <tr key={String(d.id)}>
+                            <td>{String(d.nick)}</td>
+                            <td>
+                              {money(Number(d.principal) || 0)}{" "}
+                              {String(d.mark || "")}
+                            </td>
+                            <td>
+                              {String(d.ratePct)}% {String(d.rateBasis || "")}
+                            </td>
+                            <td>
+                              {money(Number(d.dailyApprox) || 0)}{" "}
+                              {String(d.mark || "")}
+                            </td>
+                            <td>
+                              {money(Number(d.paid) || 0)}{" "}
+                              {String(d.mark || "")}
+                            </td>
+                            <td>
+                              {money(Number(d.remainingInterest) || 0)}{" "}
+                              {String(d.mark || "")}
+                            </td>
+                            <td>
+                              {String(d.elapsedDays)}/{String(d.days)} · ещё{" "}
+                              {String(d.daysLeft)}
+                            </td>
+                            <td>{String(d.maturesLabel || "—")}</td>
+                            <td>
+                              {d.payFrom === "treasury" ? "казна" : "личный"}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )
+              ) : null}
+              {!deskLoading && desk && deskTab === "cash" ? (
+                desk.cash.length === 0 ? (
+                  <p className="market-bank-desk-empty">Лог пока пуст.</p>
+                ) : (
+                  <div className="market-bank-desk-table-wrap">
+                    <table className="market-bank-desk-table">
+                      <thead>
+                        <tr>
+                          <th>Когда</th>
+                          <th>Направление</th>
+                          <th>Сумма</th>
+                          <th>Кто</th>
+                          <th>За что</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {desk.cash.map((r) => {
+                          const dir = String(r.direction || "info");
+                          const dirLabel =
+                            dir === "in"
+                              ? "→ касса"
+                              : dir === "out"
+                                ? "касса →"
+                                : "событие";
+                          return (
+                            <tr key={String(r.id)}>
+                              <td>{String(r.atLabel || "")}</td>
+                              <td
+                                className={
+                                  dir === "in"
+                                    ? "market-bank-desk-dir-in"
+                                    : dir === "out"
+                                      ? "market-bank-desk-dir-out"
+                                      : undefined
+                                }
+                              >
+                                {dirLabel}
+                              </td>
+                              <td>
+                                {r.amount != null
+                                  ? `${money(Number(r.amount) || 0)} ${String(r.currency || "")}`
+                                  : "—"}
+                              </td>
+                              <td>{String(r.who || "—")}</td>
+                              <td className="is-wrap">{String(r.what || "")}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )
+              ) : null}
+              <div className="market-bd-buy-actions" style={{ marginTop: 12 }}>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => setDeskOpen(false)}
+                >
+                  Закрыть
+                </button>
+              </div>
             </div>
           </div>
         </div>

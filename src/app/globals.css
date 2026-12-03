@@ -31613,6 +31613,94 @@ body:has(.faction-mgmt-denied-page) .site-footer {
   gap: 16px;
   max-width: 640px;
 }
+.market-bank-hero-grid.has-desk {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  max-width: 960px;
+}
+.market-bank-hero-card.is-desk {
+  border-color: rgba(167, 139, 250, 0.55) !important;
+  background:
+    radial-gradient(120% 80% at 50% 0%, rgba(124, 58, 237, 0.28), transparent 55%),
+    rgba(12, 10, 22, 0.94) !important;
+}
+.market-bank-hero-card.is-desk .market-bank-desk-art {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border-radius: 12px;
+  border: 1px solid rgba(167, 139, 250, 0.35);
+  background:
+    linear-gradient(160deg, rgba(76, 29, 149, 0.45), rgba(15, 23, 42, 0.9));
+  color: #e9d5ff;
+  font-size: 2.4rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+.market-bank-desk-modal .profile-match-modal-panel {
+  width: min(1100px, 96vw);
+  max-height: min(88dvh, 900px);
+}
+.market-bank-desk-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.market-bank-desk-tabs button {
+  appearance: none;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.65);
+  color: #e2e8f0;
+  border-radius: 999px;
+  padding: 8px 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.market-bank-desk-tabs button.is-on {
+  border-color: rgba(167, 139, 250, 0.7);
+  background: rgba(91, 33, 182, 0.35);
+  color: #f5f3ff;
+}
+.market-bank-desk-table-wrap {
+  overflow: auto;
+  max-height: min(58dvh, 620px);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 12px;
+}
+.market-bank-desk-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+}
+.market-bank-desk-table th,
+.market-bank-desk-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.15);
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+}
+.market-bank-desk-table th {
+  position: sticky;
+  top: 0;
+  background: rgba(8, 12, 24, 0.96);
+  z-index: 1;
+}
+.market-bank-desk-table td.is-wrap {
+  white-space: normal;
+  min-width: 180px;
+}
+.market-bank-desk-dir-in {
+  color: #86efac;
+}
+.market-bank-desk-dir-out {
+  color: #fca5a5;
+}
+.market-bank-desk-empty {
+  margin: 12px 0;
+  color: #94a3b8;
+}
 .market-bank-hero-grid > li {
   display: flex;
   min-width: 0;
@@ -32012,7 +32100,8 @@ body:has(.faction-mgmt-denied-page) .site-footer {
   color: #fde68a;
 }
 @media (max-width: 700px) {
-  .market-bank-hero-grid {
+  .market-bank-hero-grid,
+  .market-bank-hero-grid.has-desk {
     grid-template-columns: 1fr;
     max-width: none;
   }

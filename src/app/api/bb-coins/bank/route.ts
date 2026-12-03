@@ -33,6 +33,14 @@ export async function GET(req: Request) {
   const gate = await requireMarketUser();
   if ("error" in gate) return gate.error;
   const url = new URL(req.url);
+  if (url.searchParams.get("view") === "desk") {
+    const { loadBankDesk } = await import("@/lib/bankDesk");
+    const desk = await loadBankDesk({ steamId: gate.user.steamId });
+    if (!desk.ok) {
+      return NextResponse.json(desk, { status: 403 });
+    }
+    return NextResponse.json(desk);
+  }
   const page = Number(url.searchParams.get("page") || "1");
   const payload = await getBankPayload({
     userId: gate.user.id,
