@@ -1,6 +1,6 @@
 import type { FactionBaseModuleKey } from "@/lib/factionBase";
 
-/** Визуальный ярус арта (площадка / низ / середина / макс). */
+/** Визуальный ярус (пусто / низ / середина / макс). */
 export type BaseArtTier = 0 | 1 | 2 | 3;
 
 export function baseArtTier(level: number, maxLevel: number): BaseArtTier {
@@ -16,21 +16,29 @@ export function baseArtTier(level: number, maxLevel: number): BaseArtTier {
     if (l <= 4) return 2;
     return 3;
   }
-  // 10 уровней (Казна)
   if (l <= 3) return 1;
   if (l <= 7) return 2;
   return 3;
 }
 
-export function baseTerrainUrl(): string {
-  return "/faction-base/terrain.jpg";
-}
-
-export function baseModuleArtUrl(
-  key: FactionBaseModuleKey | string,
-  tier: BaseArtTier,
-): string {
-  if (tier <= 0) return "/faction-base/modules/pad-t0.jpg";
-  const t = tier === 1 ? "t1" : tier === 2 ? "t2" : "t3";
-  return `/faction-base/modules/${key}-${t}.jpg`;
+/** Подписи отсеков казармы (ключ модуля → угол в разрезе). */
+export function baseBayLabel(key: FactionBaseModuleKey | string): string {
+  switch (key) {
+    case "farm":
+      return "Спальня";
+    case "wire":
+      return "Узел связи";
+    case "stash":
+      return "Оружейка";
+    case "vault":
+      return "Касса";
+    case "hq":
+      return "Штаб";
+    case "buy":
+      return "Приёмка";
+    case "sell":
+      return "Отгрузка";
+    default:
+      return String(key);
+  }
 }
