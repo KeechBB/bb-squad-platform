@@ -290,7 +290,7 @@ export function profilePatchUrl(
   const opt = BY_ID.get(id);
   if (!opt) return null;
   // nick-flat/ = hard binary cutouts, no baked bloom (idle flat; glow only on hover)
-  return `/bp-assets/nick-flat/${opt.file}?v=flat7`;
+  return `/bp-assets/nick-flat/${opt.file}?v=flat8`;
 }
 
 export function profilePatchTip(id: ProfilePatchId): string {

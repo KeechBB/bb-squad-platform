@@ -1717,7 +1717,7 @@ html:has(.public-rating-page) {
 .nick-patch-mark[data-patch-id="hw2-ak-pumpkin"]:hover .nick-patch-mark-art,
 .nick-patch-mark[data-patch-id="hw2-ak-pumpkin"]:focus-visible .nick-patch-mark-art,
 .nick-patch-mark[data-patch-id="hw2-ak-pumpkin"].is-active .nick-patch-mark-art {animation: none !important;
-  transform: scaleX(-1) scale(1.1);
+  transform: scale(1.1);
   
   opacity: 1;}
 .nick-patch-mark[data-patch-id="hw2-knife-hook"]:hover,
@@ -1741,7 +1741,7 @@ html:has(.public-rating-page) {
 }
 .nick-patch-mark[data-patch-id="creator-event-scar-lemon"] .nick-patch-mark-art,
 .nick-patch-mark[data-patch-id="creator-event-saiga-apple"] .nick-patch-mark-art {
-  transform: scaleX(-1);
+  transform: none;
   opacity: 1;
   filter: none !important;
   animation: none !important;
@@ -1752,7 +1752,7 @@ html:has(.public-rating-page) {
 .nick-patch-mark[data-patch-id="creator-event-saiga-apple"]:hover .nick-patch-mark-art,
 .nick-patch-mark[data-patch-id="creator-event-saiga-apple"]:focus-visible .nick-patch-mark-art,
 .nick-patch-mark[data-patch-id="creator-event-saiga-apple"].is-active .nick-patch-mark-art {animation: none !important;
-  transform: scaleX(-1) scale(1.08);
+  transform: scale(1.08);
   
   opacity: 1;}
 
@@ -1796,7 +1796,7 @@ html:has(.public-rating-page) {
 }
 .profile-patch-tile[data-patch-id^="creator-immortal-"]:hover .profile-patch-tile-art,
 .profile-patch-tile[data-patch-id^="creator-immortal-"]:focus-visible .profile-patch-tile-art,
-.profile-patch-tile[data-patch-id^="creator-immortal-"].is-selected .profile-patch-tile-art {transform: scaleX(-1) scale(1.04);
+.profile-patch-tile[data-patch-id^="creator-immortal-"].is-selected .profile-patch-tile-art {transform: scale(1.04);
   
   animation: none !important;}
 
@@ -1824,7 +1824,7 @@ html:has(.public-rating-page) {
 .nick-patch-mark[data-patch-id="creator-svd-faction-lord"].is-active .nick-patch-mark-art {animation: none !important;}
 .nick-patch-mark[data-patch-id="creator-svd-faction-lord"]:hover .nick-patch-mark-art,
 .nick-patch-mark[data-patch-id="creator-svd-faction-lord"]:focus-visible .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="creator-svd-faction-lord"].is-active .nick-patch-mark-art {transform: scaleX(-1) scale(1.08);}
+.nick-patch-mark[data-patch-id="creator-svd-faction-lord"].is-active .nick-patch-mark-art {transform: scale(1.08);}
 
 .nick-patch-mark[data-patch-id="creator-gp-drum-berry-lore"] {
   width: 168px;
@@ -1835,7 +1835,7 @@ html:has(.public-rating-page) {
 .nick-patch-mark[data-patch-id="creator-gp-drum-berry-lore"].is-active .nick-patch-mark-art {animation: none !important;}
 .nick-patch-mark[data-patch-id="creator-gp-drum-berry-lore"]:hover .nick-patch-mark-art,
 .nick-patch-mark[data-patch-id="creator-gp-drum-berry-lore"]:focus-visible .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="creator-gp-drum-berry-lore"].is-active .nick-patch-mark-art {transform: scaleX(-1) scale(1.08);}
+.nick-patch-mark[data-patch-id="creator-gp-drum-berry-lore"].is-active .nick-patch-mark-art {transform: scale(1.08);}
 
 .nick-patch-mark[data-patch-id="creator-rpg7-orchard-harvest"] {
   width: 168px;
@@ -1846,7 +1846,7 @@ html:has(.public-rating-page) {
 .nick-patch-mark[data-patch-id="creator-rpg7-orchard-harvest"].is-active .nick-patch-mark-art {animation: none !important;}
 .nick-patch-mark[data-patch-id="creator-rpg7-orchard-harvest"]:hover .nick-patch-mark-art,
 .nick-patch-mark[data-patch-id="creator-rpg7-orchard-harvest"]:focus-visible .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id="creator-rpg7-orchard-harvest"].is-active .nick-patch-mark-art {transform: scaleX(-1) scale(1.08);}
+.nick-patch-mark[data-patch-id="creator-rpg7-orchard-harvest"].is-active .nick-patch-mark-art {transform: scale(1.08);}
 
 .nick-patch-mark.nick-patch-bd-faction,
 .nick-patch-mark[data-patch-id^="bd-faction-"] {
@@ -1878,7 +1878,7 @@ html:has(.public-rating-page) {
 .nick-patch-mark.nick-patch-bd-faction.is-active .nick-patch-mark-art,
 .nick-patch-mark[data-patch-id^="bd-faction-"]:hover .nick-patch-mark-art,
 .nick-patch-mark[data-patch-id^="bd-faction-"]:focus-visible .nick-patch-mark-art,
-.nick-patch-mark[data-patch-id^="bd-faction-"].is-active .nick-patch-mark-art {transform: scaleX(-1) scale(1.05);
+.nick-patch-mark[data-patch-id^="bd-faction-"].is-active .nick-patch-mark-art {transform: scale(1.05);
   
   animation: none !important;}
 .nick-patch-mark.nick-patch-bd-faction::before,
@@ -2348,9 +2348,9 @@ html:has(.public-rating-page) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 220px;
+  width: 248px;
   /* hit-area must be real — height:0 + art pointer-events:none killed hover/tip */
-  height: 56px !important;
+  height: 64px !important;
   margin: 0 0 0 8px;
   padding: 0;
   vertical-align: middle;
@@ -2366,11 +2366,11 @@ html:has(.public-rating-page) {
   position: relative;
   left: auto;
   top: auto;
-  width: 220px;
-  height: 56px;
+  width: 248px;
+  height: 64px;
   margin-top: 0;
-  /* flat PNG: дуло влево */
-  transform: none;
+  /* flat PNG: дуло влево — никогда не зеркалить */
+  transform: none !important;
   pointer-events: none;
 }
 /* hover: scale + soft glow + tip (JS is-active), без зеркала */
@@ -27722,7 +27722,7 @@ body:has(.faction-page) .site-footer {
   filter:
     drop-shadow(0 0 8px rgba(147, 197, 253, 0.5))
     drop-shadow(0 0 16px rgba(37, 99, 235, 0.35));
-  transform: scaleX(-1);
+  transform: none;
 }
 .market-case-result.is-rare {
   border-color: rgba(96, 165, 250, 0.55);
@@ -27736,7 +27736,7 @@ body:has(.faction-page) .site-footer {
   filter:
     drop-shadow(0 0 8px rgba(255, 210, 120, 0.45))
     drop-shadow(0 0 18px rgba(180, 80, 40, 0.28));
-  transform: scaleX(-1);
+  transform: none;
 }
 .market-case-inspect-art img.is-bg {
   width: min(100%, 420px);
@@ -31479,6 +31479,38 @@ body:has(.faction-mgmt-denied-page) .site-footer {
 .nick-patch-mark[data-patch-id="creator-orange-phantom"].nick-patch-flat:hover .nick-patch-mark-art,
 .nick-patch-mark[data-patch-id="creator-orange-phantom"].nick-patch-flat:focus-visible .nick-patch-mark-art,
 .nick-patch-mark[data-patch-id="creator-orange-phantom"].nick-patch-flat.is-active .nick-patch-mark-art {
+  transform: scale(1.14) !important;
+}
+
+/* === NICK-FLAT ORIENTATION CANON: PNG дуло влево, CSS никогда не зеркалит === */
+.nick-patch-mark .nick-patch-mark-art,
+.nick-patch-mark[data-patch-id] .nick-patch-mark-art,
+.nick-patch-mark.nick-patch-flat .nick-patch-mark-art,
+.nick-patch-mark[data-patch-id="ny2027-arcana-m110-aurora"] .nick-patch-mark-art,
+.public-rating-bp-patch-test .public-rating-bp-patch-test-art,
+.public-rating-table-wrap .nick-patch-mark-art,
+.public-rating-table-wrap .public-rating-bp-patch-test-art,
+.cross-rating-table .nick-patch-mark-art,
+.admin-table.rating-like-cw .nick-patch-mark-art,
+.home-dock-col .nick-patch-mark .nick-patch-mark-art,
+.profile-patch-tile .profile-patch-tile-art {
+  transform: none !important;
+}
+.nick-patch-mark:hover .nick-patch-mark-art,
+.nick-patch-mark:focus-visible .nick-patch-mark-art,
+.nick-patch-mark.is-active .nick-patch-mark-art,
+.nick-patch-mark[data-patch-id]:hover .nick-patch-mark-art,
+.nick-patch-mark[data-patch-id]:focus-visible .nick-patch-mark-art,
+.nick-patch-mark[data-patch-id].is-active .nick-patch-mark-art,
+.nick-patch-mark.nick-patch-flat:hover .nick-patch-mark-art,
+.nick-patch-mark.nick-patch-flat:focus-visible .nick-patch-mark-art,
+.nick-patch-mark.nick-patch-flat.is-active .nick-patch-mark-art,
+.public-rating-table-wrap .nick-patch-mark:hover .nick-patch-mark-art,
+.public-rating-table-wrap .nick-patch-mark.is-active .nick-patch-mark-art,
+.cross-rating-table .nick-patch-mark:hover .nick-patch-mark-art,
+.cross-rating-table .nick-patch-mark.is-active .nick-patch-mark-art,
+.admin-table.rating-like-cw .nick-patch-mark:hover .nick-patch-mark-art,
+.admin-table.rating-like-cw .nick-patch-mark.is-active .nick-patch-mark-art {
   transform: scale(1.14) !important;
 }
 
