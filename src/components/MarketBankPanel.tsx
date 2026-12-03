@@ -127,7 +127,7 @@ const CREDIT_HELP = {
     "Быстрые BBC или $ без ожидания зарплаты",
     "Готовые пакеты: сумма, срок и % уже зафиксированы",
     "Своя сумма — банкир пришлёт оффер с процентом",
-    "BBC на личный баланс; $ у главы/зама — в казну фракции",
+    "BBC на личный; $ у главы/зама — выбор: личный или казна",
     "Можно вернуть всё досрочно одной кнопкой",
   ],
   minus: [
@@ -145,7 +145,7 @@ const DEPOSIT_HELP = {
     "Сумма своя в диапазоне пресета",
     "Тело сразу падает в кассу банка",
     "% начисляется к телу; в конце срока тело + % вернутся сами",
-    "Глава/зам могут класть $ из казны фракции",
+    "Глава/зам для $ выбирают: личный кошелёк или казна",
   ],
   minus: [
     "Деньги заморожены до конца срока",
@@ -182,6 +182,12 @@ export function MarketBankPanel() {
   );
   const [depCurrency, setDepCurrency] = useState<Currency>("BBC");
   const [depAmountStr, setDepAmountStr] = useState("10000");
+  const [depPayFrom, setDepPayFrom] = useState<"personal" | "treasury">(
+    "personal"
+  );
+  const [creditPayFrom, setCreditPayFrom] = useState<"personal" | "treasury">(
+    "personal"
+  );
   const [ledgerPage, setLedgerPage] = useState(1);
   const LEDGER_PAGE_SIZE = 10;
   const [modal, setModal] = useState<ModalKind>(null);
@@ -354,6 +360,10 @@ export function MarketBankPanel() {
                                     ? "Сумма вне диапазона пресета"
                                     : e === "treasury_low"
                                       ? "В казне фракции не хватает $"
+                                      : e === "treasury_bbc"
+                                        ? "Казна фракции только в $ — выбери $ или личный счёт"
+                                        : e === "no_faction"
+                                          ? "Нет фракции для казны"
                                       : e === "not_active"
                                         ? "Вклад уже закрыт"
                                         : e === "currency"
@@ -372,6 +382,9 @@ export function MarketBankPanel() {
     }
   }
 
+  const isFactionStaff =
+    factionSeat === "LEADER" || factionSeat === "DEPUTY";
+
   const openCreditModal = () => {
     setCustomMode(false);
     setSelectedRuleId(rates[0]?.id || null);
@@ -379,9 +392,13 @@ export function MarketBankPanel() {
       setCurrency(rates[0].currency);
       setAmountStr(String(rates[0].amount));
       setDaysStr(String(rates[0].days));
+      setCreditPayFrom(
+        rates[0].currency === "BD" && isFactionStaff ? "personal" : "personal"
+      );
     } else {
       setAmountStr("50000");
       setDaysStr("14");
+      setCreditPayFrom("personal");
     }
     setHelp(null);
     setModal("credit");
@@ -391,6 +408,7 @@ export function MarketBankPanel() {
     setDepPresetKey(depositPresets[0]?.key || "week");
     setDepCurrency("BBC");
     setDepAmountStr("10000");
+    setDepPayFrom("personal");
     setHelp(null);
     setModal("deposit");
   };
@@ -1065,6 +1083,7 @@ export function MarketBankPanel() {
                     setCurrency(r.currency);
                     setAmountStr(String(r.amount));
                     setDaysStr(String(r.days));
+                    if (r.currency !== "BD") setCreditPayFrom("personal");
                   }}
                 >
                   <strong>{r.title}</strong>
@@ -1095,9 +1114,11 @@ export function MarketBankPanel() {
                     Валюта
                     <select
                       value={currency}
-                      onChange={(e) =>
-                        setCurrency(e.target.value as Currency)
-                      }
+                      onChange={(e) => {
+                        const next = e.target.value as Currency;
+                        setCurrency(next);
+                        if (next !== "BD") setCreditPayFrom("personal");
+                      }}
                     >
                       <option value="BBC">BBC</option>
                       <option value="BD">$</option>
@@ -1122,6 +1143,24 @@ export function MarketBankPanel() {
                 </div>
               ) : null}
             </div>
+            {isFactionStaff && activeCurrency === "BD" ? (
+              <div className="market-bank-custom-row">
+                <label>
+                  Куда зачислить
+                  <select
+                    value={creditPayFrom}
+                    onChange={(e) =>
+                      setCreditPayFrom(
+                        e.target.value === "treasury" ? "treasury" : "personal"
+                      )
+                    }
+                  >
+                    <option value="personal">Личный кошелёк</option>
+                    <option value="treasury">Казна фракции</option>
+                  </select>
+                </label>
+              </div>
+            ) : null}
             {quote && (selectedRuleId || customMode) ? (
               <div className="market-bank-quote">
                 <p>
@@ -1157,6 +1196,16 @@ export function MarketBankPanel() {
                     </strong>
                   </p>
                 )}
+                <p>
+                  Счёт:{" "}
+                  <strong>
+                    {activeCurrency === "BD" &&
+                    isFactionStaff &&
+                    creditPayFrom === "treasury"
+                      ? "казна фракции"
+                      : "личный"}
+                  </strong>
+                </p>
               </div>
             ) : null}
             <div className="market-bd-buy-actions">
@@ -1186,6 +1235,10 @@ export function MarketBankPanel() {
                     days,
                     ruleId: customMode ? null : selectedRuleId,
                     custom: customMode,
+                    payFrom:
+                      activeCurrency === "BD" && isFactionStaff
+                        ? creditPayFrom
+                        : "personal",
                   });
                   if (ok) {
                     setModal(null);
@@ -1268,7 +1321,11 @@ export function MarketBankPanel() {
                 Валюта
                 <select
                   value={depCurrency}
-                  onChange={(e) => setDepCurrency(e.target.value as Currency)}
+                  onChange={(e) => {
+                    const next = e.target.value as Currency;
+                    setDepCurrency(next);
+                    if (next !== "BD") setDepPayFrom("personal");
+                  }}
                 >
                   <option value="BBC">BBC</option>
                   <option value="BD">$</option>
@@ -1282,6 +1339,22 @@ export function MarketBankPanel() {
                   inputMode="numeric"
                 />
               </label>
+              {isFactionStaff && depCurrency === "BD" ? (
+                <label>
+                  Откуда
+                  <select
+                    value={depPayFrom}
+                    onChange={(e) =>
+                      setDepPayFrom(
+                        e.target.value === "treasury" ? "treasury" : "personal"
+                      )
+                    }
+                  >
+                    <option value="personal">Личный кошелёк</option>
+                    <option value="treasury">Казна фракции</option>
+                  </select>
+                </label>
+              ) : null}
             </div>
             {depPreset ? (
               <div className="market-bank-quote">
@@ -1297,10 +1370,10 @@ export function MarketBankPanel() {
                 <p>
                   Источник:{" "}
                   <strong>
-                    {factionSeat === "LEADER" || factionSeat === "DEPUTY"
-                      ? depCurrency === "BD"
-                        ? "казна"
-                        : "личный"
+                    {isFactionStaff &&
+                    depCurrency === "BD" &&
+                    depPayFrom === "treasury"
+                      ? "казна фракции"
                       : "личный"}
                   </strong>
                 </p>
@@ -1325,6 +1398,10 @@ export function MarketBankPanel() {
                     presetKey: depPresetKey,
                     currency: depCurrency,
                     amount: Number(String(depAmountStr).replace(/\s/g, "")),
+                    payFrom:
+                      depCurrency === "BD" && isFactionStaff
+                        ? depPayFrom
+                        : "personal",
                   });
                   if (ok) setModal(null);
                 }}

@@ -292,6 +292,8 @@ export async function applyForCredit(opts: {
   ruleId?: string | null;
   /** Своя сумма/дни — банкир потом выставит % (оффер). */
   custom?: boolean;
+  /** Глава/зам + $: personal | treasury. BBC всегда personal. */
+  payFrom?: "personal" | "treasury" | null;
 }) {
   const rules = await listRateRules();
   const byId = findRateById(rules, opts.ruleId);
@@ -320,7 +322,18 @@ export async function applyForCredit(opts: {
   const q = quoteCredit({ amount, days, ratePct });
   const fac = await factionSeat(opts.userId);
   const staff = fac?.seat === "LEADER" || fac?.seat === "DEPUTY";
-  const payFrom = currency === "BD" && staff ? "treasury" : "personal";
+  const wantTreasury = opts.payFrom === "treasury";
+  // Казна фракции только в $. BBC — всегда личный кошелёк.
+  const payFrom =
+    currency === "BD" && staff && wantTreasury && fac?.factionId
+      ? "treasury"
+      : "personal";
+  if (opts.payFrom === "treasury" && payFrom !== "treasury") {
+    return {
+      ok: false as const,
+      error: currency !== "BD" ? "treasury_bbc" : "no_faction",
+    };
+  }
   const row = await prisma.bankCredit.create({
     data: {
       userId: opts.userId,
@@ -343,10 +356,12 @@ export async function applyForCredit(opts: {
     select: { nick: true, steamName: true, steamId: true },
   });
   const pack = rule?.title ? ` «${rule.title}»` : isCustom ? " (своя сумма)" : "";
+  const dest =
+    payFrom === "treasury" ? " · на казну" : staff && currency === "BD" ? " · на личный" : "";
   await writeActionLog({
     category: "bank",
     action: "bank_apply",
-    message: `${personLabel(actor || { steamId: opts.steamId })} подал заявку${pack} на ${amount.toLocaleString("ru-RU")} ${currency === "BD" ? BD_MARK : "BBC"} на ${days} дн.${isCustom ? " — ждёт % от банкира" : ` (${q.ratePct}%)`}`,
+    message: `${personLabel(actor || { steamId: opts.steamId })} подал заявку${pack} на ${amount.toLocaleString("ru-RU")} ${currency === "BD" ? BD_MARK : "BBC"} на ${days} дн.${isCustom ? " — ждёт % от банкира" : ` (${q.ratePct}%)`}${dest}`,
     actorId: opts.userId,
     actorNick: personLabel(actor || { steamId: opts.steamId }),
     meta: {
@@ -358,6 +373,7 @@ export async function applyForCredit(opts: {
       ruleId: rule?.id || null,
       title: rule?.title || null,
       customRequest: isCustom,
+      payFrom,
     },
   });
   return { ok: true as const, credit: serializeCredit(row) };

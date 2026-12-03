@@ -320,6 +320,8 @@ export async function openBankDeposit(opts: {
   presetKey: string;
   currency: BankCurrency;
   amount: number;
+  /** Глава/зам + $: personal | treasury. BBC всегда personal. */
+  payFrom?: "personal" | "treasury" | null;
 }) {
   if (!isPresetKey(opts.presetKey)) {
     return { ok: false as const, error: "preset" };
@@ -337,11 +339,17 @@ export async function openBankDeposit(opts: {
 
   const fac = await factionSeat(opts.userId);
   const staff = fac?.seat === "LEADER" || fac?.seat === "DEPUTY";
-  // Глава/зам: B$ с казны. BBC всегда с личного (у фракции нет BBC-казны).
+  const wantTreasury = opts.payFrom === "treasury";
+  // Казна фракции только в $. BBC — всегда с личного.
   const payFrom =
-    currency === "BD" && staff && fac?.factionId ? "treasury" : "personal";
-  if (payFrom === "treasury" && !fac?.factionId) {
-    return { ok: false as const, error: "no_faction" };
+    currency === "BD" && staff && wantTreasury && fac?.factionId
+      ? "treasury"
+      : "personal";
+  if (opts.payFrom === "treasury" && payFrom !== "treasury") {
+    return {
+      ok: false as const,
+      error: currency !== "BD" ? "treasury_bbc" : "no_faction",
+    };
   }
 
   if (currency === "BBC") {

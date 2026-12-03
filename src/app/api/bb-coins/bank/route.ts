@@ -81,6 +81,11 @@ export async function POST(req: Request) {
 
   if (action === "apply") {
     const currency = asCurrency(body.currency) || "BBC";
+    const payFromRaw = String(body.payFrom || "");
+    const payFrom =
+      payFromRaw === "treasury" || payFromRaw === "personal"
+        ? payFromRaw
+        : null;
     const res = await applyForCredit({
       userId: gate.user.id,
       steamId: gate.user.steamId,
@@ -89,6 +94,7 @@ export async function POST(req: Request) {
       days: Number(body.days),
       ruleId: body.ruleId != null ? String(body.ruleId) : null,
       custom: Boolean(body.custom),
+      payFrom,
     });
     if (!res.ok) {
       return NextResponse.json(res, { status: 400 });
@@ -215,12 +221,18 @@ export async function POST(req: Request) {
 
   if (action === "openDeposit") {
     const currency = asCurrency(body.currency) || "BBC";
+    const payFromRaw = String(body.payFrom || "");
+    const payFrom =
+      payFromRaw === "treasury" || payFromRaw === "personal"
+        ? payFromRaw
+        : null;
     const res = await openBankDeposit({
       userId: gate.user.id,
       steamId: gate.user.steamId,
       presetKey: String(body.presetKey || ""),
       currency,
       amount: Number(body.amount),
+      payFrom,
     });
     if (!res.ok) {
       return NextResponse.json(res, { status: 400 });
