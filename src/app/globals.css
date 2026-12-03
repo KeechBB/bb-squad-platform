@@ -31533,6 +31533,148 @@ body:has(.faction-mgmt-denied-page) .site-footer {
   transform: scale(1.14) !important;
 }
 
+.market-tabs button.market-tab-my-pay {
+  margin-left: auto;
+  border-color: rgba(52, 211, 153, 0.45);
+  background: rgba(6, 78, 59, 0.45);
+  color: #d1fae5;
+  font-weight: 800;
+}
+.market-tabs button.market-tab-my-pay:hover {
+  border-color: rgba(52, 211, 153, 0.85);
+  background: rgba(4, 120, 87, 0.55);
+  color: #ecfdf5;
+}
+.market-my-pay-modal .market-my-pay-panel {
+  width: min(1180px, 96vw);
+  max-height: min(90dvh, 920px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.market-my-pay-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+.market-my-pay-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.market-my-pay-summary span {
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.55);
+  font-weight: 700;
+  font-size: 0.86rem;
+}
+.market-my-pay-summary .is-in {
+  color: #86efac;
+  border-color: rgba(52, 211, 153, 0.35);
+}
+.market-my-pay-summary .is-out {
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.35);
+}
+.market-my-pay-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: end;
+}
+.market-my-pay-tools label {
+  display: grid;
+  gap: 4px;
+  font-size: 0.78rem;
+  color: #94a3b8;
+}
+.market-my-pay-tools input,
+.market-my-pay-tools select {
+  min-width: 140px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(8, 12, 24, 0.85);
+  color: #e2e8f0;
+}
+.market-my-pay-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.market-my-pay-filters button {
+  appearance: none;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.65);
+  color: #e2e8f0;
+  border-radius: 999px;
+  padding: 8px 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.market-my-pay-filters button.is-on {
+  border-color: rgba(52, 211, 153, 0.65);
+  background: rgba(6, 95, 70, 0.45);
+  color: #ecfdf5;
+}
+.market-my-pay-table-wrap {
+  flex: 1 1 auto;
+  min-height: 280px;
+  max-height: min(52dvh, 560px);
+  overflow: auto;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 12px;
+}
+.market-my-pay-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+.market-my-pay-table th,
+.market-my-pay-table td {
+  padding: 9px 11px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+}
+.market-my-pay-table th {
+  position: sticky;
+  top: 0;
+  background: rgba(8, 12, 24, 0.96);
+  z-index: 1;
+}
+.market-my-pay-table td.is-wrap {
+  white-space: normal;
+  min-width: 220px;
+}
+.market-my-pay-in {
+  color: #86efac;
+  font-weight: 700;
+}
+.market-my-pay-out {
+  color: #fca5a5;
+  font-weight: 700;
+}
+.market-my-pay-pager {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: flex-end;
+}
+@media (max-width: 720px) {
+  .market-tabs button.market-tab-my-pay {
+    margin-left: 0;
+    width: 100%;
+  }
+}
+
 .market-tabs button.market-tab-bank {
   border: 1px solid rgba(251, 191, 36, 0.55);
   color: #fef3c7;

@@ -1204,7 +1204,15 @@ async function settlePendingSpin(
       });
       credited = creditedRes.ok;
     } else if (amt > 0 && result.sellCurrency === "BD") {
-      const creditedRes = await creditPersonalBd({ userId: row.userId, amount: amt });
+      const creditedRes = await creditPersonalBd({
+        userId: row.userId,
+        amount: amt,
+        kind: "case_drop",
+        note: jackpotHit
+          ? `Джекпот из кейса «${def.name}»: +${amt.toLocaleString("ru-RU")} $`
+          : `Дроп из кейса «${def.name}»: +${amt.toLocaleString("ru-RU")} $`,
+        ref: `${def.id}:${result.itemId || "bd"}:${row.id}`,
+      });
       credited = creditedRes.ok;
     }
     if (jackpotHit && !credited) {
@@ -1444,6 +1452,9 @@ export async function openMarketCase(opts: {
       const debBd = await debitPersonalBd({
         userId: opts.userId,
         amount: payBd,
+        kind: "case_open",
+        note: `Кейс ALL IN «${def.name}» (−${payBd.toLocaleString("ru-RU")} $)`,
+        ref: `casebd:${opts.userId}:${Date.now()}`,
       });
       if (!debBd.ok) {
         // Откат BBC, если $ не списались.

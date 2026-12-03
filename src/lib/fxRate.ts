@@ -418,6 +418,9 @@ export async function exchangeCurrency(opts: {
     const cred = await creditPersonalBd({
       userId: opts.userId,
       amount: gotBd,
+      kind: "fx_exchange",
+      note: `Обмен: +${gotBd.toLocaleString("ru-RU")} $ за BBC`,
+      ref,
     });
     if (!cred.ok) {
       await creditBbCoins({
@@ -480,6 +483,9 @@ export async function exchangeCurrency(opts: {
   const debBd = await debitPersonalBd({
     userId: opts.userId,
     amount: spentBd,
+    kind: "fx_exchange",
+    note: `Обмен: −${spentBd.toLocaleString("ru-RU")} ${BD_MARK} → BBC`,
+    ref,
   });
   if (!debBd.ok) return { ok: false, error: debBd.error };
   const credBbc = await creditBbCoins({
@@ -490,7 +496,13 @@ export async function exchangeCurrency(opts: {
     note: `Обмен: −${spentBd.toLocaleString("ru-RU")} ${BD_MARK} → +${gotBbc.toLocaleString("ru-RU")} BBC · налог ${taxBd.toLocaleString("ru-RU")} ${BD_MARK} (курс ${supply.rate})`,
   });
   if (!credBbc.ok) {
-    await creditPersonalBd({ userId: opts.userId, amount: spentBd });
+    await creditPersonalBd({
+      userId: opts.userId,
+      amount: spentBd,
+      kind: "fx_exchange_rollback",
+      note: "Откат обмена валюты",
+      ref: `${ref}:rb`,
+    });
     return { ok: false, error: "credit_bbc" };
   }
   const taxPool = await creditFxTax({ bd: taxBd });

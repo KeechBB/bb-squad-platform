@@ -391,7 +391,13 @@ export async function openBankDeposit(opts: {
       };
     }
   } else {
-    const deb = await debitPersonalBd({ userId: opts.userId, amount });
+    const deb = await debitPersonalBd({
+      userId: opts.userId,
+      amount,
+      kind: "bank_deposit",
+      note: `Вклад банка «${preset.title}» (−${amount.toLocaleString("ru-RU")} $)`,
+      ref: `bdep:${opts.userId}:${Date.now()}`,
+    });
     if (!deb.ok) {
       return {
         ok: false as const,
@@ -488,7 +494,13 @@ async function payoutFromBankToHolder(opts: {
     }
     return { ok: true };
   }
-  const cred = await creditPersonalBd({ userId: opts.userId, amount });
+  const cred = await creditPersonalBd({
+    userId: opts.userId,
+    amount,
+    kind: opts.bbcKind,
+    note: opts.note,
+    ref: opts.bdSourceKey,
+  });
   if (!cred.ok) {
     await creditBank(opts.currency, amount);
     return { ok: false, error: "credit" };

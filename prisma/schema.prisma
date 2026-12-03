@@ -142,6 +142,7 @@ model User {
   auctionBidsPlaced          FactionAuctionBid[] @relation("AuctionBidder")
   bbCoinTxs                  BbCoinTx[]
   bbCoinOrders               BbCoinOrder[]
+  personalBdTxs              PersonalBdTx[]
   bankCredits                BankCredit[]
   bankReviews                BankCredit[] @relation("BankReviewer")
   bankDeposits               BankDeposit[]
@@ -224,6 +225,25 @@ model BbCoinTx {
   /// tournament_grant | purchase | admin | market | spend
   kind         String
   /// Ключ идемпотентности внутри kind (напр. tournamentId)
+  ref          String?
+  note         String?
+  createdAt    DateTime @default(now())
+
+  @@unique([userId, kind, ref])
+  @@index([userId, createdAt])
+  @@index([kind, createdAt])
+}
+
+/// Журнал личного Черничного доллара (как BbCoinTx для BBC).
+model PersonalBdTx {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// +зачисление / −списание
+  delta        Int
+  balanceAfter Int
+  /// transfer_in | transfer_out | transfer_fee | salary_in | case_open | bank_* | market_* | …
+  kind         String
   ref          String?
   note         String?
   createdAt    DateTime @default(now())

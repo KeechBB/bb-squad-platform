@@ -15,6 +15,7 @@ import { MarketBdGiftModal } from "@/components/MarketBdGiftModal";
 import { MarketCurrencyExchangeModal } from "@/components/MarketCurrencyExchangeModal";
 import { MarketCasesPanel } from "@/components/MarketCasesPanel";
 import { MarketBankPanel } from "@/components/MarketBankPanel";
+import { MarketMyPaymentsModal } from "@/components/MarketMyPaymentsModal";
 import {
   CASES_TRAINING_LOCK_MSG,
   isCasesClosedForTraining,
@@ -147,6 +148,7 @@ export function MarketplaceClient({ loggedIn, steamId = null }: Props) {
   const [canSpendBd, setCanSpendBd] = useState(false);
   const [bdTransferOpen, setBdTransferOpen] = useState(false);
   const [bdGiftOpen, setBdGiftOpen] = useState(false);
+  const [myPaymentsOpen, setMyPaymentsOpen] = useState(false);
   const [exchangeOpen, setExchangeOpen] = useState(false);
   const [factionMembers, setFactionMembers] = useState<FactionMarketMember[]>(
     []
@@ -860,7 +862,19 @@ export function MarketplaceClient({ loggedIn, steamId = null }: Props) {
                 {t.label}
               </button>
             ))}
+            <button
+              type="button"
+              className="market-tab-my-pay"
+              onClick={() => setMyPaymentsOpen(true)}
+            >
+              История моих платежей
+            </button>
           </nav>
+
+          <MarketMyPaymentsModal
+            open={myPaymentsOpen}
+            onClose={() => setMyPaymentsOpen(false)}
+          />
 
           {msg ? <p className="market-ok">{msg}</p> : null}
           {err ? <p className="market-err">{err}</p> : null}

@@ -138,6 +138,9 @@ export async function chargeMarketBuy(opts: {
   const debited = await debitPersonalBd({
     userId: opts.userId,
     amount: price.buy,
+    kind: "market_buy",
+    note: `Покупка на площадке (−${price.buy.toLocaleString("ru-RU")} $)`,
+    ref: `mbuy:${price.itemId}:${Date.now()}`,
   });
   if (!debited.ok) return { ok: false, error: debited.error };
   invalidateFxSupplyCache();
@@ -209,6 +212,9 @@ export async function creditMarketSell(opts: {
   const credited = await creditPersonalBd({
     userId: opts.userId,
     amount: price.sell,
+    kind: "market_sell",
+    note,
+    ref: `msell:${price.itemId}:${Date.now()}`,
   });
   if (!credited.ok) {
     await opts.rollback();

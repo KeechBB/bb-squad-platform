@@ -257,25 +257,83 @@ export async function getPersonalBdBalance(userId: string): Promise<number> {
 export async function creditPersonalBd(opts: {
   userId: string;
   amount: number;
+  kind?: string;
+  note?: string | null;
+  ref?: string | null;
 }): Promise<{ ok: true; balance: number } | { ok: false; error: string }> {
   const amount = Math.trunc(opts.amount);
   if (amount < 1) return { ok: false, error: "zero" };
-  const u = await prisma.user.update({
-    where: { id: opts.userId },
-    data: { blueberryBalance: { increment: amount } },
-    select: { blueberryBalance: true },
-  });
-  return { ok: true, balance: Math.max(0, u.blueberryBalance || 0) };
+  const kind = String(opts.kind || "credit").slice(0, 64);
+  const ref =
+    opts.ref == null || opts.ref === "" ? null : String(opts.ref).slice(0, 120);
+  try {
+    const balance = await prisma.$transaction(async (tx) => {
+      if (ref) {
+        const exists = await tx.personalBdTx.findUnique({
+          where: { userId_kind_ref: { userId: opts.userId, kind, ref } },
+        });
+        if (exists) {
+          const u = await tx.user.findUnique({
+            where: { id: opts.userId },
+            select: { blueberryBalance: true },
+          });
+          return Math.max(0, u?.blueberryBalance || 0);
+        }
+      }
+      const u = await tx.user.update({
+        where: { id: opts.userId },
+        data: { blueberryBalance: { increment: amount } },
+        select: { blueberryBalance: true },
+      });
+      const next = Math.max(0, u.blueberryBalance || 0);
+      await tx.personalBdTx.create({
+        data: {
+          userId: opts.userId,
+          delta: amount,
+          balanceAfter: next,
+          kind,
+          ref,
+          note: opts.note || null,
+        },
+      });
+      return next;
+    });
+    return { ok: true, balance };
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "";
+    if (msg.includes("Unique constraint")) {
+      return { ok: true, balance: await getPersonalBdBalance(opts.userId) };
+    }
+    return { ok: false, error: "credit" };
+  }
 }
 
 export async function debitPersonalBd(opts: {
   userId: string;
   amount: number;
+  kind?: string;
+  note?: string | null;
+  ref?: string | null;
 }): Promise<{ ok: true; balance: number } | { ok: false; error: string }> {
   const amount = Math.trunc(opts.amount);
   if (amount < 1) return { ok: false, error: "zero" };
+  const kind = String(opts.kind || "debit").slice(0, 64);
+  const ref =
+    opts.ref == null || opts.ref === "" ? null : String(opts.ref).slice(0, 120);
   try {
     const balance = await prisma.$transaction(async (tx) => {
+      if (ref) {
+        const exists = await tx.personalBdTx.findUnique({
+          where: { userId_kind_ref: { userId: opts.userId, kind, ref } },
+        });
+        if (exists) {
+          const u = await tx.user.findUnique({
+            where: { id: opts.userId },
+            select: { blueberryBalance: true },
+          });
+          return Math.max(0, u?.blueberryBalance || 0);
+        }
+      }
       const updated = await tx.user.updateMany({
         where: { id: opts.userId, blueberryBalance: { gte: amount } },
         data: { blueberryBalance: { decrement: amount } },
@@ -285,12 +343,26 @@ export async function debitPersonalBd(opts: {
         where: { id: opts.userId },
         select: { blueberryBalance: true },
       });
-      return Math.max(0, u?.blueberryBalance || 0);
+      const next = Math.max(0, u?.blueberryBalance || 0);
+      await tx.personalBdTx.create({
+        data: {
+          userId: opts.userId,
+          delta: -amount,
+          balanceAfter: next,
+          kind,
+          ref,
+          note: opts.note || null,
+        },
+      });
+      return next;
     });
     return { ok: true, balance };
   } catch (e) {
     const msg = e instanceof Error ? e.message : "";
     if (msg === "insufficient") return { ok: false, error: "insufficient" };
+    if (msg.includes("Unique constraint")) {
+      return { ok: true, balance: await getPersonalBdBalance(opts.userId) };
+    }
     return { ok: false, error: "debit" };
   }
 }
@@ -374,9 +446,20 @@ export async function giftFactionBdToMember(opts: {
         data: { blueberryBalance: { increment: amount } },
         select: { blueberryBalance: true },
       });
+      const recipBal = Math.max(0, recipient.blueberryBalance || 0);
+      await tx.personalBdTx.create({
+        data: {
+          userId: opts.toUserId,
+          delta: amount,
+          balanceAfter: recipBal,
+          kind: toSelf ? "treasury_withdraw" : "treasury_gift",
+          ref: sourceKey,
+          note,
+        },
+      });
       return {
         factionBalance: Math.max(0, f?.blueberryBalance || 0),
-        recipientPersonalBalance: Math.max(0, recipient.blueberryBalance || 0),
+        recipientPersonalBalance: recipBal,
       };
     });
     return {
@@ -439,14 +522,25 @@ export async function depositPersonalBdToTreasury(opts: {
         data: { blueberryBalance: { increment: amount } },
         select: { blueberryBalance: true },
       });
+      const note = `Взнос ${amount.toLocaleString("ru-RU")} ${BD_MARK} в казну с личного`;
       await tx.factionLedgerEntry.create({
         data: {
           factionId: ctx.factionId,
           amount,
           kind: "officer_deposit",
           sourceKey,
-          note: `Взнос ${amount.toLocaleString("ru-RU")} ${BD_MARK} в казну с личного`,
+          note,
           userId: opts.actorUserId,
+        },
+      });
+      await tx.personalBdTx.create({
+        data: {
+          userId: opts.actorUserId,
+          delta: -amount,
+          balanceAfter: nextPersonal,
+          kind: "treasury_deposit",
+          ref: sourceKey,
+          note,
         },
       });
       return {
@@ -559,6 +653,9 @@ export async function transferPersonalBd(opts: {
   const feeBd = bdTransferFeeAmount(amount, feePct);
   const totalDebit = amount + feeBd;
 
+  const stamp = Date.now();
+  const toNick = target.user.nick || "—";
+  const toFactionName = target.faction.name || "—";
   try {
     const result = await prisma.$transaction(async (tx) => {
       const updated = await tx.user.updateMany({
@@ -585,9 +682,44 @@ export async function transferPersonalBd(opts: {
           update: { blueberryBalance: { increment: feeBd } },
         });
       }
+      const senderBal = Math.max(0, sender?.blueberryBalance || 0);
+      const recipBal = Math.max(0, recipient.blueberryBalance || 0);
+      // Журнал: перевод и комиссия отдельно (для фильтра «комиссии»).
+      await tx.personalBdTx.create({
+        data: {
+          userId: opts.actorUserId,
+          delta: -amount,
+          balanceAfter: senderBal,
+          kind: "transfer_out",
+          ref: `tout:${opts.toUserId}:${stamp}`,
+          note: `Перевод ${amount.toLocaleString("ru-RU")} $ → ${toNick} (${toFactionName})`,
+        },
+      });
+      if (feeBd > 0) {
+        await tx.personalBdTx.create({
+          data: {
+            userId: opts.actorUserId,
+            delta: -feeBd,
+            balanceAfter: senderBal,
+            kind: "transfer_fee",
+            ref: `tfee:${opts.toUserId}:${stamp}`,
+            note: `Комиссия за перевод ${feePct}% → банк (${feeBd.toLocaleString("ru-RU")} $)`,
+          },
+        });
+      }
+      await tx.personalBdTx.create({
+        data: {
+          userId: opts.toUserId,
+          delta: amount,
+          balanceAfter: recipBal,
+          kind: "transfer_in",
+          ref: `tin:${opts.actorUserId}:${stamp}`,
+          note: `Перевод ${amount.toLocaleString("ru-RU")} $ от игрока`,
+        },
+      });
       return {
-        personalBdBalance: Math.max(0, sender?.blueberryBalance || 0),
-        recipientPersonalBalance: Math.max(0, recipient.blueberryBalance || 0),
+        personalBdBalance: senderBal,
+        recipientPersonalBalance: recipBal,
       };
     });
     if (feeBd > 0) invalidateFxSupplyCache();
@@ -600,8 +732,8 @@ export async function transferPersonalBd(opts: {
       totalDebit,
       sameFaction,
       toUserId: opts.toUserId,
-      toNick: target.user.nick || "—",
-      toFactionName: target.faction.name || "—",
+      toNick,
+      toFactionName,
     };
   } catch (e) {
     const msg = e instanceof Error ? e.message : "";

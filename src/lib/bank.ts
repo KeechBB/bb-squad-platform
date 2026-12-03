@@ -501,6 +501,9 @@ async function activateApprovedCredit(opts: {
       const cred = await creditPersonalBd({
         userId: row.userId,
         amount: row.amount,
+        kind: "bank_loan",
+        note: `Кредит банка +${row.amount.toLocaleString("ru-RU")} $`,
+        ref: `loan:${row.id}`,
       });
       if (!cred.ok) {
         await creditBank("BD", row.amount);
@@ -685,7 +688,13 @@ async function takePayment(row: {
     });
     if (!d.ok) return { ok: false as const, error: d.error };
   } else {
-    const d = await debitPersonalBd({ userId: row.userId, amount });
+    const d = await debitPersonalBd({
+      userId: row.userId,
+      amount,
+      kind: "bank_payment",
+      note: `Платёж по кредиту ${amount.toLocaleString("ru-RU")} $`,
+      ref: `pay:${row.id}:${todayYmdMsk()}`,
+    });
     if (!d.ok) return { ok: false as const, error: d.error };
   }
   await creditBank(row.currency === "BD" ? "BD" : "BBC", amount);
@@ -1058,7 +1067,13 @@ export async function bankerTransfer(opts: {
       });
       if (!d.ok) return d;
     } else {
-      const d = await debitPersonalBd({ userId: opts.userId, amount });
+      const d = await debitPersonalBd({
+        userId: opts.userId,
+        amount,
+        kind: "bank_deposit",
+        note: `Взнос в банк ${amount.toLocaleString("ru-RU")} $`,
+        ref: `dep:${Date.now()}`,
+      });
       if (!d.ok) return d;
     }
     await creditBank(opts.currency, amount);
@@ -1078,7 +1093,13 @@ export async function bankerTransfer(opts: {
         return c;
       }
     } else {
-      const c = await creditPersonalBd({ userId: opts.userId, amount });
+      const c = await creditPersonalBd({
+        userId: opts.userId,
+        amount,
+        kind: "bank_withdraw",
+        note: `Снятие с банка ${amount.toLocaleString("ru-RU")} $`,
+        ref: `wd:${Date.now()}`,
+      });
       if (!c.ok) {
         await creditBank("BD", amount);
         return c;
