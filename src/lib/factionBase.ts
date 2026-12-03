@@ -1,0 +1,163 @@
+/**
+ * База фракции (Tarkov-like). Каталог построек + цены + локальный стейт уровней.
+ * Сейчас используется тестовой «Норой»; позже — любой фракции.
+ */
+import { promises as fs } from "fs";
+import path from "path";
+import { BD_MARK } from "@/lib/blueberryDollar";
+import { SECRET_FACTION_SLUG } from "@/lib/secretFaction";
+
+export type FactionBaseModuleKey =
+  | "farm"
+  | "wire"
+  | "stash"
+  | "vault"
+  | "hq"
+  | "buy"
+  | "sell";
+
+export type FactionBaseModuleDef = {
+  key: FactionBaseModuleKey;
+  name: string;
+  maxLevel: number;
+  /** Кратко на карточке */
+  blurb: string;
+  /** Эффект на уровне L (1..max) */
+  effectAt: (level: number) => string;
+  /** Стоимость перехода на уровень L (1..max) */
+  costTo: (level: number) => number;
+  /** Позиция на схеме (% left/top) */
+  x: number;
+  y: number;
+};
+
+/** Черновые цены — специально тяжело. */
+export const FACTION_BASE_MODULES: FactionBaseModuleDef[] = [
+  {
+    key: "farm",
+    name: "Ферма",
+    maxLevel: 5,
+    blurb: "Буст гринда TR в казну",
+    x: 18,
+    y: 28,
+    effectAt: (l) => `+${l * 5}% к гринду игроков за тренировку`,
+    costTo: (l) => [0, 400_000, 900_000, 1_800_000, 3_500_000, 7_000_000][l] || 0,
+  },
+  {
+    key: "wire",
+    name: "Провод",
+    maxLevel: 5,
+    blurb: "Комиссия переводов ↓",
+    x: 42,
+    y: 18,
+    effectAt: (l) =>
+      `Комиссия перевода для членов: ${Math.max(0, 5 - l)}% (было 5%)`,
+    costTo: (l) => [0, 300_000, 700_000, 1_400_000, 2_800_000, 5_500_000][l] || 0,
+  },
+  {
+    key: "stash",
+    name: "Схрон",
+    maxLevel: 5,
+    blurb: "Скидка на кейсы",
+    x: 68,
+    y: 24,
+    effectAt: (l) => `−${l * 5}% к цене кейсов для участников фракции`,
+    costTo: (l) => [0, 350_000, 800_000, 1_600_000, 3_200_000, 6_500_000][l] || 0,
+  },
+  {
+    key: "vault",
+    name: "Казна",
+    maxLevel: 10,
+    blurb: "Пассив в 12:00 МСК",
+    x: 48,
+    y: 48,
+    effectAt: (l) =>
+      `+${(l * 50_000).toLocaleString("ru-RU")} ${BD_MARK} в казну каждый день в 12:00 МСК`,
+    costTo: (l) =>
+      [
+        0, 1_500_000, 2_500_000, 4_000_000, 6_500_000, 10_000_000, 15_000_000,
+        22_000_000, 32_000_000, 45_000_000, 65_000_000,
+      ][l] || 0,
+  },
+  {
+    key: "hq",
+    name: "Штаб",
+    maxLevel: 3,
+    blurb: "Grace гонки",
+    x: 22,
+    y: 62,
+    effectAt: (l) => `+${l * 8} ч на выбор игрока при провале гонки`,
+    costTo: (l) => [0, 800_000, 2_000_000, 5_000_000][l] || 0,
+  },
+  {
+    key: "buy",
+    name: "Скупка",
+    maxLevel: 5,
+    blurb: "Скидка покупок на ТП",
+    x: 72,
+    y: 58,
+    effectAt: (l) => `−${l * 2}% к цене покупки на торговой площадке`,
+    costTo: (l) => [0, 500_000, 1_100_000, 2_200_000, 4_500_000, 9_000_000][l] || 0,
+  },
+  {
+    key: "sell",
+    name: "Лавка",
+    maxLevel: 5,
+    blurb: "Наценка продаж на ТП",
+    x: 38,
+    y: 76,
+    effectAt: (l) => `+${l * 2}% к цене продажи на торговой площадке`,
+    costTo: (l) => [0, 500_000, 1_100_000, 2_200_000, 4_500_000, 9_000_000][l] || 0,
+  },
+];
+
+export type FactionBaseLevels = Record<FactionBaseModuleKey, number>;
+
+export function emptyBaseLevels(): FactionBaseLevels {
+  return {
+    farm: 0,
+    wire: 0,
+    stash: 0,
+    vault: 0,
+    hq: 0,
+    buy: 0,
+    sell: 0,
+  };
+}
+
+function statePath(slug: string): string {
+  const root = process.env.FACTION_BASE_DIR || path.join(process.cwd(), "data", "faction-base");
+  return path.join(root, `${slug}.json`);
+}
+
+export async function readBaseLevels(slug: string): Promise<FactionBaseLevels> {
+  const base = emptyBaseLevels();
+  try {
+    const raw = await fs.readFile(statePath(slug), "utf8");
+    const parsed = JSON.parse(raw) as Partial<FactionBaseLevels>;
+    for (const m of FACTION_BASE_MODULES) {
+      const n = Math.max(0, Math.min(m.maxLevel, Math.round(Number(parsed[m.key]) || 0)));
+      base[m.key] = n;
+    }
+  } catch {
+    /* missing = all zero */
+  }
+  return base;
+}
+
+export async function writeBaseLevels(slug: string, levels: FactionBaseLevels): Promise<void> {
+  const file = statePath(slug);
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  await fs.writeFile(tmp, JSON.stringify(levels, null, 2), "utf8");
+  await fs.rename(tmp, file);
+}
+
+export function moduleByKey(key: string): FactionBaseModuleDef | null {
+  return FACTION_BASE_MODULES.find((m) => m.key === key) || null;
+}
+
+/** Дефолтный slug тестовой базы. */
+export function labBaseSlug(): string {
+  return SECRET_FACTION_SLUG;
+}

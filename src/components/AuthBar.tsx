@@ -8,6 +8,7 @@ import { setVisibleInterval } from "@/lib/visibleInterval";
 import { PlayerSearch } from "@/components/PlayerSearch";
 import { NotificationsBell } from "@/components/NotificationsBell";
 import { CwBookButton } from "@/components/CwBookButton";
+import { SecretBaseNavButton } from "@/components/SecretBaseNavButton";
 import { isMobileLayout } from "@/lib/mobileLayout";
 
 function DiscordHeaderLink() {
@@ -148,6 +149,7 @@ export function AuthBar() {
 
   return (
     <div className="auth-bar">
+      {session.user.profileComplete ? <SecretBaseNavButton /> : null}
       {admin && session.user.profileComplete ? <CwBookButton /> : null}
       {session.user.profileComplete ? <NotificationsBell /> : null}
       <DiscordHeaderLink />

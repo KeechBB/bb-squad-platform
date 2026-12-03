@@ -1,0 +1,33 @@
+/**
+ * Скрытая тестовая фракция «Нора» — только для Keech (SUPER_ADMIN).
+ * Не в СРИ / гонке / публичных списках; страница /base и /factions/nora — 404 для остальных.
+ */
+import { isBuiltinSuperAdmin } from "@/lib/admin";
+
+export const SECRET_FACTION_NAME = "Нора";
+export const SECRET_FACTION_SLUG = "nora";
+export const SECRET_FACTION_LOGO = "/faction-base/nora-logo.jpg";
+/** Тестовая казна, чтобы кликать апгрейды. */
+export const SECRET_FACTION_SEED_BD = 50_000_000;
+
+export function isSecretFactionSlug(slug: string | null | undefined): boolean {
+  return String(slug || "").trim().toLowerCase() === SECRET_FACTION_SLUG;
+}
+
+export function isSecretFactionName(name: string | null | undefined): boolean {
+  return String(name || "").trim() === SECRET_FACTION_NAME;
+}
+
+export function canAccessSecretFaction(steamId: string | null | undefined): boolean {
+  return isBuiltinSuperAdmin(steamId);
+}
+
+/** Prisma where: исключить скрытую фракцию из любых публичных выборок. */
+export function excludeSecretFactionWhere<T extends Record<string, unknown>>(
+  where: T = {} as T,
+): T & { slug?: { not: string } } {
+  return {
+    ...where,
+    slug: { not: SECRET_FACTION_SLUG },
+  };
+}

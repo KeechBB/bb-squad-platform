@@ -12,6 +12,7 @@ import { mskDayBoundsUtc } from "@/lib/squadHits";
 import { mskParts } from "@/lib/squadSessions";
 import { rollingMainRoleWindow } from "@/lib/mainRoleWindow";
 import { trainingKitHoursByUserIds } from "@/lib/squadRoles";
+import { SECRET_FACTION_SLUG } from "@/lib/secretFaction";
 
 const LIVE_ROLE: Record<string, "rifleman" | "medic" | "lat"> = {
   Стрелок: "rifleman",
@@ -205,7 +206,7 @@ export async function factionWeekBoard(
 ): Promise<{ week: string; rows: FactionWeekRow[] }> {
   const week = rollingLast7Days();
   const factions = await prisma.faction.findMany({
-    where: { clanId },
+    where: { clanId, slug: { not: SECRET_FACTION_SLUG } },
     orderBy: { name: "asc" },
     include: {
       members: {
@@ -502,7 +503,7 @@ export async function factionGrowthBoard(factionId: string): Promise<FactionGrow
 
 export async function clanFactionPicks(clanId: string) {
   const factions = await prisma.faction.findMany({
-    where: { clanId },
+    where: { clanId, slug: { not: SECRET_FACTION_SLUG } },
     orderBy: { name: "asc" },
     select: { id: true, slug: true, name: true },
   });
@@ -647,7 +648,7 @@ export async function factionRatingsBoard(clanId: string): Promise<{
 }> {
   const week = rollingLast7Days();
   const factions = await prisma.faction.findMany({
-    where: { clanId },
+    where: { clanId, slug: { not: SECRET_FACTION_SLUG } },
     orderBy: { name: "asc" },
     include: {
       members: {

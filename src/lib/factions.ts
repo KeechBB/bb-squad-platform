@@ -214,6 +214,11 @@ export async function loadFactionView(slug: string, steamId: string | null) {
   if (!faction || !isBlackberryClan(faction.clan)) return { error: "notfound" as const };
 
   const keech = Boolean(steamId && isBuiltinSuperAdmin(steamId));
+  // Скрытая «Нора» — 404 для всех, кроме Keech.
+  const { isSecretFactionSlug } = await import("@/lib/secretFaction");
+  if (isSecretFactionSlug(faction.slug) && !keech) {
+    return { error: "notfound" as const };
+  }
   const me = steamId
     ? await prisma.user.findUnique({
         where: { steamId },
