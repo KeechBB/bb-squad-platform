@@ -1,9 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import type { FactionBaseModuleKey } from "@/lib/factionBase";
-import { FactionBaseScene } from "@/components/FactionBaseScene";
 
 type ModuleCard = {
   key: FactionBaseModuleKey;
@@ -11,11 +10,31 @@ type ModuleCard = {
   blurb: string;
   maxLevel: number;
   level: number;
-  x: number;
-  y: number;
   currentEffect: string;
   nextEffect: string | null;
   nextCost: number | null;
+  invested: number;
+  remainingToMax: number;
+};
+
+type Summary = {
+  levelsSum: number;
+  levelsMax: number;
+  buildPct: number;
+  investedTotal: number;
+  remainingTotal: number;
+  activeBays: number;
+  emptyBays: number;
+  grindBonusPct: number;
+  transferFeePct: number;
+  caseDiscountPct: number;
+  vaultDaily: number;
+  vaultMonthly: number;
+  raceGraceHours: number;
+  marketBuyDiscountPct: number;
+  marketSellPremiumPct: number;
+  cheapestNext: { key: string; name: string; cost: number | null; toLevel: number } | null;
+  affordableCount: number;
 };
 
 type Payload = {
@@ -27,6 +46,7 @@ type Payload = {
     treasury: number;
   };
   modules: ModuleCard[];
+  summary: Summary;
   mark: string;
   error?: string;
 };
@@ -35,15 +55,24 @@ function money(n: number) {
   return n.toLocaleString("ru-RU");
 }
 
+function levelBar(level: number, max: number) {
+  const filled = Math.max(0, Math.min(max, level));
+  return "█".repeat(filled) + "░".repeat(Math.max(0, max - filled));
+}
+
+function bayGlyph(level: number) {
+  if (level <= 0) return "·";
+  if (level <= 2) return "▮";
+  if (level <= 4) return "■■";
+  return "■■■";
+}
+
 export function FactionBaseLab() {
   const [data, setData] = useState<Payload | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const [hoverKey, setHoverKey] = useState<string | null>(null);
   const [activeKey, setActiveKey] = useState<string | null>(null);
-  const [shopOpen, setShopOpen] = useState(false);
-  const sceneRef = useRef<HTMLDivElement | null>(null);
-  const [tip, setTip] = useState<{ x: number; y: number } | null>(null);
+  const [sort, setSort] = useState<"order" | "cost" | "invested" | "level">("order");
 
   const load = useCallback(async () => {
     setErr("");
@@ -75,20 +104,26 @@ export function FactionBaseLab() {
     () => data?.modules.find((m) => m.key === activeKey) || null,
     [data, activeKey],
   );
-  const hover = useMemo(
-    () => data?.modules.find((m) => m.key === hoverKey) || null,
-    [data, hoverKey],
-  );
 
-  const buildProgress = useMemo(() => {
-    if (!data?.modules.length) return 0;
-    let cur = 0;
-    let max = 0;
-    for (const m of data.modules) {
-      cur += m.level;
-      max += m.maxLevel;
+  const queueed = useMemo(() => {
+    if (!data) return [];
+    const rows = data.modules.slice();
+    if (sort === "cost") {
+      rows.sort((a, b) => (a.nextCost ?? 1e15) - (b.nextCost ?? 1e15));
+    } else if (sort === "invested") {
+      rows.sort((a, b) => b.invested - a.invested);
+    } else if (sort === "level") {
+      rows.sort((a, b) => b.level - a.level || a.name.localeCompare(b.name, "ru"));
     }
-    return max > 0 ? Math.min(1, cur / max) : 0;
+    return rows;
+  }, [data, sort]);
+
+  const queueQueue = useMemo(() => {
+    if (!data) return [];
+    return data.modules
+      .filter((m) => m.nextCost != null)
+      .slice()
+      .sort((a, b) => (a.nextCost || 0) - (b.nextCost || 0));
   }, [data]);
 
   async function upgrade(key: string) {
@@ -124,14 +159,18 @@ export function FactionBaseLab() {
     return <div className="fb-page muted">{err || "Нет доступа"}</div>;
   }
 
+  const s = data.summary;
+  const mark = data.mark;
+  const treasury = data.faction.treasury;
+
   return (
-    <div className="fb-page fb-page-map">
+    <div className="fb-page fb-page-report">
       <header className="fb-top">
         <div className="fb-brand">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={data.faction.logoUrl} alt="" width={56} height={56} className="fb-logo" />
           <div>
-            <p className="fb-eyebrow">Казарма в разрезе · ЛКМ крутить · пусто до L1</p>
+            <p className="fb-eyebrow">Штабной доклад · казарма · без 3D</p>
             <h1 className="fb-title">База · {data.faction.name}</h1>
           </div>
         </div>
@@ -139,19 +178,12 @@ export function FactionBaseLab() {
           <div className="fb-treasury">
             Казна{" "}
             <strong>
-              {money(data.faction.treasury)} {data.mark}
+              {money(treasury)} {mark}
             </strong>
           </div>
-          <div className="fb-progress" title="Застроенность базы">
-            База {Math.round(buildProgress * 100)}%
+          <div className="fb-progress">
+            Застройка {s.buildPct}% · {s.levelsSum}/{s.levelsMax}
           </div>
-          <button
-            type="button"
-            className="fb-btn fb-btn-primary"
-            onClick={() => setShopOpen(true)}
-          >
-            Улучшения
-          </button>
           <Link href="/" className="fb-btn fb-btn-ghost">
             На главную
           </Link>
@@ -160,37 +192,318 @@ export function FactionBaseLab() {
 
       {err ? <p className="fb-err">{err}</p> : null}
 
-      <div className="fb-scene" ref={sceneRef} aria-label="Казарма в разрезе">
-        <FactionBaseScene
-          modules={data.modules.map((m) => ({
-            key: m.key,
-            level: m.level,
-            maxLevel: m.maxLevel,
-          }))}
-          hoverKey={hoverKey}
-          activeKey={activeKey}
-          onHover={(key, clientX, clientY) => {
-            setHoverKey(key);
-            const el = sceneRef.current;
-            if (!el || !key) {
-              setTip(null);
-              return;
-            }
-            const r = el.getBoundingClientRect();
-            setTip({ x: clientX - r.left, y: clientY - r.top });
-          }}
-          onPick={(key) => setActiveKey(key)}
-        />
-        {hover && tip ? (
-          <div className="fb-float-tip" style={{ left: tip.x, top: tip.y }}>
-            <strong>{hover.name}</strong>
-            <span>
-              {hover.level}/{hover.maxLevel}
-            </span>
-            <em>{hover.level > 0 ? hover.currentEffect : hover.blurb}</em>
+      <section className="fb-kpis" aria-label="Сводка">
+        <div className="fb-kpi">
+          <span>Вложено в базу</span>
+          <strong>
+            {money(s.investedTotal)} {mark}
+          </strong>
+        </div>
+        <div className="fb-kpi">
+          <span>До полного макса</span>
+          <strong>
+            {money(s.remainingTotal)} {mark}
+          </strong>
+        </div>
+        <div className="fb-kpi">
+          <span>Отсеки</span>
+          <strong>
+            {s.activeBays} живых / {s.emptyBays} пустых
+          </strong>
+        </div>
+        <div className="fb-kpi">
+          <span>Доступно апгрейдов</span>
+          <strong>
+            {s.affordableCount} из {upgradeQueue.length}
+          </strong>
+        </div>
+        <div className="fb-kpi">
+          <span>Пассив кассы / сутки</span>
+          <strong>
+            {money(s.vaultDaily)} {mark}
+          </strong>
+        </div>
+        <div className="fb-kpi">
+          <span>Пассив / 30 суток</span>
+          <strong>
+            {money(s.vaultMonthly)} {mark}
+          </strong>
+        </div>
+      </section>
+
+      <section className="fb-panel" aria-label="Схема казармы">
+        <h2 className="fb-h2">Схема казармы</h2>
+        <p className="fb-muted">Клик по отсеку — детали и апгрейд. `·` = пусто до L1.</p>
+        <div className="fb-schematic" role="list">
+          {data.modules.map((m) => {
+            const can = m.nextCost != null && treasury >= m.nextCost;
+            return (
+              <button
+                key={m.key}
+                type="button"
+                role="listitem"
+                className={`fb-bay${activeKey === m.key ? " is-active" : ""}${m.level <= 0 ? " is-empty" : ""}`}
+                onClick={() => setActiveKey(m.key)}
+              >
+                <span className="fb-bay-glyph">{bayGlyph(m.level)}</span>
+                <strong>{m.name}</strong>
+                <span className="fb-bay-lv">
+                  L{m.level}/{m.maxLevel}
+                </span>
+                <code className="fb-bay-bar">{levelBar(m.level, Math.min(m.maxLevel, 10))}</code>
+                <em>{m.level > 0 ? m.currentEffect : "пусто"}</em>
+                <span className={`fb-bay-flag${can ? " ok" : ""}`}>
+                  {m.nextCost == null
+                    ? "макс"
+                    : can
+                      ? `↑ ${money(m.nextCost)}`
+                      : `нужно ${money(m.nextCost)}`}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <pre className="fb-ascii" aria-hidden>
+{`┌${data.modules.map(() => "──────────").join("┬")}┐
+│${data.modules.map((m) => ` ${bayGlyph(m.level).padEnd(8)} `).join("│")}│
+│${data.modules.map((m) => ` L${String(m.level).padStart(2)}/${m.maxLevel}  `.slice(0, 10)).join("│")}│
+└${data.modules.map(() => "──────────").join("┴")}┘
+ ${data.modules.map((m) => m.name.slice(0, 8).padEnd(10)).join("")}`}
+        </pre>
+      </section>
+
+      <section className="fb-panel" aria-label="Суммарные эффекты">
+        <h2 className="fb-h2">Суммарный эффект базы</h2>
+        <table className="fb-table">
+          <thead>
+            <tr>
+              <th>Параметр</th>
+              <th>Сейчас</th>
+              <th>Источник</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Буст гринда TR</td>
+              <td>
+                <strong>+{s.grindBonusPct}%</strong>
+              </td>
+              <td>Спальня L{data.modules.find((m) => m.key === "farm")?.level ?? 0}</td>
+            </tr>
+            <tr>
+              <td>Комиссия переводов</td>
+              <td>
+                <strong>{s.transferFeePct}%</strong>
+              </td>
+              <td>Узел связи (база 5%)</td>
+            </tr>
+            <tr>
+              <td>Скидка кейсов</td>
+              <td>
+                <strong>−{s.caseDiscountPct}%</strong>
+              </td>
+              <td>Оружейка</td>
+            </tr>
+            <tr>
+              <td>Пассив кассы</td>
+              <td>
+                <strong>
+                  {money(s.vaultDaily)} {mark}/сутки
+                </strong>
+              </td>
+              <td>
+                ≈ {money(s.vaultMonthly)} {mark}/мес
+              </td>
+            </tr>
+            <tr>
+              <td>Grace гонки</td>
+              <td>
+                <strong>+{s.raceGraceHours} ч</strong>
+              </td>
+              <td>Штаб</td>
+            </tr>
+            <tr>
+              <td>ТП покупка</td>
+              <td>
+                <strong>−{s.marketBuyDiscountPct}%</strong>
+              </td>
+              <td>Приёмка</td>
+            </tr>
+            <tr>
+              <td>ТП продажа</td>
+              <td>
+                <strong>+{s.marketSellPremiumPct}%</strong>
+              </td>
+              <td>Отгрузка</td>
+            </tr>
+          </tbody>
+        </table>
+        {s.cheapestNext ? (
+          <p className="fb-note">
+            Самый дешёвый следующий шаг: <strong>{s.cheapestNext.name}</strong> → L
+            {s.cheapestNext.toLevel} за{" "}
+            <strong>
+              {money(s.cheapestNext.cost || 0)} {mark}
+            </strong>
+            {treasury >= (s.cheapestNext.cost || 0) ? " · казны хватает" : " · казны не хватает"}.
+          </p>
+        ) : (
+          <p className="fb-note">Все отсеки на максимуме.</p>
+        )}
+      </section>
+
+      <section className="fb-panel" aria-label="Очередь апгрейдов">
+        <h2 className="fb-h2">Очередь апгрейдов (дешевле → дороже)</h2>
+        {upgradeQueue.length === 0 ? (
+          <p className="fb-muted">Очередь пуста.</p>
+        ) : (
+          <table className="fb-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Отсек</th>
+                <th>Шаг</th>
+                <th>Цена</th>
+                <th>% казны</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {upgradeQueue.map((m, i) => {
+                const cost = m.nextCost || 0;
+                const pct = treasury > 0 ? Math.round((100 * cost) / treasury) : 999;
+                const ok = treasury >= cost;
+                return (
+                  <tr key={m.key} className={ok ? undefined : "is-dim"}>
+                    <td>{i + 1}</td>
+                    <td>{m.name}</td>
+                    <td>
+                      L{m.level} → L{m.level + 1}
+                    </td>
+                    <td>
+                      {money(cost)} {mark}
+                    </td>
+                    <td>{pct > 900 ? "∞" : `${pct}%`}</td>
+                    <td>
+                      <button
+                        type="button"
+                        className="fb-btn fb-btn-primary fb-btn-sm"
+                        disabled={busy || !ok}
+                        onClick={() => void upgrade(m.key)}
+                      >
+                        Ап
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </section>
+
+      <section className="fb-panel" aria-label="Отсеки подробно">
+        <div className="fb-panel-head">
+          <h2 className="fb-h2">Отсеки · цифры</h2>
+          <div className="fb-sort">
+            <button type="button" className={sort === "order" ? "is-on" : ""} onClick={() => setSort("order")}>
+              схема
+            </button>
+            <button type="button" className={sort === "cost" ? "is-on" : ""} onClick={() => setSort("cost")}>
+              цена ↑
+            </button>
+            <button type="button" className={sort === "invested" ? "is-on" : ""} onClick={() => setSort("invested")}>
+              вложено ↓
+            </button>
+            <button type="button" className={sort === "level" ? "is-on" : ""} onClick={() => setSort("level")}>
+              уровень ↓
+            </button>
           </div>
-        ) : null}
-      </div>
+        </div>
+        <div className="fb-cards">
+          {sorted.map((m) => {
+            const ok = m.nextCost != null && treasury >= m.nextCost;
+            const share =
+              s.investedTotal > 0 ? Math.round((100 * m.invested) / s.investedTotal) : 0;
+            return (
+              <article key={m.key} className={`fb-card${m.level <= 0 ? " is-empty" : ""}`}>
+                <header>
+                  <h3>{m.name}</h3>
+                  <span>
+                    L{m.level}/{m.maxLevel}
+                  </span>
+                </header>
+                <p className="fb-card-blurb">{m.blurb}</p>
+                <dl className="fb-dl">
+                  <div>
+                    <dt>Сейчас</dt>
+                    <dd>{m.currentEffect}</dd>
+                  </div>
+                  <div>
+                    <dt>След.</dt>
+                    <dd>{m.nextEffect || "—"}</dd>
+                  </div>
+                  <div>
+                    <dt>Вложено</dt>
+                    <dd>
+                      {money(m.invested)} {mark} · {share}% базы
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>До макса</dt>
+                    <dd>
+                      {money(m.remainingToMax)} {mark}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Прогресс</dt>
+                    <dd>
+                      <code>{levelBar(m.level, Math.min(m.maxLevel, 10))}</code>
+                    </dd>
+                  </div>
+                </dl>
+                <footer className="fb-card-actions">
+                  {m.nextCost != null ? (
+                    <button
+                      type="button"
+                      className="fb-btn fb-btn-primary"
+                      disabled={busy || !ok}
+                      onClick={() => void upgrade(m.key)}
+                    >
+                      L{m.level + 1} · {money(m.nextCost)} {mark}
+                    </button>
+                  ) : (
+                    <span className="fb-muted">Максимум</span>
+                  )}
+                  <button type="button" className="fb-btn fb-btn-ghost" onClick={() => setActiveKey(m.key)}>
+                    Детали
+                  </button>
+                </footer>
+              </article>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="fb-panel" aria-label="Диаграмма уровней">
+        <h2 className="fb-h2">Уровни отсеков</h2>
+        <div className="fb-bars">
+          {data.modules.map((m) => {
+            const pct = m.maxLevel > 0 ? Math.round((100 * m.level) / m.maxLevel) : 0;
+            return (
+              <div key={m.key} className="fb-bar-row">
+                <span className="fb-bar-label">{m.name}</span>
+                <div className="fb-bar-track">
+                  <div className="fb-bar-fill" style={{ width: `${pct}%` }} />
+                </div>
+                <span className="fb-bar-val">
+                  {m.level}/{m.maxLevel} · {pct}%
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </section>
 
       {active ? (
         <div
@@ -204,34 +517,35 @@ export function FactionBaseLab() {
           <div className="fb-modal-card">
             <header className="fb-modal-head">
               <h2>
-                {active.name}
-                {active.nextCost != null
-                  ? ` · уровень ${active.level} → ${active.level + 1}`
-                  : ` · уровень ${active.level} (макс.)`}
+                {active.name} · L{active.level}/{active.maxLevel}
               </h2>
-              <button
-                type="button"
-                className="fb-btn fb-btn-ghost"
-                onClick={() => setActiveKey(null)}
-              >
+              <button type="button" className="fb-btn fb-btn-ghost" onClick={() => setActiveKey(null)}>
                 Закрыть
               </button>
             </header>
             <p className="fb-modal-line">
-              <span>Сейчас:</span>{" "}
-              {active.level > 0 ? active.currentEffect : "Пустой отсек · купи 1 уровень"}
+              <span>Сейчас:</span> {active.currentEffect}
             </p>
             {active.nextEffect ? (
               <p className="fb-modal-line">
-                <span>Следующий:</span> {active.nextEffect}
+                <span>После аппа:</span> {active.nextEffect}
               </p>
             ) : null}
+            <p className="fb-modal-line">
+              <span>Вложено:</span> {money(active.invested)} {mark}
+            </p>
+            <p className="fb-modal-line">
+              <span>До макса:</span> {money(active.remainingToMax)} {mark}
+            </p>
             {active.nextCost != null ? (
               <p className="fb-modal-cost">
-                Стоимость:{" "}
+                След. шаг:{" "}
                 <strong>
-                  {money(active.nextCost)} {data.mark}
+                  {money(active.nextCost)} {mark}
                 </strong>
+                {treasury < active.nextCost
+                  ? ` · не хватает ${money(active.nextCost - treasury)}`
+                  : " · казны хватает"}
               </p>
             ) : (
               <p className="fb-modal-cost">Максимальный уровень</p>
@@ -241,63 +555,13 @@ export function FactionBaseLab() {
                 <button
                   type="button"
                   className="fb-btn fb-btn-primary"
-                  disabled={busy || data.faction.treasury < active.nextCost}
+                  disabled={busy || treasury < active.nextCost}
                   onClick={() => void upgrade(active.key)}
                 >
-                  Улучшить за {money(active.nextCost)} {data.mark}
+                  Улучшить за {money(active.nextCost)} {mark}
                 </button>
               ) : null}
             </div>
-          </div>
-        </div>
-      ) : null}
-
-      {shopOpen ? (
-        <div
-          className="fb-modal"
-          role="dialog"
-          aria-modal="true"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setShopOpen(false);
-          }}
-        >
-          <div className="fb-modal-card fb-shop">
-            <header className="fb-modal-head">
-              <h2>Магазин базы</h2>
-              <button
-                type="button"
-                className="fb-btn fb-btn-ghost"
-                onClick={() => setShopOpen(false)}
-              >
-                Закрыть
-              </button>
-            </header>
-            <ul className="fb-shop-list">
-              {data.modules.map((m) => (
-                <li key={m.key}>
-                  <button
-                    type="button"
-                    className="fb-shop-row"
-                    onClick={() => {
-                      setShopOpen(false);
-                      setActiveKey(m.key);
-                    }}
-                  >
-                    <span className="fb-shop-meta">
-                      <strong>
-                        {m.name} · {m.level}/{m.maxLevel}
-                      </strong>
-                      <em>{m.level > 0 ? m.currentEffect : m.blurb}</em>
-                    </span>
-                    <span className="fb-shop-cost">
-                      {m.nextCost != null
-                        ? `${money(m.nextCost)} ${data.mark}`
-                        : "макс"}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
           </div>
         </div>
       ) : null}

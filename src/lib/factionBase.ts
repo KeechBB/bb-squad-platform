@@ -156,6 +156,22 @@ export function moduleByKey(key: string): FactionBaseModuleDef | null {
   return FACTION_BASE_MODULES.find((m) => m.key === key) || null;
 }
 
+/** Сумма B$, уже вложенная в модуль до текущего уровня включительно. */
+export function investedInModule(def: FactionBaseModuleDef, level: number): number {
+  const L = Math.max(0, Math.min(def.maxLevel, Math.round(level)));
+  let sum = 0;
+  for (let i = 1; i <= L; i += 1) sum += def.costTo(i);
+  return sum;
+}
+
+/** Стоимость докачки модуля с текущего до макса. */
+export function remainingToMax(def: FactionBaseModuleDef, level: number): number {
+  const L = Math.max(0, Math.min(def.maxLevel, Math.round(level)));
+  let sum = 0;
+  for (let i = L + 1; i <= def.maxLevel; i += 1) sum += def.costTo(i);
+  return sum;
+}
+
 /** Дефолтный slug тестовой базы. */
 export function labBaseSlug(): string {
   return SECRET_FACTION_SLUG;
