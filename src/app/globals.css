@@ -198,6 +198,41 @@ body:has(.bp-page) {
   background: #07060c;
 }
 
+/* База фракции: на весь монитор, фиксированный вьюпорт */
+html:has(.fb-page),
+body:has(.fb-page) {
+  height: 100%;
+  overflow: hidden;
+}
+
+body:has(.fb-page) {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 100dvh;
+  height: 100dvh;
+}
+
+body:has(.fb-page) .site-footer {
+  display: none;
+}
+
+.shell:has(.fb-page) {
+  max-width: none;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
+  padding: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  background: #07060c;
+}
+
 .shell:has(.tier-fit-page) {
   max-width: min(2200px, 100%);
   margin-left: auto;
@@ -32700,10 +32735,17 @@ body.cwf-open {
     inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
 }
 .fb-page {
-  width: min(1120px, 100%);
-  margin: 0 auto;
-  padding: 18px 16px 48px;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 12px 16px 16px;
   color: #e8e4f2;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  overflow: hidden;
 }
 .fb-top {
   display: flex;
@@ -32779,18 +32821,20 @@ body.cwf-open {
   margin: 0 0 12px;
 }
 .fb-page-map {
-  width: min(1280px, 100%);
+  width: 100%;
 }
 .fb-map {
   position: relative;
   width: 100%;
-  aspect-ratio: 16 / 9;
-  min-height: 520px;
-  border-radius: 18px;
-  border: 1px solid rgba(167, 139, 250, 0.28);
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
+  aspect-ratio: auto;
+  border-radius: 0;
+  border: none;
   overflow: hidden;
   background: #05070a;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  box-shadow: none;
 }
 .fb-map-terrain {
   position: absolute;
@@ -33055,10 +33099,19 @@ body.cwf-open {
   color: #71717a;
 }
 @media (max-width: 720px) {
-  .fb-map {
-    aspect-ratio: 3 / 4;
-    min-height: 640px;
-  }
   .fb-slot { width: clamp(96px, 28vw, 132px); }
   .fb-modal-vis-photos { grid-template-columns: 1fr; }
+  body:has(.fb-page) {
+    overflow: auto;
+    height: auto;
+    min-height: 100dvh;
+  }
+  .shell:has(.fb-page),
+  .fb-page {
+    overflow: auto;
+    height: auto;
+  }
+  .fb-map {
+    min-height: 70dvh;
+  }
 }
