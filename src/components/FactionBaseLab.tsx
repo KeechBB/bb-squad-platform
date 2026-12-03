@@ -142,7 +142,7 @@ export function FactionBaseLab() {
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={data.faction.logoUrl} alt="" width={56} height={56} className="fb-logo" />
           <div>
-            <p className="fb-eyebrow">Живая база · как hideout</p>
+            <p className="fb-eyebrow">FOB · пустые площадки до L1</p>
             <h1 className="fb-title">База · {data.faction.name}</h1>
           </div>
         </div>
