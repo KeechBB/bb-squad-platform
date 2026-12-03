@@ -72,7 +72,28 @@ type DepositRow = {
   maturesAt: string;
   elapsedDays: number;
   canEarlyClose?: boolean;
+  createdAt?: string;
 };
+
+type LedgerKind = "credit" | "deposit";
+type LedgerRow = {
+  id: string;
+  kind: LedgerKind;
+  nick: string;
+  currency: string;
+  amount: number;
+  ratePct: number;
+  days: number;
+  status: string;
+  detail: string;
+  createdAt: string;
+  sortAmount: number;
+  credit?: CreditRow;
+  deposit?: DepositRow;
+};
+
+type ModalKind = "credit" | "deposit" | null;
+type HelpKind = "credit" | "deposit" | null;
 
 function money(n: number) {
   return n.toLocaleString("ru-RU");
@@ -94,6 +115,47 @@ function curMark(c: string) {
   return c === "BD" ? "$" : "BBC";
 }
 
+function presetTitle(key: string) {
+  if (key === "week") return "Неделя";
+  if (key === "month") return "Месяц";
+  if (key === "season") return "Сезон";
+  return key;
+}
+
+const CREDIT_HELP = {
+  plus: [
+    "Быстрые BBC или $ без ожидания зарплаты",
+    "Готовые пакеты: сумма, срок и % уже зафиксированы",
+    "Своя сумма — банкир пришлёт оффер с процентом",
+    "BBC на личный баланс; $ у главы/зама — в казну фракции",
+    "Можно вернуть всё досрочно одной кнопкой",
+  ],
+  minus: [
+    "Ежедневный платёж в 01:00 МСК (тело + % за весь срок)",
+    "Пока есть заявка или оффер — вторую подать нельзя",
+    "Пропуски с казны → аукцион MEMBER фракции",
+    "Пропуск $ у бойца → банкир может поставить «на счётчик» (ЗП → долг)",
+    "% считается за весь срок, не «в день»",
+  ],
+};
+
+const DEPOSIT_HELP = {
+  plus: [
+    "Три срока: Неделя / Месяц / Сезон с фиксированным %",
+    "Сумма своя в диапазоне пресета",
+    "Тело сразу падает в кассу банка",
+    "% начисляется к телу; в конце срока тело + % вернутся сами",
+    "Глава/зам могут класть $ из казны фракции",
+  ],
+  minus: [
+    "Деньги заморожены до конца срока",
+    "Досрочно — штраф = весь накопленный % (сгорает)",
+    "% выплачивается из кассы банка",
+    "На уже открытом вкладе % не меняется, даже если банкир крутит пресет",
+    "Если касса пуста в день закрытия — выплата ждёт следующий тик",
+  ],
+};
+
 export function MarketBankPanel() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -114,6 +176,7 @@ export function MarketBankPanel() {
   );
   const [myDeposits, setMyDeposits] = useState<DepositRow[]>([]);
   const [activeDeposits, setActiveDeposits] = useState<DepositRow[]>([]);
+  const [depositLedger, setDepositLedger] = useState<DepositRow[]>([]);
   const [depPresetKey, setDepPresetKey] = useState<"week" | "month" | "season">(
     "week"
   );
@@ -121,7 +184,9 @@ export function MarketBankPanel() {
   const [depAmountStr, setDepAmountStr] = useState("10000");
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
-  const [modal, setModal] = useState(false);
+  const [modal, setModal] = useState<ModalKind>(null);
+  const [help, setHelp] = useState<HelpKind>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [currency, setCurrency] = useState<Currency>("BBC");
   const [amountStr, setAmountStr] = useState("10000");
   const [daysStr, setDaysStr] = useState("14");
@@ -136,6 +201,16 @@ export function MarketBankPanel() {
   const [xferCur, setXferCur] = useState<Currency>("BBC");
   const [xferAmt, setXferAmt] = useState("");
   const [editRates, setEditRates] = useState<RateRule[]>([]);
+
+  const [nickQ, setNickQ] = useState("");
+  const [kindFilter, setKindFilter] = useState<"all" | LedgerKind>("all");
+  const [statusFilter, setStatusFilter] = useState<
+    "all" | "active" | "pending" | "closed"
+  >("all");
+  const [sortKey, setSortKey] = useState<
+    "date" | "amount" | "nick" | "status" | "kind"
+  >("date");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
   const load = useCallback(async (p = page) => {
     setErr(null);
@@ -170,6 +245,9 @@ export function MarketBankPanel() {
       setActiveDeposits(
         Array.isArray(data.activeDeposits) ? data.activeDeposits : []
       );
+      setDepositLedger(
+        Array.isArray(data.depositLedger) ? data.depositLedger : []
+      );
       setPages(Number(data.pages) || 1);
       setPage(Number(data.page) || 1);
     } catch {
@@ -188,7 +266,7 @@ export function MarketBankPanel() {
       customMode
         ? null
         : rates.find((r) => r.id === selectedRuleId) || null,
-    [rates, selectedRuleId, customMode],
+    [rates, selectedRuleId, customMode]
   );
   const amount = selectedRule
     ? selectedRule.amount
@@ -216,7 +294,7 @@ export function MarketBankPanel() {
         (r) =>
           r.currency === activeCurrency &&
           r.amount === amount &&
-          r.days === days,
+          r.days === days
       ) ||
       null;
     if (!rule) return null;
@@ -282,7 +360,7 @@ export function MarketBankPanel() {
                                         ? "Вклад уже закрыт"
                                         : e === "currency"
                                           ? "Счётчик только для кредитов в $"
-                                          : "Операция не выполнена",
+                                          : "Операция не выполнена"
         );
         return false;
       }
@@ -296,549 +374,392 @@ export function MarketBankPanel() {
     }
   }
 
+  const openCreditModal = () => {
+    setCustomMode(false);
+    setSelectedRuleId(rates[0]?.id || null);
+    if (rates[0]) {
+      setCurrency(rates[0].currency);
+      setAmountStr(String(rates[0].amount));
+      setDaysStr(String(rates[0].days));
+    } else {
+      setAmountStr("50000");
+      setDaysStr("14");
+    }
+    setHelp(null);
+    setModal("credit");
+  };
+
+  const openDepositModal = () => {
+    setDepPresetKey(depositPresets[0]?.key || "week");
+    setDepCurrency("BBC");
+    setDepAmountStr("10000");
+    setHelp(null);
+    setModal("deposit");
+  };
+
+  const ledgerRows = useMemo(() => {
+    const rows: LedgerRow[] = [];
+    const creditSeen = new Set<string>();
+
+    const pushCredit = (c: CreditRow) => {
+      if (creditSeen.has(c.id)) return;
+      creditSeen.add(c.id);
+      rows.push({
+        id: `c-${c.id}`,
+        kind: "credit",
+        nick: c.nick || "—",
+        currency: c.currency,
+        amount: c.amount,
+        ratePct: c.ratePct,
+        days: c.days,
+        status: c.status,
+        detail:
+          c.status === "active"
+            ? `остаток ${money(c.remaining)}`
+            : c.customRequest
+              ? "своя сумма"
+              : `платёж ${money(c.dailyPayment)}/д`,
+        createdAt: c.createdAt,
+        sortAmount: c.amount,
+        credit: c,
+      });
+    };
+
+    for (const c of borrowers) pushCredit(c);
+    for (const c of pending) pushCredit(c);
+    for (const c of mine) pushCredit(c);
+    for (const c of history) pushCredit(c);
+
+    const depSeen = new Set<string>();
+    const pushDep = (d: DepositRow, nickFallback?: string) => {
+      if (depSeen.has(d.id)) return;
+      depSeen.add(d.id);
+      rows.push({
+        id: `d-${d.id}`,
+        kind: "deposit",
+        nick: d.nick || nickFallback || "—",
+        currency: d.currency,
+        amount: d.principal,
+        ratePct: d.ratePct,
+        days: d.days,
+        status: d.status,
+        detail:
+          d.status === "active"
+            ? `+${money(d.accrued)} · ${d.elapsedDays}/${d.days} дн.`
+            : presetTitle(d.presetKey),
+        createdAt: d.createdAt || d.startedAt || d.maturesAt,
+        sortAmount: d.principal,
+        deposit: d,
+      });
+    };
+
+    for (const d of activeDeposits) pushDep(d);
+    for (const d of depositLedger) pushDep(d);
+    for (const d of myDeposits) pushDep(d);
+
+    return rows;
+  }, [borrowers, pending, mine, history, activeDeposits, depositLedger, myDeposits]);
+
+  const filteredLedger = useMemo(() => {
+    const q = nickQ.trim().toLowerCase();
+    let rows = ledgerRows.filter((r) => {
+      if (kindFilter !== "all" && r.kind !== kindFilter) return false;
+      if (statusFilter === "active" && r.status !== "active") return false;
+      if (
+        statusFilter === "pending" &&
+        r.status !== "pending" &&
+        r.status !== "offered"
+      )
+        return false;
+      if (
+        statusFilter === "closed" &&
+        !["paid", "rejected", "matured", "closed_early", "defaulted"].includes(
+          r.status
+        )
+      )
+        return false;
+      if (q && !r.nick.toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    const dir = sortDir === "asc" ? 1 : -1;
+    rows = [...rows].sort((a, b) => {
+      if (sortKey === "amount") return (a.sortAmount - b.sortAmount) * dir;
+      if (sortKey === "nick")
+        return a.nick.localeCompare(b.nick, "ru") * dir;
+      if (sortKey === "status")
+        return statusRu(a.status).localeCompare(statusRu(b.status), "ru") * dir;
+      if (sortKey === "kind")
+        return a.kind.localeCompare(b.kind) * dir;
+      const ta = new Date(a.createdAt).getTime() || 0;
+      const tb = new Date(b.createdAt).getTime() || 0;
+      return (ta - tb) * dir;
+    });
+    return rows;
+  }, [ledgerRows, nickQ, kindFilter, statusFilter, sortKey, sortDir]);
+
+  const toggleSort = (key: typeof sortKey) => {
+    if (sortKey === key) {
+      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setSortKey(key);
+      setSortDir(key === "nick" || key === "status" || key === "kind" ? "asc" : "desc");
+    }
+  };
+
+  const depPreset = depositPresets.find((p) => p.key === depPresetKey) || null;
+  const depPct = depPreset
+    ? depCurrency === "BD"
+      ? depPreset.percentBd
+      : depPreset.percentBbc
+    : 0;
+
+  const myActiveCredits = mine.filter((c) => c.status === "active");
+  const myOffers = mine.filter((c) => c.status === "offered");
+  const myPending = mine.filter((c) => c.status === "pending");
+  const myActiveDeps = myDeposits.filter((d) => d.status === "active");
+
   return (
     <section className="market-bank" aria-label="Банк">
       <header className="market-bank-head">
-        <div>
-          <p className="market-cases-kicker">КАССА · КРЕДИТЫ · ВКЛАДЫ</p>
+        <div className="market-bank-title-row">
           <h2>Банк</h2>
-          <p className="muted">
-            Банкир — Pymba. Кредиты и вклады (Неделя / Месяц / Сезон). % на
-            пресеты вкладов ставит только Pymba; на уже открытых вкладах и
-            кредитах % не меняется. Досрочно — штраф = весь накопленный %.
-            Платежи и начисления в 01:00 МСК.
-          </p>
+          {isBanker ? (
+            <button
+              type="button"
+              className="market-bank-gear"
+              aria-label="Настройки банкира"
+              title="Настройки банкира"
+              onClick={() => setSettingsOpen(true)}
+            >
+              ⚙
+            </button>
+          ) : null}
         </div>
-        <div className="market-bank-vault">
+        <div className="market-bank-vault" aria-label="Касса банка">
           <span>
-            Касса BBC: <strong>{money(pool.bbc)}</strong>
+            <em>BBC</em> <strong>{money(pool.bbc)}</strong>
           </span>
           <span>
-            Касса $: <strong>{money(pool.bd)}</strong>
+            <em>$</em> <strong>{money(pool.bd)}</strong>
           </span>
         </div>
       </header>
 
       {err ? <p className="market-err">{err}</p> : null}
-      {loading ? <p className="muted">Загрузка банка…</p> : null}
+      {loading ? <p className="market-bank-loading">Загрузка…</p> : null}
 
-      <div className="market-bank-actions">
-        <button
-          type="button"
-          className="btn primary"
-          onClick={() => {
-            setCustomMode(false);
-            setSelectedRuleId(rates[0]?.id || null);
-            if (rates[0]) {
-              setCurrency(rates[0].currency);
-              setAmountStr(String(rates[0].amount));
-              setDaysStr(String(rates[0].days));
-            } else {
-              setAmountStr("50000");
-              setDaysStr("14");
-            }
-            setModal(true);
-          }}
-          disabled={busy}
-        >
-          Взять кредит
-        </button>
-      </div>
-
-      <div className="market-bank-deposits">
-        <h3>Вклады</h3>
-        <p className="muted">
-          Сумма своя в диапазоне пресета. Глава/зам кладут $ с казны фракции,
-          остальные и BBC — с личного. До срока вернуть можно только со
-          штрафом (весь накопленный %).
-        </p>
-        <div className="market-bank-packs" role="list">
-          {depositPresets.map((p) => {
-            const pct = depCurrency === "BD" ? p.percentBd : p.percentBbc;
-            return (
-              <button
-                key={p.key}
-                type="button"
-                role="listitem"
-                className={`market-bank-pack${
-                  depPresetKey === p.key ? " is-on" : ""
-                }`}
-                onClick={() => setDepPresetKey(p.key)}
-              >
-                <strong>{p.title}</strong>
-                <span>{p.days} дн.</span>
-                <span>
-                  {pct}% · от {money(p.minAmount)} до {money(p.maxAmount)}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-        <div className="market-bank-xfer">
-          <select
-            value={depCurrency}
-            onChange={(e) => setDepCurrency(e.target.value as Currency)}
-          >
-            <option value="BBC">BBC</option>
-            <option value="BD">$</option>
-          </select>
-          <input
-            value={depAmountStr}
-            onChange={(e) => setDepAmountStr(e.target.value)}
-            placeholder="сумма"
-            inputMode="numeric"
-          />
+      <ul className="market-bank-hero-grid">
+        <li>
           <button
             type="button"
-            className="btn primary"
+            className="market-case-card market-bank-hero-card is-deposit"
+            onClick={openDepositModal}
             disabled={busy}
-            onClick={() =>
-              void post({
-                action: "openDeposit",
-                presetKey: depPresetKey,
-                currency: depCurrency,
-                amount: Number(String(depAmountStr).replace(/\s/g, "")),
-              })
-            }
           >
-            Открыть вклад
-            {factionSeat === "LEADER" || factionSeat === "DEPUTY"
-              ? depCurrency === "BD"
-                ? " · казна"
-                : " · личный"
-              : ""}
-          </button>
-        </div>
-
-        <h4>Мои вклады</h4>
-        {!myDeposits.length ? (
-          <p className="muted">Пока нет.</p>
-        ) : (
-          <ul className="market-bank-mine">
-            {myDeposits.map((d) => (
-              <li key={d.id}>
-                <strong>
-                  {d.presetKey === "week"
-                    ? "Неделя"
-                    : d.presetKey === "month"
-                      ? "Месяц"
-                      : "Сезон"}
-                </strong>{" "}
-                · {money(d.principal)} {curMark(d.currency)} · {d.ratePct}% ·{" "}
-                {d.elapsedDays}/{d.days} дн. · накопл.{" "}
-                {money(d.accrued)} {curMark(d.currency)} · {statusRu(d.status)}
-                {d.payFrom === "treasury" ? " · казна" : ""}
-                {d.status === "active" ? (
-                  <button
-                    type="button"
-                    className="btn"
-                    disabled={busy}
-                    onClick={() => {
-                      if (
-                        !window.confirm(
-                          `Досрочно закрыть вклад? Штраф = весь накопленный % (${money(d.accrued)} ${curMark(d.currency)}). На баланс вернётся тело ${money(d.principal)} ${curMark(d.currency)}.`
-                        )
-                      ) {
-                        return;
-                      }
-                      void post({ action: "earlyCloseDeposit", id: d.id });
-                    }}
-                  >
-                    Забрать досрочно
-                  </button>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-
-      {isNamedBanker ? (
-        <div className="market-bank-banker">
-          <h3>Вклады · % пресетов (только Pymba)</h3>
-          <p className="muted">
-            Меняешь % и диапазон сумм для новых вкладов. Уже открытые вклады не
-            трогаются.
-          </p>
-          <div className="admin-table-wrap">
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th>Пресет</th>
-                  <th>Дней</th>
-                  <th>От</th>
-                  <th>До</th>
-                  <th>% BBC</th>
-                  <th>% $</th>
-                </tr>
-              </thead>
-              <tbody>
-                {editDepositPresets.map((p, i) => (
-                  <tr key={p.key}>
-                    <td>{p.title}</td>
-                    <td>{p.days}</td>
-                    <td>
-                      <input
-                        value={p.minAmount}
-                        onChange={(e) => {
-                          const next = [...editDepositPresets];
-                          next[i] = {
-                            ...p,
-                            minAmount: Number(e.target.value) || 0,
-                          };
-                          setEditDepositPresets(next);
-                        }}
-                      />
-                    </td>
-                    <td>
-                      <input
-                        value={p.maxAmount}
-                        onChange={(e) => {
-                          const next = [...editDepositPresets];
-                          next[i] = {
-                            ...p,
-                            maxAmount: Number(e.target.value) || 0,
-                          };
-                          setEditDepositPresets(next);
-                        }}
-                      />
-                    </td>
-                    <td>
-                      <input
-                        value={p.percentBbc}
-                        onChange={(e) => {
-                          const next = [...editDepositPresets];
-                          next[i] = {
-                            ...p,
-                            percentBbc: Number(e.target.value) || 0,
-                          };
-                          setEditDepositPresets(next);
-                        }}
-                      />
-                    </td>
-                    <td>
-                      <input
-                        value={p.percentBd}
-                        onChange={(e) => {
-                          const next = [...editDepositPresets];
-                          next[i] = {
-                            ...p,
-                            percentBd: Number(e.target.value) || 0,
-                          };
-                          setEditDepositPresets(next);
-                        }}
-                      />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div className="market-bank-actions">
-            <button
-              type="button"
-              className="btn primary"
-              disabled={busy}
-              onClick={() =>
-                void post({
-                  action: "saveDepositPresets",
-                  presets: editDepositPresets,
-                })
-              }
-            >
-              Сохранить % вкладов
-            </button>
-          </div>
-          {activeDeposits.length ? (
-            <>
-              <h4>Активные вклады игроков</h4>
-              <ul className="market-bank-pending">
-                {activeDeposits.map((d) => (
-                  <li key={d.id}>
-                    <strong>{d.nick || "—"}</strong> · {money(d.principal)}{" "}
-                    {curMark(d.currency)} · {d.ratePct}% · {d.elapsedDays}/
-                    {d.days} дн. · +{money(d.accrued)}
-                  </li>
-                ))}
-              </ul>
-            </>
-          ) : null}
-        </div>
-      ) : null}
-
-      {isBanker ? (
-        <div className="market-bank-banker">
-          <h3>Касса банкира</h3>
-          <div className="market-bank-xfer">
-            <select
-              value={xferDir}
-              onChange={(e) =>
-                setXferDir(e.target.value as "to_bank" | "from_bank")
-              }
-            >
-              <option value="to_bank">Себе → банк</option>
-              <option value="from_bank">Банк → себе</option>
-            </select>
-            <select
-              value={xferCur}
-              onChange={(e) => setXferCur(e.target.value as Currency)}
-            >
-              <option value="BBC">BBC</option>
-              <option value="BD">$</option>
-            </select>
-            <input
-              value={xferAmt}
-              onChange={(e) => setXferAmt(e.target.value)}
-              placeholder="сумма"
-              inputMode="numeric"
+            <span className="market-case-badge">Вклад</span>
+            <img
+              src="/market-bank/bank-card-deposits.jpg"
+              alt=""
+              className="market-case-art"
             />
-            <button
-              type="button"
-              className="btn"
-              disabled={busy}
-              onClick={() =>
-                void post({
-                  action: "transfer",
-                  direction: xferDir,
-                  currency: xferCur,
-                  amount: Number(xferAmt),
-                })
-              }
-            >
-              Перевести
-            </button>
-          </div>
+            <span className="market-case-name">Вклады</span>
+            <span className="market-bank-hero-cta">Открыть</span>
+          </button>
+        </li>
+        <li>
+          <button
+            type="button"
+            className="market-case-card market-bank-hero-card is-credit"
+            onClick={openCreditModal}
+            disabled={busy}
+          >
+            <span className="market-case-badge">Кредит</span>
+            <img
+              src="/market-bank/bank-card-credits.jpg"
+              alt=""
+              className="market-case-art"
+            />
+            <span className="market-case-name">Кредиты</span>
+            <span className="market-bank-hero-cta">Взять</span>
+          </button>
+        </li>
+      </ul>
 
-          <h3>Кредитные пакеты (название → сумма / дни / %)</h3>
-          <div className="admin-table-wrap">
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th>Название</th>
-                  <th>Валюта</th>
-                  <th>Сумма</th>
-                  <th>Дней</th>
-                  <th>%</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {editRates.map((r, i) => (
-                  <tr key={r.id || i}>
-                    <td>
-                      <input
-                        value={r.title}
-                        placeholder="Название"
-                        onChange={(e) => {
-                          const next = [...editRates];
-                          next[i] = { ...r, title: e.target.value };
-                          setEditRates(next);
-                        }}
-                      />
-                    </td>
-                    <td>
-                      <select
-                        value={r.currency}
-                        onChange={(e) => {
-                          const next = [...editRates];
-                          next[i] = {
-                            ...r,
-                            currency: e.target.value as Currency,
-                          };
-                          setEditRates(next);
-                        }}
-                      >
-                        <option value="BBC">BBC</option>
-                        <option value="BD">$</option>
-                      </select>
-                    </td>
-                    <td>
-                      <input
-                        value={r.amount}
-                        onChange={(e) => {
-                          const next = [...editRates];
-                          next[i] = {
-                            ...r,
-                            amount: Number(e.target.value) || 0,
-                          };
-                          setEditRates(next);
-                        }}
-                      />
-                    </td>
-                    <td>
-                      <input
-                        value={r.days}
-                        onChange={(e) => {
-                          const next = [...editRates];
-                          next[i] = {
-                            ...r,
-                            days: Number(e.target.value) || 1,
-                          };
-                          setEditRates(next);
-                        }}
-                      />
-                    </td>
-                    <td>
-                      <input
-                        value={r.percent}
-                        onChange={(e) => {
-                          const next = [...editRates];
-                          next[i] = {
-                            ...r,
-                            percent: Number(e.target.value) || 0,
-                          };
-                          setEditRates(next);
-                        }}
-                      />
-                    </td>
-                    <td>
-                      <button
-                        type="button"
-                        className="btn"
-                        onClick={() =>
-                          setEditRates(editRates.filter((_, j) => j !== i))
-                        }
-                      >
-                        ×
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div className="market-bank-actions">
-            <button
-              type="button"
-              className="btn"
-              onClick={() =>
-                setEditRates([
-                  ...editRates,
-                  {
-                    id: `new-${Date.now()}`,
-                    title: "Новый пакет",
-                    currency: "BBC",
-                    amount: 50_000,
-                    days: 14,
-                    percent: 5,
-                  },
-                ])
-              }
-            >
-              + пакет
-            </button>
-            <button
-              type="button"
-              className="btn primary"
-              disabled={busy}
-              onClick={() => void post({ action: "saveRates", rules: editRates })}
-            >
-              Сохранить пакеты
-            </button>
-          </div>
-
-          <h3>Заявки на рассмотрении</h3>
-          {!pending.length ? (
-            <p className="muted">Пусто.</p>
-          ) : (
-            <ul className="market-bank-pending">
-              {pending.map((c) => (
-                <li key={c.id}>
-                  <strong>{c.nick}</strong> · {money(c.amount)}{" "}
-                  {curMark(c.currency)} на {c.days} дн.
-                  {c.customRequest ? (
-                    <> · <em>своя сумма</em> · ждёт %</>
-                  ) : (
-                    <>
-                      {" "}
-                      · {c.ratePct}% · платёж {money(c.dailyPayment)}
-                    </>
-                  )}
-                  {c.payFrom === "treasury" ? " · казна фракции" : ""}
+      {(myOffers.length ||
+        myPending.length ||
+        myActiveCredits.length ||
+        myActiveDeps.length ||
+        (isBanker && pending.length)) ? (
+        <div className="market-bank-mine-strip">
+          {myOffers.map((c) => (
+            <div key={c.id} className="market-bank-chip">
+              <strong>Оффер</strong>
+              <span>
+                {money(c.amount)} {curMark(c.currency)} · {c.ratePct}%
+              </span>
+              <div className="market-bank-actions">
+                <button
+                  type="button"
+                  className="btn primary"
+                  disabled={busy}
+                  onClick={() =>
+                    void post({ action: "respondOffer", id: c.id, accept: true })
+                  }
+                >
+                  Принять
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={busy}
+                  onClick={() =>
+                    void post({
+                      action: "respondOffer",
+                      id: c.id,
+                      accept: false,
+                    })
+                  }
+                >
+                  Отказаться
+                </button>
+              </div>
+            </div>
+          ))}
+          {myPending.map((c) => (
+            <div key={c.id} className="market-bank-chip">
+              <strong>Заявка</strong>
+              <span>
+                {money(c.amount)} {curMark(c.currency)} · {c.days} дн.
+                {c.customRequest ? " · ждёт %" : ` · ${c.ratePct}%`}
+              </span>
+            </div>
+          ))}
+          {myActiveCredits.map((c) => (
+            <div key={c.id} className="market-bank-chip is-active">
+              <strong>Кредит</strong>
+              <span>
+                остаток {money(c.remaining)} {curMark(c.currency)} ·{" "}
+                {money(c.dailyPayment)}/д
+              </span>
+              <button
+                type="button"
+                className="btn primary"
+                disabled={busy}
+                onClick={() => void post({ action: "repay", id: c.id })}
+              >
+                Вернуть всё
+              </button>
+            </div>
+          ))}
+          {myActiveDeps.map((d) => (
+            <div key={d.id} className="market-bank-chip is-deposit">
+              <strong>{presetTitle(d.presetKey)}</strong>
+              <span>
+                {money(d.principal)} {curMark(d.currency)} · +{money(d.accrued)} ·{" "}
+                {d.elapsedDays}/{d.days} дн.
+              </span>
+              <button
+                type="button"
+                className="btn"
+                disabled={busy}
+                onClick={() => {
+                  if (
+                    !window.confirm(
+                      `Досрочно? Штраф = весь % (${money(d.accrued)} ${curMark(d.currency)}). Вернётся тело ${money(d.principal)}.`
+                    )
+                  ) {
+                    return;
+                  }
+                  void post({ action: "earlyCloseDeposit", id: d.id });
+                }}
+              >
+                Забрать досрочно
+              </button>
+            </div>
+          ))}
+          {isBanker
+            ? pending.map((c) => (
+                <div key={`p-${c.id}`} className="market-bank-chip is-pending">
+                  <strong>{c.nick}</strong>
+                  <span>
+                    {money(c.amount)} {curMark(c.currency)} · {c.days} дн.
+                    {c.customRequest ? " · своя сумма" : ` · ${c.ratePct}%`}
+                  </span>
                   {c.needsKeechApprove && !isKeech ? (
-                    <p className="market-bank-keech-only muted" role="status">
-                      Одобрить кредит Pymba может только Keech
-                    </p>
-                  ) : null}
-                  <div className="market-bank-actions">
-                    {c.needsKeechApprove && !isKeech ? (
-                      <button
-                        type="button"
-                        className="btn primary"
-                        disabled
-                        title="Одобрить кредит Pymba может только Keech"
-                      >
-                        Одобрить · ждёт Keech
-                      </button>
-                    ) : c.customRequest ? (
-                      <>
-                        <input
-                          className="market-bank-offer-pct"
-                          value={offerPctById[c.id] ?? ""}
-                          onChange={(e) =>
-                            setOfferPctById((prev) => ({
-                              ...prev,
-                              [c.id]: e.target.value,
-                            }))
-                          }
-                          placeholder="%"
-                          inputMode="decimal"
-                          aria-label="Процент оффера"
-                        />
+                    <span className="market-bank-keech-only">ждёт Keech</span>
+                  ) : (
+                    <div className="market-bank-actions">
+                      {c.customRequest ? (
+                        <>
+                          <input
+                            className="market-bank-offer-pct"
+                            value={offerPctById[c.id] ?? ""}
+                            onChange={(e) =>
+                              setOfferPctById((prev) => ({
+                                ...prev,
+                                [c.id]: e.target.value,
+                              }))
+                            }
+                            placeholder="%"
+                            inputMode="decimal"
+                            aria-label="Процент оффера"
+                          />
+                          <button
+                            type="button"
+                            className="btn primary"
+                            disabled={
+                              busy ||
+                              !String(offerPctById[c.id] ?? "").trim() ||
+                              Number(offerPctById[c.id]) < 0
+                            }
+                            onClick={() =>
+                              void post({
+                                action: "propose",
+                                id: c.id,
+                                ratePct: Number(offerPctById[c.id]),
+                              })
+                            }
+                          >
+                            Оффер
+                          </button>
+                        </>
+                      ) : (
                         <button
                           type="button"
                           className="btn primary"
-                          disabled={
-                            busy ||
-                            !String(offerPctById[c.id] ?? "").trim() ||
-                            Number(offerPctById[c.id]) < 0
-                          }
+                          disabled={busy}
                           onClick={() =>
                             void post({
-                              action: "propose",
+                              action: "decide",
                               id: c.id,
-                              ratePct: Number(offerPctById[c.id]),
+                              approve: true,
                             })
                           }
                         >
-                          Отправить оффер
+                          Одобрить
                         </button>
-                      </>
-                    ) : (
+                      )}
                       <button
                         type="button"
-                        className="btn primary"
+                        className="btn"
                         disabled={busy}
-                        onClick={() =>
-                          void post({
-                            action: "decide",
-                            id: c.id,
-                            approve: true,
-                          })
-                        }
+                        onClick={() => {
+                          setRejectId(c.id);
+                          setRejectComment("");
+                        }}
                       >
-                        Одобрить
+                        Отклонить
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      className="btn"
-                      disabled={busy}
-                      onClick={() => {
-                        setRejectId(c.id);
-                        setRejectComment("");
-                      }}
-                    >
-                      Отклонить
-                    </button>
-                  </div>
+                    </div>
+                  )}
                   {rejectId === c.id ? (
                     <div className="market-bank-reject">
                       <textarea
                         value={rejectComment}
                         onChange={(e) => setRejectComment(e.target.value)}
                         placeholder="Причина отказа"
-                        rows={3}
+                        rows={2}
                       />
                       <button
                         type="button"
@@ -858,277 +779,201 @@ export function MarketBankPanel() {
                       </button>
                     </div>
                   ) : null}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      ) : null}
-
-      {mine.filter((c) => c.status === "offered").length ? (
-        <div>
-          <h3>Предложение банкира</h3>
-          {mine
-            .filter((c) => c.status === "offered")
-            .map((c) => (
-              <div key={c.id} className="market-bank-mine">
-                <p>
-                  {money(c.amount)} {curMark(c.currency)} на {c.days} дн. ·{" "}
-                  <strong>{c.ratePct}%</strong> · к возврату{" "}
-                  {money(c.totalDue)} · ежедневно {money(c.dailyPayment)}
-                </p>
-                <p className="muted">
-                  Прими оффер — деньги зачислятся. Отказ закрывает заявку.
-                </p>
-                <div className="market-bank-actions">
-                  <button
-                    type="button"
-                    className="btn primary"
-                    disabled={busy}
-                    onClick={() =>
-                      void post({
-                        action: "respondOffer",
-                        id: c.id,
-                        accept: true,
-                      })
-                    }
-                  >
-                    Принять
-                  </button>
-                  <button
-                    type="button"
-                    className="btn"
-                    disabled={busy}
-                    onClick={() =>
-                      void post({
-                        action: "respondOffer",
-                        id: c.id,
-                        accept: false,
-                      })
-                    }
-                  >
-                    Отказаться
-                  </button>
                 </div>
-              </div>
-            ))}
+              ))
+            : null}
         </div>
       ) : null}
 
-      {mine.filter((c) => c.status === "pending").length ? (
-        <div>
-          <h3>Твоя заявка</h3>
-          {mine
-            .filter((c) => c.status === "pending")
-            .map((c) => (
-              <div key={c.id} className="market-bank-mine">
-                <p>
-                  {money(c.amount)} {curMark(c.currency)} на {c.days} дн.
-                  {c.customRequest
-                    ? " · своя сумма — банкир выставит %"
-                    : ` · ${c.ratePct}%`}
-                </p>
-                <p className="muted">Ожидает решения банкира.</p>
-              </div>
-            ))}
+      <div className="market-bank-ledger">
+        <div className="market-bank-ledger-tools">
+          <input
+            className="market-bank-search"
+            value={nickQ}
+            onChange={(e) => setNickQ(e.target.value)}
+            placeholder="Поиск по нику"
+            aria-label="Поиск по нику"
+          />
+          <select
+            value={kindFilter}
+            onChange={(e) =>
+              setKindFilter(e.target.value as "all" | LedgerKind)
+            }
+            aria-label="Тип"
+          >
+            <option value="all">Все</option>
+            <option value="credit">Кредиты</option>
+            <option value="deposit">Вклады</option>
+          </select>
+          <select
+            value={statusFilter}
+            onChange={(e) =>
+              setStatusFilter(
+                e.target.value as "all" | "active" | "pending" | "closed"
+              )
+            }
+            aria-label="Статус"
+          >
+            <option value="all">Любой статус</option>
+            <option value="active">Текущие</option>
+            <option value="pending">Заявки / офферы</option>
+            <option value="closed">Закрытые</option>
+          </select>
         </div>
-      ) : null}
 
-      {mine.filter((c) => c.status === "active").length ? (
-        <div>
-          <h3>Твой кредит</h3>
-          {mine
-            .filter((c) => c.status === "active")
-            .map((c) => (
-              <div key={c.id} className="market-bank-mine">
-                <p>
-                  {money(c.amount)} {curMark(c.currency)} на {c.days} дн. ·
-                  остаток {money(c.remaining)} · пропусков подряд{" "}
-                  <strong>{c.missedStreak}</strong> (всего {c.missedTotal})
-                </p>
-                <p className="muted">
-                  Ежедневно {money(c.dailyPayment)} {curMark(c.currency)} в 01:00
-                  МСК
-                  {c.payFrom === "treasury" ? " · с казны фракции" : ""}
-                  {c.trainingGarnish
-                    ? " · на счётчике: ЗП с тренировок → в долг"
-                    : ""}
-                </p>
-                <button
-                  type="button"
-                  className="btn primary"
-                  disabled={busy}
-                  onClick={() => void post({ action: "repay", id: c.id })}
-                >
-                  Вернуть всё ({money(c.remaining)} {curMark(c.currency)})
-                </button>
-              </div>
-            ))}
-        </div>
-      ) : null}
-
-      <h3>Кто взял кредит</h3>
-      <div className="admin-table-wrap">
-        <table className="admin-table">
-          <thead>
-            <tr>
-              <th>Игрок</th>
-              <th>Сумма</th>
-              <th>Срок</th>
-              <th>%</th>
-              <th>Платёж / день</th>
-              <th>Остаток</th>
-              <th>Пропуски</th>
-              {isBanker ? <th></th> : null}
-            </tr>
-          </thead>
-          <tbody>
-            {borrowers.length ? (
-              borrowers.map((c) => (
-                <tr key={c.id}>
-                  <td>
-                    <strong>{c.nick}</strong>
-                    {c.payFrom === "treasury" ? (
-                      <div className="muted">казна · {c.seat}</div>
-                    ) : null}
-                    {c.trainingGarnish ? (
-                      <div className="muted">на счётчике · ЗП → долг</div>
-                    ) : null}
-                  </td>
-                  <td className="mono">
-                    {money(c.amount)} {curMark(c.currency)}
-                  </td>
-                  <td>{c.days} дн.</td>
-                  <td>{c.ratePct}%</td>
-                  <td className="mono">{money(c.dailyPayment)}</td>
-                  <td className="mono">{money(c.remaining)}</td>
-                  <td>
-                    {c.missedStreak} подряд / {c.missedTotal}
-                  </td>
-                  {isBanker ? (
+        <div className="admin-table-wrap market-bank-table-wrap">
+          <table className="admin-table market-bank-table">
+            <thead>
+              <tr>
+                <th>
+                  <button type="button" onClick={() => toggleSort("kind")}>
+                    Тип
+                  </button>
+                </th>
+                <th>
+                  <button type="button" onClick={() => toggleSort("nick")}>
+                    Ник
+                  </button>
+                </th>
+                <th>
+                  <button type="button" onClick={() => toggleSort("amount")}>
+                    Сумма
+                  </button>
+                </th>
+                <th>%</th>
+                <th>Срок</th>
+                <th>
+                  <button type="button" onClick={() => toggleSort("status")}>
+                    Статус
+                  </button>
+                </th>
+                <th>Детали</th>
+                <th>
+                  <button type="button" onClick={() => toggleSort("date")}>
+                    Когда
+                  </button>
+                </th>
+                {isBanker ? <th></th> : null}
+              </tr>
+            </thead>
+            <tbody>
+              {filteredLedger.length ? (
+                filteredLedger.map((r) => (
+                  <tr key={r.id}>
                     <td>
-                      {c.trainingGarnish ? (
-                        <button
-                          type="button"
-                          className="btn"
-                          disabled={busy}
-                          title="Снять со счётчика"
-                          onClick={() =>
-                            void post({
-                              action: "garnish",
-                              id: c.id,
-                              enabled: false,
-                            })
-                          }
-                        >
-                          снять
-                        </button>
-                      ) : c.canTrainingGarnish ? (
-                        <button
-                          type="button"
-                          className="btn primary"
-                          disabled={busy}
-                          title="ЗП с тренировок → в погашение долга"
-                          onClick={() =>
-                            void post({
-                              action: "garnish",
-                              id: c.id,
-                              enabled: true,
-                            })
-                          }
-                        >
-                          на счётчик
-                        </button>
-                      ) : null}
-                    </td>
-                  ) : null}
-                </tr>
-              ))
-            ) : (
-              <tr>
-                <td colSpan={isBanker ? 8 : 7} className="muted">
-                  Активных кредитов нет.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      <h3>История заявок</h3>
-      <div className="admin-table-wrap">
-        <table className="admin-table">
-          <thead>
-            <tr>
-              <th>Когда</th>
-              <th>Игрок</th>
-              <th>Сумма</th>
-              <th>Срок</th>
-              <th>Статус</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {history.length ? (
-              history.map((c) => (
-                <tr key={c.id}>
-                  <td className="muted">
-                    {new Date(c.createdAt).toLocaleString("ru-RU", {
-                      timeZone: "Europe/Moscow",
-                    })}
-                  </td>
-                  <td>{c.nick}</td>
-                  <td>
-                    {money(c.amount)} {curMark(c.currency)}
-                  </td>
-                  <td>{c.days} дн.</td>
-                  <td>{statusRu(c.status)}</td>
-                  <td>
-                    {c.status === "rejected" && c.rejectComment ? (
-                      <button
-                        type="button"
-                        className="btn"
-                        onClick={() => setReason(c.rejectComment)}
+                      <span
+                        className={`market-bank-kind ${
+                          r.kind === "deposit" ? "is-dep" : "is-cred"
+                        }`}
                       >
-                        Причина отказа
-                      </button>
+                        {r.kind === "deposit" ? "Вклад" : "Кредит"}
+                      </span>
+                    </td>
+                    <td>
+                      <strong>{r.nick}</strong>
+                    </td>
+                    <td className="mono">
+                      {money(r.amount)} {curMark(r.currency)}
+                    </td>
+                    <td>{r.ratePct}%</td>
+                    <td>{r.days} дн.</td>
+                    <td>{statusRu(r.status)}</td>
+                    <td>{r.detail}</td>
+                    <td className="mono">
+                      {r.createdAt
+                        ? new Date(r.createdAt).toLocaleString("ru-RU", {
+                            timeZone: "Europe/Moscow",
+                            day: "2-digit",
+                            month: "2-digit",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })
+                        : "—"}
+                    </td>
+                    {isBanker ? (
+                      <td>
+                        {r.kind === "credit" && r.credit?.status === "active" ? (
+                          r.credit.trainingGarnish ? (
+                            <button
+                              type="button"
+                              className="btn"
+                              disabled={busy}
+                              onClick={() =>
+                                void post({
+                                  action: "garnish",
+                                  id: r.credit!.id,
+                                  enabled: false,
+                                })
+                              }
+                            >
+                              снять
+                            </button>
+                          ) : r.credit.canTrainingGarnish ? (
+                            <button
+                              type="button"
+                              className="btn primary"
+                              disabled={busy}
+                              onClick={() =>
+                                void post({
+                                  action: "garnish",
+                                  id: r.credit!.id,
+                                  enabled: true,
+                                })
+                              }
+                            >
+                              на счётчик
+                            </button>
+                          ) : null
+                        ) : r.kind === "credit" &&
+                          r.credit?.status === "rejected" &&
+                          r.credit.rejectComment ? (
+                          <button
+                            type="button"
+                            className="btn"
+                            onClick={() =>
+                              setReason(r.credit!.rejectComment)
+                            }
+                          >
+                            Причина
+                          </button>
+                        ) : null}
+                      </td>
                     ) : null}
-                  </td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={isBanker ? 9 : 8}>Нет записей</td>
                 </tr>
-              ))
-            ) : (
-              <tr>
-                <td colSpan={6} className="muted">
-                  Пока пусто.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-      {pages > 1 ? (
-        <div className="market-bank-pager">
-          <button
-            type="button"
-            className="btn"
-            disabled={page <= 1}
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
-          >
-            Назад
-          </button>
-          <span>
-            {page} / {pages}
-          </span>
-          <button
-            type="button"
-            className="btn"
-            disabled={page >= pages}
-            onClick={() => setPage((p) => p + 1)}
-          >
-            Дальше
-          </button>
+              )}
+            </tbody>
+          </table>
         </div>
-      ) : null}
+
+        {pages > 1 ? (
+          <div className="market-bank-pager">
+            <button
+              type="button"
+              className="btn"
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              Назад
+            </button>
+            <span>
+              {page} / {pages}
+            </span>
+            <button
+              type="button"
+              className="btn"
+              disabled={page >= pages}
+              onClick={() => setPage((p) => p + 1)}
+            >
+              Дальше
+            </button>
+          </div>
+        ) : null}
+      </div>
 
       {reason ? (
         <div className="market-wip-modal" onClick={() => setReason(null)}>
@@ -1145,16 +990,46 @@ export function MarketBankPanel() {
         </div>
       ) : null}
 
-      {modal ? (
-        <div className="market-wip-modal" onClick={() => setModal(false)}>
+      {modal === "credit" ? (
+        <div className="market-wip-modal" onClick={() => setModal(null)}>
           <div
             className="market-wip-dialog market-bank-modal"
             onClick={(e) => e.stopPropagation()}
           >
-            <p className="market-wip-title">Заявка на кредит</p>
-            <p className="muted" style={{ marginTop: 0 }}>
-              Пакет — сумма/срок/% сразу. Своя сумма — банкир пришлёт оффер с %.
-            </p>
+            <div className="market-bank-modal-head">
+              <p className="market-wip-title">Кредит</p>
+              <button
+                type="button"
+                className="market-bank-help-btn"
+                aria-label="Плюсы и минусы кредита"
+                title="Плюсы и минусы"
+                onClick={() => setHelp(help === "credit" ? null : "credit")}
+              >
+                ?
+              </button>
+            </div>
+
+            {help === "credit" ? (
+              <div className="market-bank-help">
+                <div className="market-bank-help-col is-plus">
+                  <h4>+</h4>
+                  <ul>
+                    {CREDIT_HELP.plus.map((t) => (
+                      <li key={t}>{t}</li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="market-bank-help-col is-minus">
+                  <h4>−</h4>
+                  <ul>
+                    {CREDIT_HELP.minus.map((t) => (
+                      <li key={t}>{t}</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            ) : null}
+
             <div className="market-bank-packs" role="list">
               {rates.map((r) => (
                 <button
@@ -1182,9 +1057,6 @@ export function MarketBankPanel() {
                 </button>
               ))}
             </div>
-            {!rates.length ? (
-              <p className="muted">Банкир ещё не выставил пакеты — можно свою сумму.</p>
-            ) : null}
             <div className="market-bank-custom">
               <button
                 type="button"
@@ -1194,8 +1066,8 @@ export function MarketBankPanel() {
                   setSelectedRuleId(null);
                 }}
               >
-                <strong>Запросить свою сумму</strong>
-                <span>Сумма и дни — банкир выставит %</span>
+                <strong>Своя сумма</strong>
+                <span>Банкир выставит %</span>
               </button>
               {customMode ? (
                 <div className="market-bank-custom-row">
@@ -1235,9 +1107,7 @@ export function MarketBankPanel() {
                 <p>
                   {customMode ? "Запрос" : "Пакет"}:{" "}
                   <strong>
-                    {customMode
-                      ? "своя сумма"
-                      : selectedRule?.title || "—"}
+                    {customMode ? "своя сумма" : selectedRule?.title || "—"}
                   </strong>
                 </p>
                 <p>
@@ -1253,7 +1123,7 @@ export function MarketBankPanel() {
                       {curMark(activeCurrency)}
                     </p>
                     <p>
-                      Ежедневно 01:00 МСК:{" "}
+                      Ежедневно:{" "}
                       <strong>
                         {money(quote.dailyPayment)} {curMark(activeCurrency)}
                       </strong>
@@ -1268,14 +1138,12 @@ export function MarketBankPanel() {
                   </p>
                 )}
               </div>
-            ) : (
-              <p className="muted">Выбери пакет или свою сумму.</p>
-            )}
+            ) : null}
             <div className="market-bd-buy-actions">
               <button
                 type="button"
                 className="btn"
-                onClick={() => setModal(false)}
+                onClick={() => setModal(null)}
                 disabled={busy}
               >
                 Закрыть
@@ -1300,13 +1168,437 @@ export function MarketBankPanel() {
                     custom: customMode,
                   });
                   if (ok) {
-                    setModal(false);
+                    setModal(null);
                     setSelectedRuleId(null);
                     setCustomMode(false);
                   }
                 }}
               >
                 {customMode ? "Отправить банкиру" : "Подать заявку"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {modal === "deposit" ? (
+        <div className="market-wip-modal" onClick={() => setModal(null)}>
+          <div
+            className="market-wip-dialog market-bank-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="market-bank-modal-head">
+              <p className="market-wip-title">Вклад</p>
+              <button
+                type="button"
+                className="market-bank-help-btn"
+                aria-label="Плюсы и минусы вклада"
+                title="Плюсы и минусы"
+                onClick={() => setHelp(help === "deposit" ? null : "deposit")}
+              >
+                ?
+              </button>
+            </div>
+
+            {help === "deposit" ? (
+              <div className="market-bank-help">
+                <div className="market-bank-help-col is-plus">
+                  <h4>+</h4>
+                  <ul>
+                    {DEPOSIT_HELP.plus.map((t) => (
+                      <li key={t}>{t}</li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="market-bank-help-col is-minus">
+                  <h4>−</h4>
+                  <ul>
+                    {DEPOSIT_HELP.minus.map((t) => (
+                      <li key={t}>{t}</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            ) : null}
+
+            <div className="market-bank-packs" role="list">
+              {depositPresets.map((p) => {
+                const pct = depCurrency === "BD" ? p.percentBd : p.percentBbc;
+                return (
+                  <button
+                    key={p.key}
+                    type="button"
+                    role="listitem"
+                    className={`market-bank-pack${
+                      depPresetKey === p.key ? " is-on" : ""
+                    }`}
+                    onClick={() => setDepPresetKey(p.key)}
+                  >
+                    <strong>{p.title}</strong>
+                    <span>{p.days} дн.</span>
+                    <span>
+                      {pct}% · {money(p.minAmount)}–{money(p.maxAmount)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="market-bank-custom-row">
+              <label>
+                Валюта
+                <select
+                  value={depCurrency}
+                  onChange={(e) => setDepCurrency(e.target.value as Currency)}
+                >
+                  <option value="BBC">BBC</option>
+                  <option value="BD">$</option>
+                </select>
+              </label>
+              <label>
+                Сумма
+                <input
+                  value={depAmountStr}
+                  onChange={(e) => setDepAmountStr(e.target.value)}
+                  inputMode="numeric"
+                />
+              </label>
+            </div>
+            {depPreset ? (
+              <div className="market-bank-quote">
+                <p>
+                  Пресет: <strong>{depPreset.title}</strong>
+                </p>
+                <p>
+                  Ставка: <strong>{depPct}%</strong>
+                </p>
+                <p>
+                  Срок: <strong>{depPreset.days} дн.</strong>
+                </p>
+                <p>
+                  Источник:{" "}
+                  <strong>
+                    {factionSeat === "LEADER" || factionSeat === "DEPUTY"
+                      ? depCurrency === "BD"
+                        ? "казна"
+                        : "личный"
+                      : "личный"}
+                  </strong>
+                </p>
+              </div>
+            ) : null}
+            <div className="market-bd-buy-actions">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setModal(null)}
+                disabled={busy}
+              >
+                Закрыть
+              </button>
+              <button
+                type="button"
+                className="btn primary"
+                disabled={busy || !depPreset}
+                onClick={async () => {
+                  const ok = await post({
+                    action: "openDeposit",
+                    presetKey: depPresetKey,
+                    currency: depCurrency,
+                    amount: Number(String(depAmountStr).replace(/\s/g, "")),
+                  });
+                  if (ok) setModal(null);
+                }}
+              >
+                Открыть вклад
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {settingsOpen && isBanker ? (
+        <div
+          className="market-wip-modal"
+          onClick={() => setSettingsOpen(false)}
+        >
+          <div
+            className="market-wip-dialog market-bank-modal market-bank-settings"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <p className="market-wip-title">Настройки банкира</p>
+
+            <h3>Касса</h3>
+            <div className="market-bank-xfer">
+              <select
+                value={xferDir}
+                onChange={(e) =>
+                  setXferDir(e.target.value as "to_bank" | "from_bank")
+                }
+              >
+                <option value="to_bank">Себе → банк</option>
+                <option value="from_bank">Банк → себе</option>
+              </select>
+              <select
+                value={xferCur}
+                onChange={(e) => setXferCur(e.target.value as Currency)}
+              >
+                <option value="BBC">BBC</option>
+                <option value="BD">$</option>
+              </select>
+              <input
+                value={xferAmt}
+                onChange={(e) => setXferAmt(e.target.value)}
+                placeholder="сумма"
+                inputMode="numeric"
+              />
+              <button
+                type="button"
+                className="btn"
+                disabled={busy}
+                onClick={() =>
+                  void post({
+                    action: "transfer",
+                    direction: xferDir,
+                    currency: xferCur,
+                    amount: Number(xferAmt),
+                  })
+                }
+              >
+                Перевести
+              </button>
+            </div>
+
+            <h3>Кредитные пакеты</h3>
+            <div className="admin-table-wrap">
+              <table className="admin-table">
+                <thead>
+                  <tr>
+                    <th>Название</th>
+                    <th>Валюта</th>
+                    <th>Сумма</th>
+                    <th>Дней</th>
+                    <th>%</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {editRates.map((r, i) => (
+                    <tr key={r.id || i}>
+                      <td>
+                        <input
+                          value={r.title}
+                          onChange={(e) => {
+                            const next = [...editRates];
+                            next[i] = { ...r, title: e.target.value };
+                            setEditRates(next);
+                          }}
+                        />
+                      </td>
+                      <td>
+                        <select
+                          value={r.currency}
+                          onChange={(e) => {
+                            const next = [...editRates];
+                            next[i] = {
+                              ...r,
+                              currency: e.target.value as Currency,
+                            };
+                            setEditRates(next);
+                          }}
+                        >
+                          <option value="BBC">BBC</option>
+                          <option value="BD">$</option>
+                        </select>
+                      </td>
+                      <td>
+                        <input
+                          value={r.amount}
+                          onChange={(e) => {
+                            const next = [...editRates];
+                            next[i] = {
+                              ...r,
+                              amount: Number(e.target.value) || 0,
+                            };
+                            setEditRates(next);
+                          }}
+                        />
+                      </td>
+                      <td>
+                        <input
+                          value={r.days}
+                          onChange={(e) => {
+                            const next = [...editRates];
+                            next[i] = {
+                              ...r,
+                              days: Number(e.target.value) || 1,
+                            };
+                            setEditRates(next);
+                          }}
+                        />
+                      </td>
+                      <td>
+                        <input
+                          value={r.percent}
+                          onChange={(e) => {
+                            const next = [...editRates];
+                            next[i] = {
+                              ...r,
+                              percent: Number(e.target.value) || 0,
+                            };
+                            setEditRates(next);
+                          }}
+                        />
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          className="btn"
+                          onClick={() =>
+                            setEditRates(editRates.filter((_, j) => j !== i))
+                          }
+                        >
+                          ×
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="market-bank-actions">
+              <button
+                type="button"
+                className="btn"
+                onClick={() =>
+                  setEditRates([
+                    ...editRates,
+                    {
+                      id: `new-${Date.now()}`,
+                      title: "Новый пакет",
+                      currency: "BBC",
+                      amount: 50_000,
+                      days: 14,
+                      percent: 5,
+                    },
+                  ])
+                }
+              >
+                + пакет
+              </button>
+              <button
+                type="button"
+                className="btn primary"
+                disabled={busy}
+                onClick={() =>
+                  void post({ action: "saveRates", rules: editRates })
+                }
+              >
+                Сохранить пакеты
+              </button>
+            </div>
+
+            {isNamedBanker ? (
+              <>
+                <h3>Вклады · % пресетов</h3>
+                <div className="admin-table-wrap">
+                  <table className="admin-table">
+                    <thead>
+                      <tr>
+                        <th>Пресет</th>
+                        <th>Дней</th>
+                        <th>От</th>
+                        <th>До</th>
+                        <th>% BBC</th>
+                        <th>% $</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {editDepositPresets.map((p, i) => (
+                        <tr key={p.key}>
+                          <td>{p.title}</td>
+                          <td>{p.days}</td>
+                          <td>
+                            <input
+                              value={p.minAmount}
+                              onChange={(e) => {
+                                const next = [...editDepositPresets];
+                                next[i] = {
+                                  ...p,
+                                  minAmount: Number(e.target.value) || 0,
+                                };
+                                setEditDepositPresets(next);
+                              }}
+                            />
+                          </td>
+                          <td>
+                            <input
+                              value={p.maxAmount}
+                              onChange={(e) => {
+                                const next = [...editDepositPresets];
+                                next[i] = {
+                                  ...p,
+                                  maxAmount: Number(e.target.value) || 0,
+                                };
+                                setEditDepositPresets(next);
+                              }}
+                            />
+                          </td>
+                          <td>
+                            <input
+                              value={p.percentBbc}
+                              onChange={(e) => {
+                                const next = [...editDepositPresets];
+                                next[i] = {
+                                  ...p,
+                                  percentBbc: Number(e.target.value) || 0,
+                                };
+                                setEditDepositPresets(next);
+                              }}
+                            />
+                          </td>
+                          <td>
+                            <input
+                              value={p.percentBd}
+                              onChange={(e) => {
+                                const next = [...editDepositPresets];
+                                next[i] = {
+                                  ...p,
+                                  percentBd: Number(e.target.value) || 0,
+                                };
+                                setEditDepositPresets(next);
+                              }}
+                            />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="market-bank-actions">
+                  <button
+                    type="button"
+                    className="btn primary"
+                    disabled={busy}
+                    onClick={() =>
+                      void post({
+                        action: "saveDepositPresets",
+                        presets: editDepositPresets,
+                      })
+                    }
+                  >
+                    Сохранить % вкладов
+                  </button>
+                </div>
+              </>
+            ) : null}
+
+            <div className="market-bd-buy-actions">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setSettingsOpen(false)}
+              >
+                Закрыть
               </button>
             </div>
           </div>

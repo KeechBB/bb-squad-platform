@@ -1229,15 +1229,19 @@ export async function getBankPayload(opts: {
     listDepositPresets,
     listUserDeposits,
     listActiveDepositsForBanker,
+    listDepositLedger,
     ensureDepositPresets,
   } = await import("@/lib/bankDeposits");
   await ensureDepositPresets();
   const depositPresets = await listDepositPresets();
   const myDeposits = await listUserDeposits(opts.userId);
   const namedBanker = await isNamedBankerSteam(opts.steamId);
-  const activeDeposits = namedBanker || banker
-    ? await listActiveDepositsForBanker()
-    : [];
+  const [activeDeposits, depositLedger] = await Promise.all([
+    namedBanker || banker
+      ? listActiveDepositsForBanker()
+      : Promise.resolve([]),
+    listDepositLedger({ take: 150 }),
+  ]);
 
   return {
     pool: { bbc: pool.bbCoins, bd: pool.blueberryBalance },
@@ -1251,6 +1255,7 @@ export async function getBankPayload(opts: {
     depositPresets,
     myDeposits,
     activeDeposits,
+    depositLedger,
     mine: mine.map(serializeCredit),
     pending: pending.map((r) => mapRow(r)),
     borrowers,

@@ -647,3 +647,24 @@ export async function listActiveDepositsForBanker() {
     })
   );
 }
+
+/** Лента вкладов (активные + закрытые) с ником — для общей таблицы банка. */
+export async function listDepositLedger(opts?: { take?: number }) {
+  const take = Math.min(300, Math.max(20, Math.trunc(opts?.take || 120)));
+  const rows = await prisma.bankDeposit.findMany({
+    where: {
+      status: { in: ["active", "matured", "closed_early"] },
+    },
+    orderBy: { createdAt: "desc" },
+    take,
+    include: {
+      user: { select: { nick: true, steamName: true, steamId: true } },
+    },
+  });
+  return rows.map((r) =>
+    serializeDeposit({
+      ...r,
+      nick: personLabel(r.user),
+    })
+  );
+}
