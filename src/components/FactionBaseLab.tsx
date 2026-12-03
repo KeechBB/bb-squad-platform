@@ -48,23 +48,87 @@ type Payload = {
   modules: ModuleCard[];
   summary: Summary;
   mark: string;
-  error?: string;
 };
 
-function money(n: number) {
-  return n.toLocaleString("ru-RU");
+function money(n: number | null | undefined) {
+  const v = Number(n);
+  return (Number.isFinite(v) ? v : 0).toLocaleString("ru-RU");
 }
 
 function levelBar(level: number, max: number) {
-  const filled = Math.max(0, Math.min(max, level));
-  return "█".repeat(filled) + "░".repeat(Math.max(0, max - filled));
+  const m = Math.max(0, Math.round(max) || 0);
+  const filled = Math.max(0, Math.min(m, Math.round(level) || 0));
+  return "#".repeat(filled) + "-".repeat(Math.max(0, m - filled));
 }
 
 function bayGlyph(level: number) {
-  if (level <= 0) return "·";
-  if (level <= 2) return "▮";
-  if (level <= 4) return "■■";
-  return "■■■";
+  if (level <= 0) return ".";
+  if (level <= 2) return "+";
+  if (level <= 4) return "++";
+  return "+++";
+}
+
+function normalizeModules(raw: unknown): ModuleCard[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((row) => {
+    const m = (row || {}) as Partial<ModuleCard>;
+    const level = Math.max(0, Math.round(Number(m.level) || 0));
+    const maxLevel = Math.max(1, Math.round(Number(m.maxLevel) || 1));
+    return {
+      key: (m.key || "farm") as FactionBaseModuleKey,
+      name: String(m.name || m.key || "Отсек"),
+      blurb: String(m.blurb || ""),
+      maxLevel,
+      level,
+      currentEffect: String(m.currentEffect || (level > 0 ? "—" : "Отсек пуст")),
+      nextEffect: m.nextEffect == null ? null : String(m.nextEffect),
+      nextCost: m.nextCost == null ? null : Number(m.nextCost) || 0,
+      invested: Math.max(0, Number(m.invested) || 0),
+      remainingToMax: Math.max(0, Number(m.remainingToMax) || 0),
+    };
+  });
+}
+
+function buildSummary(modules: ModuleCard[], treasury: number, incoming?: Partial<Summary> | null): Summary {
+  const levelsSum = modules.reduce((s, m) => s + m.level, 0);
+  const levelsMax = modules.reduce((s, m) => s + m.maxLevel, 0);
+  const investedTotal = modules.reduce((s, m) => s + m.invested, 0);
+  const remainingTotal = modules.reduce((s, m) => s + m.remainingToMax, 0);
+  const farmL = modules.find((m) => m.key === "farm")?.level || 0;
+  const wireL = modules.find((m) => m.key === "wire")?.level || 0;
+  const stashL = modules.find((m) => m.key === "stash")?.level || 0;
+  const vaultL = modules.find((m) => m.key === "vault")?.level || 0;
+  const hqL = modules.find((m) => m.key === "hq")?.level || 0;
+  const buyL = modules.find((m) => m.key === "buy")?.level || 0;
+  const sellL = modules.find((m) => m.key === "sell")?.level || 0;
+  const nextUpgrades = modules
+    .filter((m) => m.nextCost != null)
+    .slice()
+    .sort((a, b) => (a.nextCost || 0) - (b.nextCost || 0));
+  const cheapest = nextUpgrades[0] || null;
+  const base: Summary = {
+    levelsSum,
+    levelsMax,
+    buildPct: levelsMax > 0 ? Math.round((100 * levelsSum) / levelsMax) : 0,
+    investedTotal,
+    remainingTotal,
+    activeBays: modules.filter((m) => m.level > 0).length,
+    emptyBays: modules.filter((m) => m.level <= 0).length,
+    grindBonusPct: farmL * 5,
+    transferFeePct: Math.max(0, 5 - wireL),
+    caseDiscountPct: stashL * 5,
+    vaultDaily: vaultL * 50_000,
+    vaultMonthly: vaultL * 50_000 * 30,
+    raceGraceHours: hqL * 8,
+    marketBuyDiscountPct: buyL * 2,
+    marketSellPremiumPct: sellL * 2,
+    cheapestNext: cheapest
+      ? { key: cheapest.key, name: cheapest.name, cost: cheapest.nextCost, toLevel: cheapest.level + 1 }
+      : null,
+    affordableCount: nextUpgrades.filter((m) => (m.nextCost || 0) <= treasury).length,
+  };
+  if (!incoming) return base;
+  return { ...base, ...incoming, cheapestNext: incoming.cheapestNext ?? base.cheapestNext };
 }
 
 export function FactionBaseLab() {
@@ -83,14 +147,34 @@ export function FactionBaseLab() {
         setData(null);
         return;
       }
-      const json = (await res.json()) as Payload;
+      const json = (await res.json()) as Partial<Payload> & { error?: string };
       if (!res.ok) {
         setErr(json.error || "Не удалось загрузить базу");
         setData(null);
         return;
       }
-      setData(json);
-    } catch {
+      if (!json.faction) {
+        setErr("Плохой ответ API");
+        setData(null);
+        return;
+      }
+      const modules = normalizeModules(json.modules);
+      const treasury = Number(json.faction.treasury) || 0;
+      const summary = buildSummary(modules, treasury, json.summary || null);
+      setData({
+        faction: {
+          id: String(json.faction.id || ""),
+          name: String(json.faction.name || "Нора"),
+          slug: String(json.faction.slug || "nora"),
+          logoUrl: String(json.faction.logoUrl || "/faction-base/nora-logo.jpg"),
+          treasury,
+        },
+        modules,
+        summary,
+        mark: String(json.mark || "B$"),
+      });
+    } catch (e) {
+      console.error("FactionBaseLab load", e);
       setErr("Сеть недоступна");
       setData(null);
     }
@@ -105,7 +189,7 @@ export function FactionBaseLab() {
     [data, activeKey],
   );
 
-  const queueed = useMemo(() => {
+  const sorted = useMemo(() => {
     if (!data) return [];
     const rows = data.modules.slice();
     if (sort === "cost") {
@@ -118,7 +202,7 @@ export function FactionBaseLab() {
     return rows;
   }, [data, sort]);
 
-  const queueQueue = useMemo(() => {
+  const upgradeQueue = useMemo(() => {
     if (!data) return [];
     return data.modules
       .filter((m) => m.nextCost != null)
@@ -233,15 +317,14 @@ export function FactionBaseLab() {
 
       <section className="fb-panel" aria-label="Схема казармы">
         <h2 className="fb-h2">Схема казармы</h2>
-        <p className="fb-muted">Клик по отсеку — детали и апгрейд. `·` = пусто до L1.</p>
-        <div className="fb-schematic" role="list">
+        <p className="fb-muted">Клик по отсеку — детали и апгрейд. Точка = пусто до L1.</p>
+        <div className="fb-schematic">
           {data.modules.map((m) => {
             const can = m.nextCost != null && treasury >= m.nextCost;
             return (
               <button
                 key={m.key}
                 type="button"
-                role="listitem"
                 className={`fb-bay${activeKey === m.key ? " is-active" : ""}${m.level <= 0 ? " is-empty" : ""}`}
                 onClick={() => setActiveKey(m.key)}
               >
@@ -256,7 +339,7 @@ export function FactionBaseLab() {
                   {m.nextCost == null
                     ? "макс"
                     : can
-                      ? `↑ ${money(m.nextCost)}`
+                      ? `ап ${money(m.nextCost)}`
                       : `нужно ${money(m.nextCost)}`}
                 </span>
               </button>
@@ -264,11 +347,7 @@ export function FactionBaseLab() {
           })}
         </div>
         <pre className="fb-ascii" aria-hidden>
-{`┌${data.modules.map(() => "──────────").join("┬")}┐
-│${data.modules.map((m) => ` ${bayGlyph(m.level).padEnd(8)} `).join("│")}│
-│${data.modules.map((m) => ` L${String(m.level).padStart(2)}/${m.maxLevel}  `.slice(0, 10)).join("│")}│
-└${data.modules.map(() => "──────────").join("┴")}┘
- ${data.modules.map((m) => m.name.slice(0, 8).padEnd(10)).join("")}`}
+          {data.modules.map((m) => `${m.name.slice(0, 8).padEnd(9)}L${m.level}/${m.maxLevel}`).join(" | ")}
         </pre>
       </section>
 
@@ -288,7 +367,7 @@ export function FactionBaseLab() {
               <td>
                 <strong>+{s.grindBonusPct}%</strong>
               </td>
-              <td>Спальня L{data.modules.find((m) => m.key === "farm")?.level ?? 0}</td>
+              <td>Спальня</td>
             </tr>
             <tr>
               <td>Комиссия переводов</td>
@@ -343,7 +422,7 @@ export function FactionBaseLab() {
             Самый дешёвый следующий шаг: <strong>{s.cheapestNext.name}</strong> → L
             {s.cheapestNext.toLevel} за{" "}
             <strong>
-              {money(s.cheapestNext.cost || 0)} {mark}
+              {money(s.cheapestNext.cost)} {mark}
             </strong>
             {treasury >= (s.cheapestNext.cost || 0) ? " · казны хватает" : " · казны не хватает"}.
           </p>
@@ -410,21 +489,20 @@ export function FactionBaseLab() {
               схема
             </button>
             <button type="button" className={sort === "cost" ? "is-on" : ""} onClick={() => setSort("cost")}>
-              цена ↑
+              цена
             </button>
             <button type="button" className={sort === "invested" ? "is-on" : ""} onClick={() => setSort("invested")}>
-              вложено ↓
+              вложено
             </button>
             <button type="button" className={sort === "level" ? "is-on" : ""} onClick={() => setSort("level")}>
-              уровень ↓
+              уровень
             </button>
           </div>
         </div>
         <div className="fb-cards">
           {sorted.map((m) => {
             const ok = m.nextCost != null && treasury >= m.nextCost;
-            const share =
-              s.investedTotal > 0 ? Math.round((100 * m.invested) / s.investedTotal) : 0;
+            const share = s.investedTotal > 0 ? Math.round((100 * m.invested) / s.investedTotal) : 0;
             return (
               <article key={m.key} className={`fb-card${m.level <= 0 ? " is-empty" : ""}`}>
                 <header>
