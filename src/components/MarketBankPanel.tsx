@@ -708,9 +708,11 @@ export function MarketBankPanel() {
               disabled={busy}
             >
               <span className="market-case-badge">Пульт</span>
-              <span className="market-bank-desk-art" aria-hidden="true">
-                ⌂
-              </span>
+              <img
+                src="/market-bank/bank-card-desk.jpg"
+                alt=""
+                className="market-case-art"
+              />
               <span className="market-case-name">Касса · графики</span>
               <span className="market-bank-hero-cta">Открыть</span>
             </button>
