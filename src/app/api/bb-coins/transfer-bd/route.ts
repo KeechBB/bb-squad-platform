@@ -33,10 +33,13 @@ export async function GET() {
   const targets = await listAllFactionTransferTargets({
     excludeUserId: user.id,
   });
+  const { getFactionBaseBoostsByFactionId } = await import("@/lib/factionBase");
+  const boosts = await getFactionBaseBoostsByFactionId(actorMember.factionId);
   return NextResponse.json({
     ok: true,
     myFactionId: actorMember.factionId,
     targets,
+    transferSameFeePct: boosts.transferSameFeePct,
   });
 }
 

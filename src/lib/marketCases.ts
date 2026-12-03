@@ -988,13 +988,26 @@ async function resolveCaseOpenPay(opts: {
   boostKind: CaseBoostKind | null;
 }): Promise<CaseOpenPay> {
   const { def, userId, steamId, boostKind } = opts;
-  if (!boostKind) return { ok: true, pay: def.price };
+  const { applyBaseBuyPrice, getUserFactionBaseBoosts } = await import(
+    "@/lib/factionBase"
+  );
+  const boosts = await getUserFactionBaseBoosts(userId);
+  const withCaseDiscount = (raw: number) =>
+    applyBaseBuyPrice(raw, boosts.caseDiscountPct);
+
+  if (!boostKind) return { ok: true, pay: withCaseDiscount(def.price) };
   if (boostKind === "red") {
     return {
       ok: true,
-      pay: caseBoostKindPrice(
-        "red",
-        def.id as "bbc-urozhay" | "bbc-ny2027" | "faction-sad" | "faction-sad-v2"
+      pay: withCaseDiscount(
+        caseBoostKindPrice(
+          "red",
+          def.id as
+            | "bbc-urozhay"
+            | "bbc-ny2027"
+            | "faction-sad"
+            | "faction-sad-v2"
+        )
       ),
     };
   }
@@ -1047,12 +1060,14 @@ export async function ensureCaseFunds(opts: {
     });
     return priced.ok ? { ok: true } : priced;
   }
-  const unit = opts.boostKind
-    ? caseBoostKindPrice(
-        opts.boostKind,
-        def.id as "bbc-urozhay" | "bbc-ny2027" | "faction-sad" | "faction-sad-v2"
-      )
-    : def.price;
+  const priced = await resolveCaseOpenPay({
+    def,
+    userId: opts.userId,
+    steamId: opts.steamId,
+    boostKind: opts.boostKind || null,
+  });
+  if (!priced.ok) return priced;
+  const unit = priced.pay;
   const need = unit * Math.max(1, opts.count);
   if (def.currency === "BBC") {
     const bal = await getBbCoinBalance(opts.userId);
@@ -1465,14 +1480,21 @@ export async function openMarketCase(opts: {
       deal: null,
     };
 
+    const { getUserFactionBaseBoosts } = await import("@/lib/factionBase");
+    const caseBoosts = await getUserFactionBaseBoosts(opts.userId);
+    const caseDiscNote =
+      caseBoosts.caseDiscountPct > 0
+        ? ` · база −${caseBoosts.caseDiscountPct}%`
+        : "";
     const buy = await chargeMarketBuy({
       userId: opts.userId,
       steamId: opts.steamId,
       price,
       kind: "case_open",
       noteItem: boostKind
-        ? `кейс «${def.name}» · ${boostNote(boostKind, def.id)}`
-        : `кейс «${def.name}»`,
+        ? `кейс «${def.name}» · ${boostNote(boostKind, def.id)}${caseDiscNote}`
+        : `кейс «${def.name}»${caseDiscNote}`,
+      skipBaseBoost: true,
     });
     if (!buy.ok) return buy;
     charged = buy;

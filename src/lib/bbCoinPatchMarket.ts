@@ -84,6 +84,9 @@ export async function loadMarketPatchCatalog(opts: {
 
   const day = mskYmd();
   const deals = dailyMarketDeals(day);
+  const { applyBaseBuyPrice, applyBaseSellPrice, getUserFactionBaseBoosts } =
+    await import("@/lib/factionBase");
+  const boosts = await getUserFactionBaseBoosts(opts.userId);
 
   const cards: MarketPatchCard[] = [];
   for (const id of MARKET_PATCH_ORDER) {
@@ -91,10 +94,12 @@ export async function loadMarketPatchCatalog(opts: {
     const myQty = mine.get(id) || 0;
     const price = await resolveListingPrice("patch", id, day);
     if (!price) continue;
+    const buy = applyBaseBuyPrice(price.buy, boosts.marketBuyDiscountPct);
+    const sell = applyBaseSellPrice(price.sell, boosts.marketSellPremiumPct);
     cards.push({
       ...meta,
-      buy: price.buy,
-      sell: price.sell,
+      buy,
+      sell,
       buyBase: price.buyBase,
       sellBase: price.sellBase,
       mine: myQty,
@@ -104,6 +109,8 @@ export async function loadMarketPatchCatalog(opts: {
       dealDay: deals.day,
       currency: price.currency,
       buyDisabled: isMarketSellOnlyPatch(id),
+      baseBuyDiscountPct: boosts.marketBuyDiscountPct,
+      baseSellPremiumPct: boosts.marketSellPremiumPct,
     });
   }
   return cards;

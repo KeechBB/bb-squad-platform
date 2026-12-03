@@ -169,6 +169,10 @@ export type MarketPatchCard = {
   currency: "BBC" | "BD";
   /** Только продажа — кнопка купить неактивна. */
   buyDisabled?: boolean;
+  /** Скидка базы фракции на покупку, %. */
+  baseBuyDiscountPct?: number;
+  /** Наценка базы фракции на продажу, %. */
+  baseSellPremiumPct?: number;
 };
 
 export function marketPatchMeta(id: MarketPatchId) {

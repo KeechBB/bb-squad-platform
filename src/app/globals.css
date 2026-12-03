@@ -26642,6 +26642,19 @@ body:has(.faction-page) .site-footer {
   background: rgba(0, 0, 0, 0.65);
   color: #fef9c3;
 }
+.market-case-base-disc {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  z-index: 2;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  background: rgba(16, 185, 129, 0.88);
+  color: #ecfdf5;
+}
 .market-case-card.currency-bd .market-case-badge {
   color: #f5d0fe;
 }

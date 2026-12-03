@@ -550,7 +550,12 @@ export async function transferPersonalBd(opts: {
   }
 
   const sameFaction = target.factionId === actorMember.factionId;
-  const feePct = bdTransferFeePct(sameFaction);
+  let feePct = bdTransferFeePct(sameFaction);
+  if (sameFaction) {
+    const { getFactionBaseBoostsByFactionId } = await import("@/lib/factionBase");
+    const boosts = await getFactionBaseBoostsByFactionId(actorMember.factionId);
+    feePct = boosts.transferSameFeePct;
+  }
   const feeBd = bdTransferFeeAmount(amount, feePct);
   const totalDebit = amount + feeBd;
 

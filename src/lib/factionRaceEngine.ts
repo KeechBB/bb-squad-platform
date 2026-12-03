@@ -336,7 +336,13 @@ async function finalizeWindow(
         sourceKey: `race:final:${bounds.id}:${r.factionId}`,
       });
     } else {
-      const graceEndsAt = new Date(closedAt.getTime() + RACE_GRACE_MS);
+      const { getFactionBaseBoostsByFactionId } = await import(
+        "@/lib/factionBase"
+      );
+      const baseBoosts = await getFactionBaseBoostsByFactionId(r.factionId);
+      const graceEndsAt = new Date(
+        closedAt.getTime() + RACE_GRACE_MS + baseBoosts.raceGraceExtraMs
+      );
       await prisma.factionRaceResult.update({
         where: { id: r.id },
         data: {

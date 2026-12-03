@@ -232,6 +232,9 @@ type CaseCard = {
   currency: "BBC" | "BD";
   currencyLabel: string;
   price: number;
+  /** Цена без скидки базы. */
+  priceBase?: number;
+  caseDiscountPct?: number;
   image: string;
   loot: LootEntry[];
   nothingChancePct: number;
@@ -362,25 +365,36 @@ export function MarketCasesPanel({ onBalances, onRefreshCatalog }: Props) {
 
   useEffect(() => () => spinSoundStop.current?.(), []);
 
-  const priceLabel = (c: CaseCard) =>
-    c.currency === "BD"
-      ? `${c.price.toLocaleString("ru-RU")} $`
-      : `${c.price.toLocaleString("ru-RU")} BBC`;
-
-  const moneyLabel = (c: CaseCard, amount: number) =>
+  const unitLabel = (c: CaseCard, amount: number) =>
     c.currency === "BD"
       ? `${amount.toLocaleString("ru-RU")} $`
       : `${amount.toLocaleString("ru-RU")} BBC`;
 
+  const priceLabel = (c: CaseCard) => {
+    const base = c.priceBase ?? c.price;
+    if (base > c.price && (c.caseDiscountPct || 0) > 0) {
+      return `${unitLabel(c, base)} → ${unitLabel(c, c.price)} (−${c.caseDiscountPct}%)`;
+    }
+    return unitLabel(c, c.price);
+  };
+
+  const moneyLabel = (c: CaseCard, amount: number) => unitLabel(c, amount);
+
+  const applyCaseDisc = (c: CaseCard, raw: number) => {
+    const d = Math.max(0, Math.min(90, Math.trunc(c.caseDiscountPct || 0)));
+    if (raw < 1 || d < 1) return raw;
+    return Math.max(1, Math.floor((raw * (100 - d)) / 100));
+  };
+
   const kindUnit = (c: CaseCard, kind: CaseBoostKind) => {
     void kind;
+    let raw = CASE_BOOST_KIND_PRICE.red["bbc-urozhay"];
     if (c.id === "faction-sad" || c.id === "faction-sad-v2") {
-      return CASE_BOOST_KIND_PRICE.red[c.id];
+      raw = CASE_BOOST_KIND_PRICE.red[c.id];
+    } else if (c.id === "bbc-ny2027") {
+      raw = CASE_BOOST_KIND_PRICE.red["bbc-ny2027"];
     }
-    if (c.id === "bbc-ny2027") {
-      return CASE_BOOST_KIND_PRICE.red["bbc-ny2027"];
-    }
-    return CASE_BOOST_KIND_PRICE.red["bbc-urozhay"];
+    return applyCaseDisc(c, raw);
   };
 
   function closeDetail() {
@@ -843,6 +857,11 @@ export function MarketCasesPanel({ onBalances, onRefreshCatalog }: Props) {
                     ? "КАЗНА $"
                     : "BBC"}
               </span>
+              {!c.comingSoon && (c.caseDiscountPct || 0) > 0 ? (
+                <span className="market-case-base-disc">
+                  БАЗА −{c.caseDiscountPct}%
+                </span>
+              ) : null}
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={c.image} alt="" className="market-case-art" />
               <span className="market-case-name">{c.name}</span>

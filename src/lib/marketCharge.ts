@@ -39,6 +39,8 @@ export async function chargeMarketBuy(opts: {
    * По умолчанию / себе — всегда личный B$.
    */
   spendTreasury?: boolean;
+  /** Не применять скидку базы (уже учтена снаружи). */
+  skipBaseBoost?: boolean;
 }): Promise<
   | {
       ok: true;
@@ -49,7 +51,21 @@ export async function chargeMarketBuy(opts: {
     }
   | { ok: false; error: string }
 > {
-  const { price } = opts;
+  const price = { ...opts.price };
+  let baseNote = "";
+  if (!opts.skipBaseBoost && !String(opts.kind || "").startsWith("case_")) {
+    const { applyBaseBuyPrice, getUserFactionBaseBoosts } = await import(
+      "@/lib/factionBase"
+    );
+    const boosts = await getUserFactionBaseBoosts(opts.userId);
+    if (boosts.marketBuyDiscountPct > 0) {
+      const before = price.buy;
+      price.buy = applyBaseBuyPrice(before, boosts.marketBuyDiscountPct);
+      if (price.buy < before) {
+        baseNote = ` · база −${boosts.marketBuyDiscountPct}%`;
+      }
+    }
+  }
 
   if (hasInfiniteMarketWallet(opts.steamId)) {
     return {
@@ -67,7 +83,7 @@ export async function chargeMarketBuy(opts: {
       : price.deal === "markup"
         ? " · наценка +20%"
         : "";
-  const note = `Покупка ${opts.noteItem} (−${price.buy} ${cur})${dealNote}`;
+  const note = `Покупка ${opts.noteItem} (−${price.buy} ${cur})${dealNote}${baseNote}`;
 
   if (price.currency === "BBC") {
     const bal = await getBbCoinBalance(opts.userId);
@@ -141,11 +157,26 @@ export async function creditMarketSell(opts: {
   noteItem: string;
   /** Вернуть предмет, если кредит не прошёл */
   rollback: () => Promise<void>;
+  skipBaseBoost?: boolean;
 }): Promise<
   | { ok: true; balance: number; currency: MarketCurrency }
   | { ok: false; error: string }
 > {
-  const { price } = opts;
+  const price = { ...opts.price };
+  let baseNote = "";
+  if (!opts.skipBaseBoost) {
+    const { applyBaseSellPrice, getUserFactionBaseBoosts } = await import(
+      "@/lib/factionBase"
+    );
+    const boosts = await getUserFactionBaseBoosts(opts.userId);
+    if (boosts.marketSellPremiumPct > 0) {
+      const before = price.sell;
+      price.sell = applyBaseSellPrice(before, boosts.marketSellPremiumPct);
+      if (price.sell > before) {
+        baseNote = ` · база +${boosts.marketSellPremiumPct}%`;
+      }
+    }
+  }
   const cur = currencyLabel(price.currency);
   const dealNote =
     price.deal === "sellboost"
@@ -155,7 +186,7 @@ export async function creditMarketSell(opts: {
         : price.deal === "markup"
           ? " · наценка +20%"
           : "";
-  const note = `Продажа ${opts.noteItem} (+${price.sell} ${cur})${dealNote}`;
+  const note = `Продажа ${opts.noteItem} (+${price.sell} ${cur})${dealNote}${baseNote}`;
 
   if (price.currency === "BBC") {
     const credited = await creditBbCoins({

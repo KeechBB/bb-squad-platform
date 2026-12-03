@@ -701,15 +701,24 @@ export async function creditGrindFromCanonMatch(matchId: string): Promise<{ cred
       slKitSec,
       matchDurationSec: matchWindow?.durationSec ?? 0,
     });
-    const baseAmount = grindAmountFromTrainStats({
+    const baseAmountRaw = grindAmountFromTrainStats({
       kills: p.kills,
       res: p.res,
       dmg: p.dmg,
       vehicleKills: p.vehicleKills,
     });
-    if (baseAmount <= 0 && slBonus <= 0) continue;
+    if (baseAmountRaw <= 0 && slBonus <= 0) continue;
 
-    const noteBase = `TR ${match.serverKey} · ${match.mapName} · ${p.nick}`;
+    const { applyGrindBoost, getFactionBaseBoostsByFactionId } = await import(
+      "@/lib/factionBase"
+    );
+    const boosts = await getFactionBaseBoostsByFactionId(membership.factionId);
+    const baseAmount = applyGrindBoost(baseAmountRaw, boosts.grindMult);
+    const slAmount = applyGrindBoost(slBonus, boosts.grindMult);
+    const farmNote =
+      boosts.grindBonusPct > 0 ? ` · база +${boosts.grindBonusPct}%` : "";
+
+    const noteBase = `TR ${match.serverKey} · ${match.mapName} · ${p.nick}${farmNote}`;
     let wrote = false;
     if (baseAmount > 0) {
       try {
@@ -730,13 +739,13 @@ export async function creditGrindFromCanonMatch(matchId: string): Promise<{ cred
         // гонка unique sourceKey
       }
     }
-    if (slBonus > 0) {
+    if (slAmount > 0) {
       try {
         const ok = await prisma.$transaction(async (tx) =>
           creditTreasury(
             tx,
             membership.factionId,
-            slBonus,
+            slAmount,
             "grind",
             `grind-sl:${matchId}:${userId}`,
             `${noteBase} · SL`,

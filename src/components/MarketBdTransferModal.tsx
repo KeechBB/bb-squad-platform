@@ -43,6 +43,7 @@ export function MarketBdTransferModal({
 }: Props) {
   const [targets, setTargets] = useState<BdTransferTarget[]>([]);
   const [myFactionId, setMyFactionId] = useState<string | null>(null);
+  const [sameFeePct, setSameFeePct] = useState(BD_TRANSFER_FEE_SAME_PCT);
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
@@ -76,6 +77,12 @@ export function MarketBdTransferModal({
           setMyFactionId(
             typeof data.myFactionId === "string" ? data.myFactionId : null
           );
+          const fee = Number(data.transferSameFeePct);
+          setSameFeePct(
+            Number.isFinite(fee)
+              ? Math.max(0, Math.min(BD_TRANSFER_FEE_SAME_PCT, fee))
+              : BD_TRANSFER_FEE_SAME_PCT
+          );
           setTargets(list.filter((t) => t.userId !== myUserId));
         }
       } catch {
@@ -105,7 +112,13 @@ export function MarketBdTransferModal({
   const sameFaction = Boolean(
     selected && myFactionId && selected.factionId === myFactionId
   );
-  const feePct = toTreasury ? 0 : selected ? bdTransferFeePct(sameFaction) : 0;
+  const feePct = toTreasury
+    ? 0
+    : selected
+      ? sameFaction
+        ? sameFeePct
+        : bdTransferFeePct(false)
+      : 0;
   const feeBd = toTreasury ? 0 : bdTransferFeeAmount(amount, feePct);
   const totalDebit = toTreasury ? amount : amount + feeBd;
   const hasTargets = canDepositTreasury || targets.length > 0;
@@ -205,7 +218,7 @@ export function MarketBdTransferModal({
                   const same = Boolean(
                     myFactionId && m.factionId === myFactionId
                   );
-                  const pct = bdTransferFeePct(same);
+                  const pct = same ? sameFeePct : BD_TRANSFER_FEE_CROSS_PCT;
                   return (
                     <option key={m.userId} value={m.userId}>
                       {m.nick} · {m.factionName} · {seatLabel(m.seat)} · {pct}%

@@ -51,6 +51,8 @@ export type MarketFontCard = {
   deal: "discount" | "markup" | "sellboost" | null;
   dealDay?: string;
   currency: "BBC" | "BD";
+  baseBuyDiscountPct?: number;
+  baseSellPremiumPct?: number;
 };
 
 export function marketFontMeta(id: MarketFontId) {

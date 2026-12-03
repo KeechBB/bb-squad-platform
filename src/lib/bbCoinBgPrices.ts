@@ -82,6 +82,8 @@ export type MarketBgCard = {
   dealDay?: string;
   /** BBC | BD — из живых цен / дефолта */
   currency: "BBC" | "BD";
+  baseBuyDiscountPct?: number;
+  baseSellPremiumPct?: number;
 };
 
 export function marketBgMeta(id: MarketBgId) {

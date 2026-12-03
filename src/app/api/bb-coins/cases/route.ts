@@ -47,19 +47,35 @@ export async function GET() {
   const { getBbCoinBalance } = await import("@/lib/bbCoins");
   const { getPersonalBdBalance } = await import("@/lib/marketFactionPay");
   const { isNamedBankerSteam } = await import("@/lib/bank");
-  const [cases, jackpots, bbcBal, bdBal, allInBankerBlocked] = await Promise.all([
-    listMarketCasesPayload(),
-    readCaseJackpots(),
-    getBbCoinBalance(user.id),
-    getPersonalBdBalance(user.id),
-    isNamedBankerSteam(user.steamId),
-  ]);
+  const { applyBaseBuyPrice, getUserFactionBaseBoosts } = await import(
+    "@/lib/factionBase"
+  );
+  const [casesRaw, jackpots, bbcBal, bdBal, allInBankerBlocked, boosts] =
+    await Promise.all([
+      listMarketCasesPayload(),
+      readCaseJackpots(),
+      getBbCoinBalance(user.id),
+      getPersonalBdBalance(user.id),
+      isNamedBankerSteam(user.steamId),
+      getUserFactionBaseBoosts(user.id),
+    ]);
+  const cases = casesRaw.map((c) => {
+    const priceBase = Number(c.price) || 0;
+    const price = applyBaseBuyPrice(priceBase, boosts.caseDiscountPct);
+    return {
+      ...c,
+      priceBase,
+      price,
+      caseDiscountPct: boosts.caseDiscountPct,
+    };
+  });
   return NextResponse.json({
     ok: true,
     access: true,
     wip: false,
     trainingLock: isCasesClosedForTraining(new Date(), user.steamId),
     cases,
+    caseDiscountPct: boosts.caseDiscountPct,
     jackpots,
     balances: { BBC: bbcBal, BD: bdBal },
     allInBankerBlocked: Boolean(allInBankerBlocked),

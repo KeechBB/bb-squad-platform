@@ -73,6 +73,9 @@ export async function loadMarketBgCatalog(opts: {
   ]);
   const day = mskYmd();
   const deals = dailyBgDeals(day);
+  const { applyBaseBuyPrice, applyBaseSellPrice, getUserFactionBaseBoosts } =
+    await import("@/lib/factionBase");
+  const boosts = await getUserFactionBaseBoosts(opts.userId);
 
   const cards: MarketBgCard[] = [];
   for (const id of MARKET_BG_ORDER) {
@@ -80,10 +83,12 @@ export async function loadMarketBgCatalog(opts: {
     const myQty = mine.get(id) || 0;
     const price = await resolveListingPrice("bg", id, day);
     if (!price) continue;
+    const buy = applyBaseBuyPrice(price.buy, boosts.marketBuyDiscountPct);
+    const sell = applyBaseSellPrice(price.sell, boosts.marketSellPremiumPct);
     cards.push({
       ...meta,
-      buy: price.buy,
-      sell: price.sell,
+      buy,
+      sell,
       buyBase: price.buyBase,
       sellBase: price.sellBase,
       mine: myQty,
@@ -92,6 +97,8 @@ export async function loadMarketBgCatalog(opts: {
       deal: price.deal,
       dealDay: deals.day,
       currency: price.currency,
+      baseBuyDiscountPct: boosts.marketBuyDiscountPct,
+      baseSellPremiumPct: boosts.marketSellPremiumPct,
     });
   }
   return cards;

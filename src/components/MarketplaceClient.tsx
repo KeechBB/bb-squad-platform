@@ -76,6 +76,8 @@ type PatchCard = {
   currency?: "BBC" | "BD";
   /** Кейсовые легендарки: только продажа. */
   buyDisabled?: boolean;
+  baseBuyDiscountPct?: number;
+  baseSellPremiumPct?: number;
 };
 
 type BgCard = PatchCard;
@@ -95,6 +97,8 @@ type FontCard = {
   owned: boolean;
   deal?: "discount" | "markup" | "sellboost" | null;
   currency?: "BBC" | "BD";
+  baseBuyDiscountPct?: number;
+  baseSellPremiumPct?: number;
 };
 
 type Props = {
@@ -902,6 +906,22 @@ export function MarketplaceClient({ loggedIn, steamId = null }: Props) {
                         ПРОДАЖА +20%
                       </span>
                     ) : null}
+                    {(p.baseBuyDiscountPct || 0) > 0 ? (
+                      <span
+                        className="market-deal-ribbon"
+                        aria-label={`Скидка базы ${p.baseBuyDiscountPct}%`}
+                      >
+                        БАЗА −{p.baseBuyDiscountPct}%
+                      </span>
+                    ) : null}
+                    {(p.baseSellPremiumPct || 0) > 0 ? (
+                      <span
+                        className="market-deal-ribbon market-deal-ribbon--sell"
+                        aria-label={`Наценка базы ${p.baseSellPremiumPct}%`}
+                      >
+                        БАЗА +{p.baseSellPremiumPct}%
+                      </span>
+                    ) : null}
                     <div className="market-patch-art">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={p.image} alt={p.title} />
@@ -950,7 +970,7 @@ export function MarketplaceClient({ loggedIn, steamId = null }: Props) {
                         <strong>
                           {busy === `buy:${p.id}` ? (
                             "…"
-                          ) : p.deal && p.buyBase && p.buyBase !== p.buy ? (
+                          ) : p.buyBase && p.buyBase !== p.buy ? (
                             <>
                               <span className="market-price-old">
                                 {p.buyBase}
@@ -969,10 +989,26 @@ export function MarketplaceClient({ loggedIn, steamId = null }: Props) {
                         onClick={() => void patchAction(p.id, "sell")}
                       >
                         <span className="muted">продать</span>
-                        <strong className={p.deal === "sellboost" ? "is-sellboost" : undefined}>
-                          {busy === `sell:${p.id}`
-                            ? "…"
-                            : `${p.sell} ${moneyLabel(p.currency)}`}
+                        <strong
+                          className={
+                            p.deal === "sellboost" ||
+                            (p.baseSellPremiumPct || 0) > 0
+                              ? "is-sellboost"
+                              : undefined
+                          }
+                        >
+                          {busy === `sell:${p.id}` ? (
+                            "…"
+                          ) : p.sellBase && p.sellBase !== p.sell ? (
+                            <>
+                              <span className="market-price-old">
+                                {p.sellBase}
+                              </span>{" "}
+                              {p.sell} {moneyLabel(p.currency)}
+                            </>
+                          ) : (
+                            `${p.sell} ${moneyLabel(p.currency)}`
+                          )}
                         </strong>
                       </button>
                     </div>
@@ -1041,6 +1077,22 @@ export function MarketplaceClient({ loggedIn, steamId = null }: Props) {
                         ПРОДАЖА +20%
                       </span>
                     ) : null}
+                    {(p.baseBuyDiscountPct || 0) > 0 ? (
+                      <span
+                        className="market-deal-ribbon"
+                        aria-label={`Скидка базы ${p.baseBuyDiscountPct}%`}
+                      >
+                        БАЗА −{p.baseBuyDiscountPct}%
+                      </span>
+                    ) : null}
+                    {(p.baseSellPremiumPct || 0) > 0 ? (
+                      <span
+                        className="market-deal-ribbon market-deal-ribbon--sell"
+                        aria-label={`Наценка базы ${p.baseSellPremiumPct}%`}
+                      >
+                        БАЗА +{p.baseSellPremiumPct}%
+                      </span>
+                    ) : null}
                     <div className="market-patch-art market-bg-art">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={p.image} alt={p.title} />
@@ -1079,7 +1131,7 @@ export function MarketplaceClient({ loggedIn, steamId = null }: Props) {
                         <strong>
                           {busy === `buy:bg:${p.id}` ? (
                             "…"
-                          ) : p.deal && p.buyBase && p.buyBase !== p.buy ? (
+                          ) : p.buyBase && p.buyBase !== p.buy ? (
                             <>
                               <span className="market-price-old">
                                 {p.buyBase}
@@ -1100,12 +1152,24 @@ export function MarketplaceClient({ loggedIn, steamId = null }: Props) {
                         <span className="muted">продать</span>
                         <strong
                           className={
-                            p.deal === "sellboost" ? "is-sellboost" : undefined
+                            p.deal === "sellboost" ||
+                            (p.baseSellPremiumPct || 0) > 0
+                              ? "is-sellboost"
+                              : undefined
                           }
                         >
-                          {busy === `sell:bg:${p.id}`
-                            ? "…"
-                            : `${p.sell} ${moneyLabel(p.currency)}`}
+                          {busy === `sell:bg:${p.id}` ? (
+                            "…"
+                          ) : p.sellBase && p.sellBase !== p.sell ? (
+                            <>
+                              <span className="market-price-old">
+                                {p.sellBase}
+                              </span>{" "}
+                              {p.sell} {moneyLabel(p.currency)}
+                            </>
+                          ) : (
+                            `${p.sell} ${moneyLabel(p.currency)}`
+                          )}
                         </strong>
                       </button>
                     </div>
@@ -1174,6 +1238,22 @@ export function MarketplaceClient({ loggedIn, steamId = null }: Props) {
                         ПРОДАЖА +20%
                       </span>
                     ) : null}
+                    {(p.baseBuyDiscountPct || 0) > 0 ? (
+                      <span
+                        className="market-deal-ribbon"
+                        aria-label={`Скидка базы ${p.baseBuyDiscountPct}%`}
+                      >
+                        БАЗА −{p.baseBuyDiscountPct}%
+                      </span>
+                    ) : null}
+                    {(p.baseSellPremiumPct || 0) > 0 ? (
+                      <span
+                        className="market-deal-ribbon market-deal-ribbon--sell"
+                        aria-label={`Наценка базы ${p.baseSellPremiumPct}%`}
+                      >
+                        БАЗА +{p.baseSellPremiumPct}%
+                      </span>
+                    ) : null}
                     <div className="market-patch-art market-font-art">
                       <span
                         className={`public-rating-nick-label market-font-sample${
@@ -1218,7 +1298,7 @@ export function MarketplaceClient({ loggedIn, steamId = null }: Props) {
                         <strong>
                           {busy === `buy:font:${p.id}` ? (
                             "…"
-                          ) : p.deal && p.buyBase && p.buyBase !== p.buy ? (
+                          ) : p.buyBase && p.buyBase !== p.buy ? (
                             <>
                               <span className="market-price-old">
                                 {p.buyBase}
@@ -1239,12 +1319,24 @@ export function MarketplaceClient({ loggedIn, steamId = null }: Props) {
                         <span className="muted">продать</span>
                         <strong
                           className={
-                            p.deal === "sellboost" ? "is-sellboost" : undefined
+                            p.deal === "sellboost" ||
+                            (p.baseSellPremiumPct || 0) > 0
+                              ? "is-sellboost"
+                              : undefined
                           }
                         >
-                          {busy === `sell:font:${p.id}`
-                            ? "…"
-                            : `${p.sell} ${moneyLabel(p.currency)}`}
+                          {busy === `sell:font:${p.id}` ? (
+                            "…"
+                          ) : p.sellBase && p.sellBase !== p.sell ? (
+                            <>
+                              <span className="market-price-old">
+                                {p.sellBase}
+                              </span>{" "}
+                              {p.sell} {moneyLabel(p.currency)}
+                            </>
+                          ) : (
+                            `${p.sell} ${moneyLabel(p.currency)}`
+                          )}
                         </strong>
                       </button>
                     </div>

@@ -64,6 +64,9 @@ export async function loadMarketFontCatalog(opts: {
   ]);
   const day = mskYmd();
   const deals = dailyFontDeals(day);
+  const { applyBaseBuyPrice, applyBaseSellPrice, getUserFactionBaseBoosts } =
+    await import("@/lib/factionBase");
+  const boosts = await getUserFactionBaseBoosts(opts.userId);
 
   const cards: MarketFontCard[] = [];
   for (const id of MARKET_FONT_ORDER) {
@@ -71,10 +74,12 @@ export async function loadMarketFontCatalog(opts: {
     const myQty = mine.get(id) || 0;
     const price = await resolveListingPrice("font", id, day);
     if (!price) continue;
+    const buy = applyBaseBuyPrice(price.buy, boosts.marketBuyDiscountPct);
+    const sell = applyBaseSellPrice(price.sell, boosts.marketSellPremiumPct);
     cards.push({
       ...meta,
-      buy: price.buy,
-      sell: price.sell,
+      buy,
+      sell,
       buyBase: price.buyBase,
       sellBase: price.sellBase,
       mine: myQty,
@@ -83,6 +88,8 @@ export async function loadMarketFontCatalog(opts: {
       deal: price.deal,
       dealDay: deals.day,
       currency: price.currency,
+      baseBuyDiscountPct: boosts.marketBuyDiscountPct,
+      baseSellPremiumPct: boosts.marketSellPremiumPct,
     });
   }
   return cards;
