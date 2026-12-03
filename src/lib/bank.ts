@@ -1013,6 +1013,7 @@ export async function collectDueBankPayments(now = new Date()) {
     scanned: due.length,
     depositsAccrued: deposits.accruedUpdated,
     depositsMatured: deposits.matured,
+    depositsInterestPaid: deposits.interestPaid,
     purgedCredits: purged.credits,
     purgedDeposits: purged.deposits,
   };

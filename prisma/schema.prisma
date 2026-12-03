@@ -1938,9 +1938,9 @@ model BankDeposit {
   /// week | month | season
   presetKey     String
   principal     Int
-  /// Накопленный % (виртуально до выплаты)
+  /// Уже выплаченный игроку % (ежедневный тик)
   accrued       Int       @default(0)
-  /// Зафиксированный % на весь срок
+  /// Зафиксированный %: week = за срок; month/season = за месяц (30 дн.)
   ratePct       Float
   days          Int
   /// active | matured | closed_early

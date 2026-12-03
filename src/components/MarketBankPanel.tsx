@@ -1,6 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  dailyInterestApprox,
+  depositRateBasisLabel,
+  totalTermInterest,
+} from "@/lib/bankDepositInterest";
 
 type Currency = "BBC" | "BD";
 
@@ -141,18 +146,17 @@ const CREDIT_HELP = {
 
 const DEPOSIT_HELP = {
   plus: [
-    "Три срока: Неделя / Месяц / Сезон с фиксированным %",
-    "Сумма своя в диапазоне пресета",
-    "Тело сразу падает в кассу банка",
-    "% начисляется к телу; в конце срока тело + % вернутся сами",
+    "Три срока: Неделя / Месяц / Сезон",
+    "Неделя: % за весь срок; Месяц и Сезон: % в месяц (не годовой)",
+    "% капает на кошелёк каждый день около 01:00 МСК",
+    "В конце срока возвращается тело (% уже выплачены по дням)",
     "Глава/зам для $ выбирают: личный кошелёк или казна",
   ],
   minus: [
-    "Деньги заморожены до конца срока",
-    "Досрочно — штраф = весь накопленный % (сгорает)",
-    "% выплачивается из кассы банка",
-    "На уже открытом вкладе % не меняется, даже если банкир крутит пресет",
-    "Если касса пуста в день закрытия — выплата ждёт следующий тик",
+    "Тело заморожено до конца срока",
+    "Досрочно — тело назад; уже выплаченные дневные % остаются",
+    "% платит касса банка — если пуста, тик ждёт завтра",
+    "На уже открытом вкладе ставка не меняется, даже если банкир крутит пресет",
   ],
 };
 
@@ -547,6 +551,28 @@ export function MarketBankPanel() {
       ? depPreset.percentBd
       : depPreset.percentBbc
     : 0;
+  const depAmountNum = Math.max(
+    0,
+    Math.trunc(Number(String(depAmountStr).replace(/\s/g, "")) || 0)
+  );
+  const depTermInterest =
+    depPreset && depAmountNum > 0
+      ? totalTermInterest({
+          principal: depAmountNum,
+          ratePct: depPct,
+          days: depPreset.days,
+          presetKey: depPreset.key,
+        })
+      : 0;
+  const depDailyApprox =
+    depPreset && depAmountNum > 0
+      ? dailyInterestApprox({
+          principal: depAmountNum,
+          ratePct: depPct,
+          days: depPreset.days,
+          presetKey: depPreset.key,
+        })
+      : 0;
 
   const myActiveCredits = mine.filter((c) => c.status === "active");
   const myOffers = mine.filter((c) => c.status === "offered");
@@ -690,8 +716,7 @@ export function MarketBankPanel() {
             <div key={d.id} className="market-bank-chip is-deposit">
               <strong>{presetTitle(d.presetKey)}</strong>
               <span>
-                {money(d.principal)} {curMark(d.currency)} · +{money(d.accrued)} ·{" "}
-                {d.elapsedDays}/{d.days} дн.
+                {money(d.principal)} {curMark(d.currency)} · %выпл. +{money(d.accrued)} ·{" "}                {d.elapsedDays}/{d.days} дн.
               </span>
               <button
                 type="button"
@@ -700,7 +725,7 @@ export function MarketBankPanel() {
                 onClick={() => {
                   if (
                     !window.confirm(
-                      `Досрочно? Штраф = весь % (${money(d.accrued)} ${curMark(d.currency)}). Вернётся тело ${money(d.principal)}.`
+                      `Досрочно? Вернётся тело ${money(d.principal)} ${curMark(d.currency)}. Уже выплаченные дневные % (${money(d.accrued)}) остаются.`
                     )
                   ) {
                     return;
@@ -1297,6 +1322,7 @@ export function MarketBankPanel() {
             <div className="market-bank-packs" role="list">
               {depositPresets.map((p) => {
                 const pct = depCurrency === "BD" ? p.percentBd : p.percentBbc;
+                const basis = depositRateBasisLabel(p.key);
                 return (
                   <button
                     key={p.key}
@@ -1310,7 +1336,7 @@ export function MarketBankPanel() {
                     <strong>{p.title}</strong>
                     <span>{p.days} дн.</span>
                     <span>
-                      {pct}% · {money(p.minAmount)}–{money(p.maxAmount)}
+                      {pct}% {basis} · {money(p.minAmount)}–{money(p.maxAmount)}
                     </span>
                   </button>
                 );
@@ -1362,11 +1388,24 @@ export function MarketBankPanel() {
                   Пресет: <strong>{depPreset.title}</strong>
                 </p>
                 <p>
-                  Ставка: <strong>{depPct}%</strong>
-                </p>
-                <p>
                   Срок: <strong>{depPreset.days} дн.</strong>
                 </p>
+                <p>
+                  Ставка:{" "}
+                  <strong>
+                    {depPct}% {depositRateBasisLabel(depPreset.key)}
+                  </strong>
+                </p>
+                {depAmountNum > 0 ? (
+                  <>
+                    <p>
+                      % за срок: <strong>+{money(depTermInterest)}</strong>
+                    </p>
+                    <p>
+                      ≈ в день: <strong>+{money(depDailyApprox)}</strong>
+                    </p>
+                  </>
+                ) : null}
                 <p>
                   Источник:{" "}
                   <strong>
@@ -1596,7 +1635,9 @@ export function MarketBankPanel() {
                     <div key={p.key} className="market-bank-edit-card">
                       <div className="market-bank-edit-preset-head">
                         <strong>{p.title}</strong>
-                        <span>{p.days} дн.</span>
+                        <span>
+                          {p.days} дн. · {depositRateBasisLabel(p.key)}
+                        </span>
                       </div>
                       <div className="market-bank-edit-grid">
                         <label>
@@ -1630,7 +1671,7 @@ export function MarketBankPanel() {
                           />
                         </label>
                         <label>
-                          % BBC
+                          % BBC {depositRateBasisLabel(p.key)}
                           <input
                             value={p.percentBbc}
                             onChange={(e) => {
@@ -1645,7 +1686,7 @@ export function MarketBankPanel() {
                           />
                         </label>
                         <label>
-                          % $
+                          % $ {depositRateBasisLabel(p.key)}
                           <input
                             value={p.percentBd}
                             onChange={(e) => {

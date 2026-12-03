@@ -1,7 +1,8 @@
 /**
  * Вклады банка: пресеты Неделя / Месяц / Сезон.
  * % на пресеты — только Pymba. Ставка на открытом вкладе не меняется.
- * Досрочное закрытие: штраф = весь накопленный %, тело → вкладчику.
+ * Неделя: % за срок. Месяц/Сезон: % в месяц (30 дн.). Выплата % — ежедневно.
+ * Досрочно: тело → вкладчику; уже выплаченные дневные % остаются.
  */
 import { prisma } from "@/lib/prisma";
 import { creditBbCoins, debitBbCoins } from "@/lib/bbCoins";
@@ -19,6 +20,19 @@ import {
   isNamedBankerSteam,
   type BankCurrency,
 } from "@/lib/bank";
+import {
+  accruedInterest,
+  depositRateBasisLabel,
+  totalTermInterest,
+} from "@/lib/bankDepositInterest";
+
+export {
+  accruedInterest,
+  dailyInterestApprox,
+  depositRateBasis,
+  depositRateBasisLabel,
+  totalTermInterest,
+} from "@/lib/bankDepositInterest";
 
 export const DEPOSIT_PRESET_DEFS = [
   {
@@ -27,8 +41,8 @@ export const DEPOSIT_PRESET_DEFS = [
     days: 7,
     minAmount: 1_000,
     maxAmount: 5_000_000,
-    percentBbc: 1,
-    percentBd: 1,
+    percentBbc: 4,
+    percentBd: 4,
   },
   {
     key: "month",
@@ -36,8 +50,8 @@ export const DEPOSIT_PRESET_DEFS = [
     days: 30,
     minAmount: 1_000,
     maxAmount: 5_000_000,
-    percentBbc: 4,
-    percentBd: 4,
+    percentBbc: 8,
+    percentBd: 8,
   },
   {
     key: "season",
@@ -240,22 +254,6 @@ export async function saveDepositPresetRates(
   return { ok: true as const, presets: await listDepositPresets() };
 }
 
-/** Сколько % уже «заработано» линейно по дням срока. */
-export function accruedInterest(opts: {
-  principal: number;
-  ratePct: number;
-  days: number;
-  elapsedDays: number;
-}): number {
-  const principal = Math.max(0, Math.trunc(opts.principal));
-  const days = Math.max(1, Math.trunc(opts.days));
-  const elapsed = Math.max(0, Math.min(days, Math.trunc(opts.elapsedDays)));
-  const totalInterest = Math.floor((principal * Math.max(0, opts.ratePct)) / 100);
-  if (elapsed <= 0 || totalInterest < 1) return 0;
-  if (elapsed >= days) return totalInterest;
-  return Math.floor((totalInterest * elapsed) / days);
-}
-
 function elapsedDepositDays(startedAt: Date, now = new Date()): number {
   const a = new Date(`${todayYmdMsk(startedAt)}T12:00:00+03:00`).getTime();
   const b = new Date(`${todayYmdMsk(now)}T12:00:00+03:00`).getTime();
@@ -289,8 +287,15 @@ export function serializeDeposit(row: {
           ratePct: row.ratePct,
           days: row.days,
           elapsedDays: elapsed,
+          presetKey: row.presetKey,
         })
       : row.accrued;
+  const termInterest = totalTermInterest({
+    principal: row.principal,
+    ratePct: row.ratePct,
+    days: row.days,
+    presetKey: row.presetKey,
+  });
   return {
     id: row.id,
     userId: row.userId,
@@ -301,7 +306,12 @@ export function serializeDeposit(row: {
     currency: row.currency,
     presetKey: row.presetKey,
     principal: row.principal,
-    accrued: liveAccrued,
+    /** Выплачено игроку (daily) / для закрытых — финальный %. */
+    accrued: row.status === "active" ? Math.max(row.accrued, 0) : row.accrued,
+    /** Сколько % должно быть заработано к сегодня (для UI). */
+    earned: liveAccrued,
+    termInterest,
+    rateBasis: depositRateBasisLabel(row.presetKey),
     ratePct: row.ratePct,
     days: row.days,
     status: row.status,
@@ -435,13 +445,15 @@ export async function openBankDeposit(opts: {
   return { ok: true as const, deposit: serializeDeposit(row) };
 }
 
-async function payoutDepositPrincipal(opts: {
+async function payoutFromBankToHolder(opts: {
   userId: string;
   factionId: string | null;
   payFrom: string;
   currency: BankCurrency;
   amount: number;
   note: string;
+  bbcKind: string;
+  bdSourceKey: string;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   const amount = Math.trunc(opts.amount);
   if (amount < 1) return { ok: true };
@@ -452,7 +464,7 @@ async function payoutDepositPrincipal(opts: {
     const cred = await creditBbCoins({
       userId: opts.userId,
       amount,
-      kind: "bank_deposit_return",
+      kind: opts.bbcKind,
       ref: null,
       note: opts.note,
     });
@@ -466,7 +478,7 @@ async function payoutDepositPrincipal(opts: {
     const cred = await creditFactionBd({
       factionId: opts.factionId,
       amount,
-      sourceKey: `bank-deposit-return:${opts.userId}:${Date.now()}`,
+      sourceKey: opts.bdSourceKey,
       note: opts.note,
       userId: opts.userId,
     });
@@ -484,7 +496,37 @@ async function payoutDepositPrincipal(opts: {
   return { ok: true };
 }
 
-/** Досрочно: штраф = весь накопленный %, тело обратно. */
+async function payoutDepositPrincipal(opts: {
+  userId: string;
+  factionId: string | null;
+  payFrom: string;
+  currency: BankCurrency;
+  amount: number;
+  note: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  return payoutFromBankToHolder({
+    ...opts,
+    bbcKind: "bank_deposit_return",
+    bdSourceKey: `bank-deposit-return:${opts.userId}:${Date.now()}`,
+  });
+}
+
+async function payoutDepositInterest(opts: {
+  userId: string;
+  factionId: string | null;
+  payFrom: string;
+  currency: BankCurrency;
+  amount: number;
+  note: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  return payoutFromBankToHolder({
+    ...opts,
+    bbcKind: "bank_deposit_interest",
+    bdSourceKey: `bank-deposit-interest:${opts.userId}:${Date.now()}`,
+  });
+}
+
+/** Досрочно: тело обратно; уже выплаченные дневные % остаются у игрока. */
 export async function earlyCloseBankDeposit(opts: {
   userId: string;
   depositId: string;
@@ -499,16 +541,10 @@ export async function earlyCloseBankDeposit(opts: {
     return { ok: false as const, error: "not_active" };
   }
 
-  const elapsed = elapsedDepositDays(row.startedAt);
-  const penalty = accruedInterest({
-    principal: row.principal,
-    ratePct: row.ratePct,
-    days: row.days,
-    elapsedDays: elapsed,
-  });
+  const paidInterest = Math.max(0, row.accrued);
   const currency = row.currency === "BD" ? "BD" : "BBC";
   const mark = currency === "BD" ? BD_MARK : "BBC";
-  const note = `Возврат вклада досрочно (+${row.principal.toLocaleString("ru-RU")} ${mark}) · штраф ${penalty.toLocaleString("ru-RU")} ${mark} (%)`;
+  const note = `Возврат вклада досрочно (+${row.principal.toLocaleString("ru-RU")} ${mark}) · выплаченные % ${paidInterest.toLocaleString("ru-RU")} ${mark} остаются`;
 
   const pay = await payoutDepositPrincipal({
     userId: row.userId,
@@ -524,7 +560,7 @@ export async function earlyCloseBankDeposit(opts: {
     where: { id: row.id },
     data: {
       status: "closed_early",
-      accrued: penalty,
+      accrued: paidInterest,
       closedAt: new Date(),
     },
   });
@@ -536,13 +572,13 @@ export async function earlyCloseBankDeposit(opts: {
   await writeActionLog({
     category: "bank",
     action: "bank_deposit_early",
-    message: `${personLabel(actor)} закрыл вклад досрочно: тело ${row.principal.toLocaleString("ru-RU")} ${mark}, штраф (накопл. %) ${penalty.toLocaleString("ru-RU")} ${mark}`,
+    message: `${personLabel(actor)} закрыл вклад досрочно: тело ${row.principal.toLocaleString("ru-RU")} ${mark}, уже выплачено % ${paidInterest.toLocaleString("ru-RU")} ${mark}`,
     actorId: opts.userId,
     actorNick: personLabel(actor),
     meta: {
       depositId: row.id,
       principal: row.principal,
-      penalty,
+      paidInterest,
       currency,
     },
   });
@@ -551,14 +587,19 @@ export async function earlyCloseBankDeposit(opts: {
     ok: true as const,
     deposit: serializeDeposit(updated),
     returned: row.principal,
-    penalty,
+    penalty: 0,
+    paidInterest,
   };
 }
 
-/** Ежедневный тик: обновить accrued; по сроку — выплата тела+% . */
+/**
+ * Ежедневный тик: выплатить дельту % на кошелёк; по сроку — вернуть тело.
+ * `accrued` = уже выплаченный игроку %.
+ */
 export async function settleDueBankDeposits(now = new Date()): Promise<{
   accruedUpdated: number;
   matured: number;
+  interestPaid: number;
 }> {
   const ymd = todayYmdMsk(now);
   const active = await prisma.bankDeposit.findMany({
@@ -566,57 +607,71 @@ export async function settleDueBankDeposits(now = new Date()): Promise<{
   });
   let accruedUpdated = 0;
   let matured = 0;
+  let interestPaid = 0;
 
   for (const row of active) {
     const elapsed = elapsedDepositDays(row.startedAt, now);
-    const nextAccrued = accruedInterest({
-      principal: row.principal,
-      ratePct: row.ratePct,
-      days: row.days,
-      elapsedDays: elapsed,
-    });
     const due = now.getTime() >= row.maturesAt.getTime() || elapsed >= row.days;
-
-    if (!due) {
-      if (row.accrued !== nextAccrued || row.lastAccrueYmd !== ymd) {
-        await prisma.bankDeposit.update({
-          where: { id: row.id },
-          data: { accrued: nextAccrued, lastAccrueYmd: ymd },
-        });
-        accruedUpdated += 1;
-      }
-      continue;
-    }
-
-    const finalAccrued = accruedInterest({
+    const targetAccrued = accruedInterest({
       principal: row.principal,
       ratePct: row.ratePct,
       days: row.days,
-      elapsedDays: row.days,
+      elapsedDays: due ? row.days : elapsed,
+      presetKey: row.presetKey,
     });
-    const payout = row.principal + finalAccrued;
     const currency = row.currency === "BD" ? "BD" : "BBC";
     const mark = currency === "BD" ? BD_MARK : "BBC";
-    const note = `Вклад закрыт по сроку (+${payout.toLocaleString("ru-RU")} ${mark}) · тело ${row.principal.toLocaleString("ru-RU")} + % ${finalAccrued.toLocaleString("ru-RU")}`;
+    const delta = Math.max(0, targetAccrued - row.accrued);
 
-    const pay = await payoutDepositPrincipal({
+    let paid = row.accrued;
+    if (delta > 0) {
+      const note = `% по вкладу (+${delta.toLocaleString("ru-RU")} ${mark}) · день ${Math.min(elapsed, row.days)}/${row.days}`;
+      const interestPay = await payoutDepositInterest({
+        userId: row.userId,
+        factionId: row.factionId,
+        payFrom: row.payFrom,
+        currency,
+        amount: delta,
+        note,
+      });
+      if (!interestPay.ok) {
+        console.error("deposit daily interest failed", row.id, interestPay.error);
+        // без % сегодня — попробуем завтра; тело по сроку тоже подождёт
+        continue;
+      }
+      paid = row.accrued + delta;
+      interestPaid += delta;
+      await prisma.bankDeposit.update({
+        where: { id: row.id },
+        data: { accrued: paid, lastAccrueYmd: ymd },
+      });
+      accruedUpdated += 1;
+    } else if (row.lastAccrueYmd !== ymd) {
+      await prisma.bankDeposit.update({
+        where: { id: row.id },
+        data: { lastAccrueYmd: ymd },
+      });
+    }
+
+    if (!due) continue;
+
+    const principalPay = await payoutDepositPrincipal({
       userId: row.userId,
       factionId: row.factionId,
       payFrom: row.payFrom,
       currency,
-      amount: payout,
-      note,
+      amount: row.principal,
+      note: `Вклад закрыт по сроку · тело +${row.principal.toLocaleString("ru-RU")} ${mark} (% уже выплачивались ежедневно)`,
     });
-    if (!pay.ok) {
-      // банк пуст — оставим active, попробуем завтра
-      console.error("deposit mature payout failed", row.id, pay.error);
+    if (!principalPay.ok) {
+      console.error("deposit mature principal failed", row.id, principalPay.error);
       continue;
     }
     await prisma.bankDeposit.update({
       where: { id: row.id },
       data: {
         status: "matured",
-        accrued: finalAccrued,
+        accrued: paid,
         lastAccrueYmd: ymd,
         closedAt: now,
       },
@@ -624,7 +679,7 @@ export async function settleDueBankDeposits(now = new Date()): Promise<{
     matured += 1;
   }
 
-  return { accruedUpdated, matured };
+  return { accruedUpdated, matured, interestPaid };
 }
 
 const DEPOSIT_HISTORY_KEEP_DAYS = 7;
