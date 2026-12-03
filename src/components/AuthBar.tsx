@@ -35,6 +35,7 @@ function DiscordHeaderLink() {
 export function AuthBar() {
   const { data: session, status } = useSession();
   const [admin, setAdmin] = useState(false);
+  const [cwBook, setCwBook] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const loginPrompted = useRef(false);
@@ -52,16 +53,21 @@ export function AuthBar() {
   const checkAdmin = useCallback(async () => {
     if (!session?.user?.profileComplete) {
       setAdmin(false);
+      setCwBook(false);
       return;
     }
     try {
       const res = await fetch("/api/me/admin", { cache: "no-store" });
       if (!res.ok) {
         setAdmin(false);
+        setCwBook(false);
         return;
       }
-      const data = (await res.json()) as { admin?: boolean };
-      setAdmin(Boolean(data.admin));
+      const data = (await res.json()) as { admin?: boolean; cwBook?: boolean };
+      const isAdm = Boolean(data.admin);
+      setAdmin(isAdm);
+      // cwBook: отдельный флаг; fallback на admin для старых ответов API
+      setCwBook(data.cwBook != null ? Boolean(data.cwBook) : isAdm);
     } catch {
       /* ignore */
     }
@@ -150,7 +156,7 @@ export function AuthBar() {
   return (
     <div className="auth-bar">
       {session.user.profileComplete ? <SecretBaseNavButton /> : null}
-      {admin && session.user.profileComplete ? <CwBookButton /> : null}
+      {cwBook && session.user.profileComplete ? <CwBookButton /> : null}
       {session.user.profileComplete ? <NotificationsBell /> : null}
       <DiscordHeaderLink />
       {session.user.profileComplete ? <PlayerSearch /> : null}

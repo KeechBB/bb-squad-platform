@@ -79,6 +79,27 @@ export async function isAdmin(steamId: string | null | undefined): Promise<boole
   );
 }
 
+/**
+ * Зелёная «Рега КВ» в шапке + POST /api/admin/cw-book.
+ * Админы + явный allowlist (партнёры вне штаба BB).
+ */
+const CW_BOOK_EXTRA_STEAM_IDS = new Set<string>([
+  "76561199003605569", // Лебовски · DL DeadLegion
+]);
+
+export function isCwBookExtra(steamId: string | null | undefined): boolean {
+  if (!steamId) return false;
+  return CW_BOOK_EXTRA_STEAM_IDS.has(steamId);
+}
+
+export async function canBookClanWar(
+  steamId: string | null | undefined
+): Promise<boolean> {
+  if (!steamId) return false;
+  if (isCwBookExtra(steamId)) return true;
+  return isAdmin(steamId);
+}
+
 export async function isSuperAdmin(steamId: string | null | undefined): Promise<boolean> {
   if (!steamId) return false;
   return (await getUserRole(steamId)) === "SUPER_ADMIN";

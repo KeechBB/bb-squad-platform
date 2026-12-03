@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { isAdmin } from "@/lib/admin";
+import { canBookClanWar } from "@/lib/admin";
 import {
   bookClanWar,
   parseDateDm,
@@ -23,7 +23,7 @@ export async function POST(req: Request) {
   if (!session?.user?.steamId || !session.user.profileComplete) {
     return NextResponse.json({ error: "auth" }, { status: 401 });
   }
-  if (!(await isAdmin(session.user.steamId))) {
+  if (!(await canBookClanWar(session.user.steamId))) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
 
