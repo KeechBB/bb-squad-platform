@@ -304,8 +304,12 @@ export async function loadPersonalWalletHistory(opts: {
   rows.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
 
   const filtered = rows.filter((r) => {
-    if (filter !== "all" && r.category !== filter) return false;
-    return true;
+    if (filter === "all") return true;
+    // В «Переводы» тоже показываем комиссии за перевод.
+    if (filter === "transfers") {
+      return r.category === "transfers" || r.category === "transfer_fee";
+    }
+    return r.category === filter;
   });
 
   const summary = {

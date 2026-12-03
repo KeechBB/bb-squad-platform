@@ -212,14 +212,16 @@ export function MarketBankPanel() {
   const [xferAmt, setXferAmt] = useState("");
   const [editRates, setEditRates] = useState<RateRule[]>([]);
   const [deskOpen, setDeskOpen] = useState(false);
-  const [deskTab, setDeskTab] = useState<"credits" | "deposits" | "cash">(
-    "credits"
-  );
+  const [deskTab, setDeskTab] = useState<
+    "credits" | "deposits" | "cash" | "fees"
+  >("credits");
   const [deskLoading, setDeskLoading] = useState(false);
   const [deskErr, setDeskErr] = useState<string | null>(null);
   const [desk, setDesk] = useState<{
     credits: Array<Record<string, unknown>>;
     deposits: Array<Record<string, unknown>>;
+    fees?: Array<Record<string, unknown>>;
+    feesTotal?: number;
     cash: Array<Record<string, unknown>>;
     pool?: { bbc: number; bd: number };
   } | null>(null);
@@ -1583,6 +1585,15 @@ export function MarketBankPanel() {
                 </button>
                 <button
                   type="button"
+                  role="tab"
+                  className={deskTab === "fees" ? "is-on" : ""}
+                  aria-selected={deskTab === "fees"}
+                  onClick={() => setDeskTab("fees")}
+                >
+                  4 · Комиссии переводов
+                </button>
+                <button
+                  type="button"
                   className="btn"
                   disabled={deskLoading}
                   onClick={() => void loadDesk()}
@@ -1721,9 +1732,12 @@ export function MarketBankPanel() {
                       <tbody>
                         {desk.cash.map((r) => {
                           const dir = String(r.direction || "info");
+                          const channel = String(r.channel || "");
                           const dirLabel =
                             dir === "in"
-                              ? "→ касса"
+                              ? channel === "transfer_fee"
+                                ? "→ касса · комиссия"
+                                : "→ касса"
                               : dir === "out"
                                 ? "касса →"
                                 : "событие";
@@ -1754,6 +1768,48 @@ export function MarketBankPanel() {
                       </tbody>
                     </table>
                   </div>
+                )
+              ) : null}
+              {!deskLoading && desk && deskTab === "fees" ? (
+                !desk.fees || desk.fees.length === 0 ? (
+                  <p className="market-bank-desk-empty">
+                    Комиссий за переводы пока нет.
+                  </p>
+                ) : (
+                  <>
+                    <p className="market-bank-desk-empty" style={{ marginBottom: 8 }}>
+                      В кассу банка с комиссий:{" "}
+                      <strong>
+                        {money(Number(desk.feesTotal) || 0)} $
+                      </strong>{" "}
+                      (по загруженным строкам)
+                    </p>
+                    <div className="market-bank-desk-table-wrap">
+                      <table className="market-bank-desk-table">
+                        <thead>
+                          <tr>
+                            <th>Когда</th>
+                            <th>Кто</th>
+                            <th>Комиссия → касса</th>
+                            <th>Детали</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {desk.fees.map((r) => (
+                            <tr key={String(r.id)}>
+                              <td>{String(r.atLabel || "")}</td>
+                              <td>{String(r.nick || "—")}</td>
+                              <td className="market-bank-desk-dir-in">
+                                +{money(Number(r.amount) || 0)}{" "}
+                                {String(r.mark || "$")}
+                              </td>
+                              <td className="is-wrap">{String(r.note || "")}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
                 )
               ) : null}
               <div className="market-bd-buy-actions" style={{ marginTop: 12 }}>

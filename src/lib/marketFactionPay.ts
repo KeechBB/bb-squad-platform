@@ -722,7 +722,34 @@ export async function transferPersonalBd(opts: {
         recipientPersonalBalance: recipBal,
       };
     });
-    if (feeBd > 0) invalidateFxSupplyCache();
+    if (feeBd > 0) {
+      invalidateFxSupplyCache();
+      try {
+        const { writeActionLog, personLabel } = await import("@/lib/actionLog");
+        const actor = await prisma.user.findUnique({
+          where: { id: opts.actorUserId },
+          select: { nick: true, steamName: true, steamId: true },
+        });
+        await writeActionLog({
+          category: "bank",
+          action: "transfer_fee",
+          message: `${personLabel(actor)} · комиссия ${feePct}% за перевод ${amount.toLocaleString("ru-RU")} $ → ${toNick}: +${feeBd.toLocaleString("ru-RU")} $ в кассу банка`,
+          actorId: opts.actorUserId,
+          actorNick: personLabel(actor),
+          targetId: opts.toUserId,
+          targetNick: toNick,
+          meta: {
+            feeBd,
+            feePct,
+            amount,
+            sameFaction,
+            toUserId: opts.toUserId,
+          },
+        });
+      } catch {
+        /* лог не блокирует перевод */
+      }
+    }
     return {
       ok: true,
       ...result,

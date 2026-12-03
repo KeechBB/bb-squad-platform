@@ -66,7 +66,7 @@ export async function loadBankDesk(opts: {
   const logLimit = Math.min(300, Math.max(40, Math.trunc(opts.logLimit || 120)));
   const pool = await ensureBankPool();
 
-  const [credits, deposits, actionLogs, bbcTx, factionBankLedger] =
+  const [credits, deposits, actionLogs, bbcTx, factionBankLedger, feeTx] =
     await Promise.all([
       prisma.bankCredit.findMany({
         where: { status: "active" },
@@ -119,6 +119,15 @@ export async function loadBankDesk(opts: {
         take: logLimit,
         include: {
           faction: { select: { name: true } },
+        },
+      }),
+      // Комиссии за переводы $ → касса банка (PersonalBdTx.transfer_fee)
+      prisma.personalBdTx.findMany({
+        where: { kind: "transfer_fee", delta: { lt: 0 } },
+        orderBy: { createdAt: "desc" },
+        take: logLimit,
+        include: {
+          user: { select: { nick: true, steamName: true, name: true } },
         },
       }),
     ]);
@@ -205,7 +214,7 @@ export async function loadBankDesk(opts: {
     id: string;
     at: string;
     atLabel: string;
-    channel: "action" | "bbc" | "faction_bd";
+    channel: "action" | "bbc" | "faction_bd" | "transfer_fee";
     direction: "in" | "out" | "info";
     currency: "BBC" | "BD" | "—";
     amount: number | null;
@@ -214,6 +223,15 @@ export async function loadBankDesk(opts: {
   };
 
   const cash: CashRow[] = [];
+  const feeRows: Array<{
+    id: string;
+    at: string;
+    atLabel: string;
+    nick: string;
+    amount: number;
+    note: string;
+    mark: string;
+  }> = [];
 
   for (const a of actionLogs) {
     cash.push({
@@ -282,7 +300,36 @@ export async function loadBankDesk(opts: {
     });
   }
 
+  for (const t of feeTx) {
+    const amt = Math.abs(t.delta);
+    const who = nickOf(t.user);
+    const what = t.note || `Комиссия за перевод → банк`;
+    feeRows.push({
+      id: t.id,
+      at: t.createdAt.toISOString(),
+      atLabel: fmtMsk(t.createdAt) || "",
+      nick: who,
+      amount: amt,
+      note: what,
+      mark: BD_MARK,
+    });
+    cash.push({
+      id: `fee:${t.id}`,
+      at: t.createdAt.toISOString(),
+      atLabel: fmtMsk(t.createdAt) || "",
+      channel: "transfer_fee",
+      direction: "in",
+      currency: "BD",
+      amount: amt,
+      who,
+      what,
+    });
+  }
+
   cash.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+  feeRows.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+
+  const feesTotal = feeRows.reduce((s, r) => s + r.amount, 0);
 
   return {
     ok: true as const,
@@ -290,6 +337,8 @@ export async function loadBankDesk(opts: {
     generatedAt: now.toISOString(),
     credits: creditRows,
     deposits: depositRows,
+    fees: feeRows.slice(0, logLimit),
+    feesTotal,
     cash: cash.slice(0, logLimit),
   };
 }
