@@ -367,7 +367,9 @@ export function MarketCurrencyExchangeModal({
 
             {showTaxPool ? (
               <div className="market-fx-tax-pool" aria-label="Счёт налога">
-                <span className="muted">Счёт налога (только тебе)</span>
+                <span className="muted">
+                  Налог обмена → касса банка (накоплено)
+                </span>
                 <div className="market-fx-tax-pool-row">
                   <span>
                     BBC: <strong>{taxBbc.toLocaleString("ru-RU")}</strong>

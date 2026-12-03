@@ -222,6 +222,8 @@ export function MarketBankPanel() {
     deposits: Array<Record<string, unknown>>;
     fees?: Array<Record<string, unknown>>;
     feesTotal?: number;
+    feesTotalBd?: number;
+    feesTotalBbc?: number;
     cash: Array<Record<string, unknown>>;
     pool?: { bbc: number; bd: number };
   } | null>(null);
@@ -305,6 +307,8 @@ export function MarketBankPanel() {
         deposits: Array.isArray(data.deposits) ? data.deposits : [],
         fees: Array.isArray(data.fees) ? data.fees : [],
         feesTotal: Number(data.feesTotal) || 0,
+        feesTotalBd: Number(data.feesTotalBd ?? data.feesTotal) || 0,
+        feesTotalBbc: Number(data.feesTotalBbc) || 0,
         cash: Array.isArray(data.cash) ? data.cash : [],
         pool: data.pool,
       });
@@ -1594,7 +1598,7 @@ export function MarketBankPanel() {
                   aria-selected={deskTab === "fees"}
                   onClick={() => setDeskTab("fees")}
                 >
-                  4 · Комиссии переводов
+                  4 · Комиссии и налоги
                 </button>
                 <button
                   type="button"
@@ -1741,7 +1745,9 @@ export function MarketBankPanel() {
                             dir === "in"
                               ? channel === "transfer_fee"
                                 ? "→ касса · комиссия"
-                                : "→ касса"
+                                : channel === "fx_tax"
+                                  ? "→ касса · налог FX"
+                                  : "→ касса"
                               : dir === "out"
                                 ? "касса →"
                                 : "событие";
@@ -1784,17 +1790,23 @@ export function MarketBankPanel() {
                     />
                     <div className="market-bank-fees-hero-veil" />
                     <div className="market-bank-fees-hero-copy">
-                      <p className="market-bank-fees-kicker">Касса · комиссии</p>
-                      <h4>Переводы → банк</h4>
+                      <p className="market-bank-fees-kicker">Касса · доходы</p>
+                      <h4>Комиссии и налог обмена</h4>
                       <p>
-                        5% внутри фракции · 10% в чужую. Сумма в форме — сколько
-                        получит адресат; комиссия падает в кассу площадки.
+                        Переводы $: 5%/10% → касса. Обмен валюты: налог 5% →
+                        касса банка (BBC или $).
                       </p>
                       <div className="market-bank-fees-stats">
                         <div>
-                          <span>Собрано</span>
+                          <span>Собрано $</span>
                           <strong>
-                            +{money(Number(desk.feesTotal) || 0)} $
+                            +{money(Number(desk.feesTotalBd ?? desk.feesTotal) || 0)} $
+                          </strong>
+                        </div>
+                        <div>
+                          <span>Собрано BBC</span>
+                          <strong>
+                            +{money(Number(desk.feesTotalBbc) || 0)} BBC
                           </strong>
                         </div>
                         <div>
@@ -1806,11 +1818,13 @@ export function MarketBankPanel() {
                   </div>
                   {!desk.fees || desk.fees.length === 0 ? (
                     <p className="market-bank-desk-empty">
-                      Комиссий за переводы пока нет.
+                      Комиссий и налогов пока нет.
                     </p>
                   ) : (
                     <ul className="market-bank-fees-list">
                       {desk.fees.map((r) => {
+                        const kind = String(r.kind || "transfer_fee");
+                        const isFx = kind === "fx_tax";
                         const pct =
                           r.feePct != null && Number.isFinite(Number(r.feePct))
                             ? `${Number(r.feePct)}%`
@@ -1838,6 +1852,11 @@ export function MarketBankPanel() {
                               <time>{String(r.atLabel || "")}</time>
                             </div>
                             <div className="market-bank-fees-row-meta">
+                              <span
+                                className={`market-bank-fees-chip ${isFx ? "is-fx" : ""}`}
+                              >
+                                {isFx ? "налог обмена" : "комиссия перевода"}
+                              </span>
                               {r.transferAmount != null ? (
                                 <span className="market-bank-fees-chip">
                                   перевод {money(Number(r.transferAmount) || 0)} $

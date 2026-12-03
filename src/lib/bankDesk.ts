@@ -64,10 +64,24 @@ export async function loadBankDesk(opts: {
 
   const now = new Date();
   const logLimit = Math.min(300, Math.max(40, Math.trunc(opts.logLimit || 120)));
+  try {
+    const { migrateFxTaxPoolToBankOnce } = await import("@/lib/fxRate");
+    await migrateFxTaxPoolToBankOnce();
+  } catch {
+    /* миграция налога не блокирует пульт */
+  }
   const pool = await ensureBankPool();
 
-  const [credits, deposits, actionLogs, bbcTx, factionBankLedger, feeTx, feeActs] =
-    await Promise.all([
+  const [
+    credits,
+    deposits,
+    actionLogs,
+    bbcTx,
+    factionBankLedger,
+    feeTx,
+    feeActs,
+    fxActs,
+  ] = await Promise.all([
       prisma.bankCredit.findMany({
         where: { status: "active" },
         orderBy: [{ nextDueAt: "asc" }, { createdAt: "asc" }],
@@ -144,6 +158,25 @@ export async function loadBankDesk(opts: {
           message: true,
           actorNick: true,
           targetNick: true,
+          meta: true,
+        },
+      }),
+      // Налог обмена валюты (история + новые → касса)
+      prisma.actionLog.findMany({
+        where: {
+          OR: [
+            { category: "market", action: "fx_exchange" },
+            { category: "bank", action: "fx_tax" },
+          ],
+        },
+        orderBy: { createdAt: "desc" },
+        take: Math.min(500, logLimit * 4),
+        select: {
+          id: true,
+          createdAt: true,
+          action: true,
+          message: true,
+          actorNick: true,
           meta: true,
         },
       }),
@@ -231,7 +264,7 @@ export async function loadBankDesk(opts: {
     id: string;
     at: string;
     atLabel: string;
-    channel: "action" | "bbc" | "faction_bd" | "transfer_fee";
+    channel: "action" | "bbc" | "faction_bd" | "transfer_fee" | "fx_tax";
     direction: "in" | "out" | "info";
     currency: "BBC" | "BD" | "—";
     amount: number | null;
@@ -244,6 +277,7 @@ export async function loadBankDesk(opts: {
     id: string;
     at: string;
     atLabel: string;
+    kind: "transfer_fee" | "fx_tax";
     nick: string;
     toNick: string;
     amount: number;
@@ -258,13 +292,35 @@ export async function loadBankDesk(opts: {
 
   const pushFee = (row: (typeof feeRows)[number]) => {
     // Дедуп: одна комиссия может прийти и из PersonalBdTx, и из ActionLog.
-    const key = `${row.at.slice(0, 19)}|${row.nick}|${row.amount}`;
+    const key = `${row.kind}|${row.at.slice(0, 19)}|${row.nick}|${row.amount}|${row.mark}`;
     if (feeSeen.has(key)) return;
     feeSeen.add(key);
     feeRows.push(row);
   };
 
   for (const a of actionLogs) {
+    const meta =
+      a.meta && typeof a.meta === "object" && !Array.isArray(a.meta)
+        ? (a.meta as Record<string, unknown>)
+        : {};
+    if (a.action === "fx_tax") {
+      const taxAmount = Math.max(0, Math.trunc(Number(meta.taxAmount) || 0));
+      const taxCurrency = meta.taxCurrency === "BBC" ? "BBC" : "BD";
+      if (taxAmount > 0) {
+        cash.push({
+          id: `act:${a.id}`,
+          at: a.createdAt.toISOString(),
+          atLabel: fmtMsk(a.createdAt) || "",
+          channel: "fx_tax",
+          direction: "in",
+          currency: taxCurrency,
+          amount: taxAmount,
+          who: a.actorNick || "—",
+          what: a.message,
+        });
+        continue;
+      }
+    }
     cash.push({
       id: `act:${a.id}`,
       at: a.createdAt.toISOString(),
@@ -354,6 +410,7 @@ export async function loadBankDesk(opts: {
       id: `actfee:${a.id}`,
       at: a.createdAt.toISOString(),
       atLabel: fmtMsk(a.createdAt) || "",
+      kind: "transfer_fee",
       nick: who,
       toNick,
       amount: feeBd,
@@ -385,6 +442,7 @@ export async function loadBankDesk(opts: {
       id: `pbd:${t.id}`,
       at: t.createdAt.toISOString(),
       atLabel: fmtMsk(t.createdAt) || "",
+      kind: "transfer_fee",
       nick: who,
       toNick: "—",
       amount: amt,
@@ -408,19 +466,73 @@ export async function loadBankDesk(opts: {
     });
   }
 
+  for (const a of fxActs) {
+    const meta =
+      a.meta && typeof a.meta === "object" && !Array.isArray(a.meta)
+        ? (a.meta as Record<string, unknown>)
+        : {};
+    const taxAmount = Math.max(0, Math.trunc(Number(meta.taxAmount) || 0));
+    if (taxAmount < 1) continue;
+    const taxCurrency = meta.taxCurrency === "BBC" ? "BBC" : "BD";
+    const mark = taxCurrency === "BBC" ? "BBC" : BD_MARK;
+    const who = a.actorNick || "—";
+    const dir =
+      meta.direction === "bbc_to_bd"
+        ? "BBC→$"
+        : meta.direction === "bd_to_bbc"
+          ? "$→BBC"
+          : "обмен";
+    const what =
+      a.message || `Налог обмена ${taxAmount.toLocaleString("ru-RU")} ${mark} → банк`;
+    pushFee({
+      id: `fx:${a.id}`,
+      at: a.createdAt.toISOString(),
+      atLabel: fmtMsk(a.createdAt) || "",
+      kind: "fx_tax",
+      nick: who,
+      toNick: "касса",
+      amount: taxAmount,
+      transferAmount: null,
+      feePct: 5,
+      sameFaction: null,
+      toFactionName: dir,
+      note: what,
+      mark,
+    });
+    // Исторические fx_exchange — в лог кассы; новые fx_tax уже из actionLogs.
+    if (a.action === "fx_exchange") {
+      cash.push({
+        id: `fxcash:${a.id}`,
+        at: a.createdAt.toISOString(),
+        atLabel: fmtMsk(a.createdAt) || "",
+        channel: "fx_tax",
+        direction: "in",
+        currency: taxCurrency,
+        amount: taxAmount,
+        who,
+        what: `Налог обмена ${taxAmount.toLocaleString("ru-RU")} ${mark} · ${dir}`,
+      });
+    }
+  }
+
   cash.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
-  // Дедуп cash по id префикса actfee/fee одного события — оставим actfee
+  // Дедуп cash: transfer_fee / fx_tax могут дублироваться из разных источников
   const cashSeen = new Set<string>();
   const cashDedup = cash.filter((r) => {
-    if (r.channel !== "transfer_fee") return true;
-    const key = `${r.at.slice(0, 19)}|${r.who}|${r.amount}`;
+    if (r.channel !== "transfer_fee" && r.channel !== "fx_tax") return true;
+    const key = `${r.channel}|${r.at.slice(0, 19)}|${r.who}|${r.amount}|${r.currency}`;
     if (cashSeen.has(key)) return false;
     cashSeen.add(key);
     return true;
   });
   feeRows.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
 
-  const feesTotal = feeRows.reduce((s, r) => s + r.amount, 0);
+  const feesTotalBd = feeRows
+    .filter((r) => r.mark === BD_MARK || r.mark === "$")
+    .reduce((s, r) => s + r.amount, 0);
+  const feesTotalBbc = feeRows
+    .filter((r) => r.mark === "BBC")
+    .reduce((s, r) => s + r.amount, 0);
 
   return {
     ok: true as const,
@@ -429,7 +541,9 @@ export async function loadBankDesk(opts: {
     credits: creditRows,
     deposits: depositRows,
     fees: feeRows.slice(0, logLimit),
-    feesTotal,
+    feesTotal: feesTotalBd,
+    feesTotalBd,
+    feesTotalBbc,
     feesCount: feeRows.length,
     cash: cashDedup.slice(0, logLimit),
   };

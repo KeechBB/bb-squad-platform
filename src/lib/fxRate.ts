@@ -5,7 +5,7 @@
  * Масса = кэш (кошельки + казны) + касса банка + активы инвентаря
  * (нашивки/фоны/шрифты по цене продажи).
  * Keech не входит в массу (как в экономике маркета).
- * Налог 5% с обмена → FxTaxPool (не в массе; баланс видит только Keech).
+ * Налог 5% с обмена → касса банка (BankPool). FxTaxPool — счётчик для Keech.
  */
 import { prisma } from "@/lib/prisma";
 import { SITE_CREATOR_STEAM_ID } from "@/lib/profileBg";
@@ -295,7 +295,49 @@ async function ensureFxTaxPool() {
   });
 }
 
+/** Разовый перенос накопленного налога из FxTaxPool → касса банка. */
+export async function migrateFxTaxPoolToBankOnce(): Promise<void> {
+  const already = await prisma.actionLog.findFirst({
+    where: { action: "fx_tax_migrate_to_bank" },
+    select: { id: true },
+  });
+  if (already) return;
+  const tax = await ensureFxTaxPool();
+  const bbc = Math.max(0, tax.bbCoins || 0);
+  const bd = Math.max(0, tax.blueberryBalance || 0);
+  if (bbc < 1 && bd < 1) {
+    await writeActionLog({
+      category: "bank",
+      action: "fx_tax_migrate_to_bank",
+      message: "Миграция налога обмена → банк: пусто, помечено",
+      meta: { bbc: 0, bd: 0 },
+    });
+    return;
+  }
+  // Деньги → касса; FxTaxPool оставляем как счётчик «сколько налога собрано».
+  await prisma.bankPool.upsert({
+    where: { id: "global" },
+    create: {
+      id: "global",
+      bbCoins: bbc,
+      blueberryBalance: bd,
+    },
+    update: {
+      ...(bbc ? { bbCoins: { increment: bbc } } : {}),
+      ...(bd ? { blueberryBalance: { increment: bd } } : {}),
+    },
+  });
+  await writeActionLog({
+    category: "bank",
+    action: "fx_tax_migrate_to_bank",
+    message: `Миграция налога обмена → касса банка: +${bbc.toLocaleString("ru-RU")} BBC / +${bd.toLocaleString("ru-RU")} ${BD_MARK}`,
+    meta: { bbc, bd },
+  });
+  invalidateFxSupplyCache();
+}
+
 export async function readFxTaxPool(): Promise<{ bbc: number; bd: number }> {
+  await migrateFxTaxPoolToBankOnce().catch(() => undefined);
   const row = await ensureFxTaxPool();
   return {
     bbc: Math.max(0, row.bbCoins || 0),
@@ -303,12 +345,29 @@ export async function readFxTaxPool(): Promise<{ bbc: number; bd: number }> {
   };
 }
 
+/** Налог обмена → касса банка; FxTaxPool копится как счётчик для Keech. */
 async function creditFxTax(opts: {
   bbc?: number;
   bd?: number;
 }): Promise<{ bbc: number; bd: number }> {
   const addBbc = Math.max(0, Math.trunc(opts.bbc || 0));
   const addBd = Math.max(0, Math.trunc(opts.bd || 0));
+  if (addBbc < 1 && addBd < 1) {
+    return readFxTaxPool();
+  }
+  await migrateFxTaxPoolToBankOnce().catch(() => undefined);
+  await prisma.bankPool.upsert({
+    where: { id: "global" },
+    create: {
+      id: "global",
+      bbCoins: addBbc,
+      blueberryBalance: addBd,
+    },
+    update: {
+      ...(addBbc ? { bbCoins: { increment: addBbc } } : {}),
+      ...(addBd ? { blueberryBalance: { increment: addBd } } : {}),
+    },
+  });
   await ensureFxTaxPool();
   const row = await prisma.fxTaxPool.update({
     where: { id: "global" },
@@ -317,6 +376,7 @@ async function creditFxTax(opts: {
       ...(addBd ? { blueberryBalance: { increment: addBd } } : {}),
     },
   });
+  invalidateFxSupplyCache();
   return {
     bbc: Math.max(0, row.bbCoins || 0),
     bd: Math.max(0, row.blueberryBalance || 0),
@@ -438,12 +498,13 @@ export async function exchangeCurrency(opts: {
       where: { id: opts.userId },
       select: { nick: true, steamName: true, steamId: true },
     });
+    const actorLbl = personLabel(actor || { steamId: opts.steamId });
     await writeActionLog({
       category: "market",
       action: "fx_exchange",
-      message: `${personLabel(actor || { steamId: opts.steamId })} обменял ${exchangeBbc.toLocaleString("ru-RU")} BBC → ${gotBd.toLocaleString("ru-RU")} ${BD_MARK} · налог ${taxBbc.toLocaleString("ru-RU")} BBC (курс ${supply.rate})`,
+      message: `${actorLbl} обменял ${exchangeBbc.toLocaleString("ru-RU")} BBC → ${gotBd.toLocaleString("ru-RU")} ${BD_MARK} · налог ${taxBbc.toLocaleString("ru-RU")} BBC → банк (курс ${supply.rate})`,
       actorId: opts.userId,
-      actorNick: personLabel(actor || { steamId: opts.steamId }),
+      actorNick: actorLbl,
       meta: {
         direction: opts.direction,
         rate: supply.rate,
@@ -455,6 +516,21 @@ export async function exchangeCurrency(opts: {
         steamId: opts.steamId,
       },
     });
+    if (taxBbc > 0) {
+      await writeActionLog({
+        category: "bank",
+        action: "fx_tax",
+        message: `${actorLbl} · налог обмена ${taxBbc.toLocaleString("ru-RU")} BBC → касса банка (BBC→$)`,
+        actorId: opts.userId,
+        actorNick: actorLbl,
+        meta: {
+          taxAmount: taxBbc,
+          taxCurrency: "BBC",
+          direction: opts.direction,
+          rate: supply.rate,
+        },
+      });
+    }
     livePublishSite({
       kind: "fx_rate",
       rate: after.rate,
@@ -511,12 +587,13 @@ export async function exchangeCurrency(opts: {
     where: { id: opts.userId },
     select: { nick: true, steamName: true, steamId: true },
   });
+  const actorLbl = personLabel(actor || { steamId: opts.steamId });
   await writeActionLog({
     category: "market",
     action: "fx_exchange",
-    message: `${personLabel(actor || { steamId: opts.steamId })} обменял ${spentBd.toLocaleString("ru-RU")} ${BD_MARK} → ${gotBbc.toLocaleString("ru-RU")} BBC · налог ${taxBd.toLocaleString("ru-RU")} ${BD_MARK} (курс ${supply.rate})`,
+    message: `${actorLbl} обменял ${spentBd.toLocaleString("ru-RU")} ${BD_MARK} → ${gotBbc.toLocaleString("ru-RU")} BBC · налог ${taxBd.toLocaleString("ru-RU")} ${BD_MARK} → банк (курс ${supply.rate})`,
     actorId: opts.userId,
-    actorNick: personLabel(actor || { steamId: opts.steamId }),
+    actorNick: actorLbl,
     meta: {
       direction: opts.direction,
       rate: supply.rate,
@@ -527,6 +604,21 @@ export async function exchangeCurrency(opts: {
       steamId: opts.steamId,
     },
   });
+  if (taxBd > 0) {
+    await writeActionLog({
+      category: "bank",
+      action: "fx_tax",
+      message: `${actorLbl} · налог обмена ${taxBd.toLocaleString("ru-RU")} ${BD_MARK} → касса банка ($→BBC)`,
+      actorId: opts.userId,
+      actorNick: actorLbl,
+      meta: {
+        taxAmount: taxBd,
+        taxCurrency: "BD",
+        direction: opts.direction,
+        rate: supply.rate,
+      },
+    });
+  }
   livePublishSite({
     kind: "fx_rate",
     rate: after.rate,
