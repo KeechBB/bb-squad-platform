@@ -32778,94 +32778,163 @@ body.cwf-open {
   color: #fca5a5;
   margin: 0 0 12px;
 }
-.fb-stage {
-  position: relative;
-  min-height: 640px;
-  border-radius: 18px;
-  border: 1px solid rgba(167, 139, 250, 0.22);
-  overflow: hidden;
-  background: #0a0712;
+.fb-page-map {
+  width: min(1280px, 100%);
 }
-.fb-stage-bg {
+.fb-map {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  min-height: 520px;
+  border-radius: 18px;
+  border: 1px solid rgba(167, 139, 250, 0.28);
+  overflow: hidden;
+  background: #05070a;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+.fb-map-terrain {
   position: absolute;
   inset: 0;
-  background:
-    radial-gradient(ellipse 80% 60% at 50% 40%, rgba(76, 29, 149, 0.22), transparent 70%),
-    radial-gradient(circle at 20% 70%, rgba(30, 64, 175, 0.12), transparent 40%),
-    linear-gradient(165deg, #12081c 0%, #08050e 55%, #0d1018 100%);
-  background-image:
-    linear-gradient(rgba(167, 139, 250, 0.04) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(167, 139, 250, 0.04) 1px, transparent 1px),
-    radial-gradient(ellipse 80% 60% at 50% 40%, rgba(76, 29, 149, 0.22), transparent 70%),
-    linear-gradient(165deg, #12081c 0%, #08050e 55%, #0d1018 100%);
-  background-size: 48px 48px, 48px 48px, auto, auto;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  filter: saturate(1.05) contrast(1.05);
 }
-.fb-mod {
+.fb-map-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 70% 60% at 50% 45%, transparent 40%, rgba(0, 0, 0, 0.45) 100%);
+  z-index: 1;
+}
+.fb-slot {
   position: absolute;
   transform: translate(-50%, -50%);
-  width: min(168px, 42vw);
-  padding: 12px 12px 10px;
-  border-radius: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(16, 12, 28, 0.92);
-  color: inherit;
-  text-align: left;
+  width: clamp(112px, 14vw, 168px);
+  padding: 0;
+  border: 0;
+  background: transparent;
   cursor: pointer;
-  transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
   z-index: 2;
+  text-align: left;
+  color: #f5f3ff;
+  transition: transform 0.16s ease, filter 0.16s ease;
 }
-.fb-mod:hover,
-.fb-mod:focus-visible,
-.fb-mod.is-lit {
-  z-index: 5;
-  transform: translate(-50%, -50%) scale(1.04);
-  border-color: rgba(196, 181, 253, 0.95);
-  box-shadow: 0 0 0 1px rgba(167, 139, 250, 0.35), 0 12px 36px rgba(0, 0, 0, 0.55);
+.fb-slot-art {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 12px;
+  border: 2px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
+}
+.fb-slot.is-empty .fb-slot-art {
+  filter: grayscale(0.25) brightness(0.85);
+  opacity: 0.9;
+}
+.fb-slot:hover,
+.fb-slot:focus-visible,
+.fb-slot.is-lit {
+  z-index: 6;
+  transform: translate(-50%, -50%) scale(1.08);
   outline: none;
   filter: brightness(1.08);
 }
-.fb-mod-t0 { opacity: 0.72; filter: grayscale(0.35); }
-.fb-mod-t1 { border-color: rgba(139, 92, 246, 0.35); }
-.fb-mod-t2 { border-color: rgba(139, 92, 246, 0.55); background: rgba(28, 18, 48, 0.94); }
-.fb-mod-t3,
-.fb-mod-tmax {
-  border-color: rgba(196, 181, 253, 0.65);
-  background:
-    linear-gradient(160deg, rgba(76, 29, 149, 0.45), rgba(16, 12, 28, 0.95));
+.fb-slot.is-lit .fb-slot-art,
+.fb-slot:hover .fb-slot-art,
+.fb-slot:focus-visible .fb-slot-art {
+  border-color: rgba(250, 250, 255, 0.95);
+  box-shadow:
+    0 0 0 2px rgba(196, 181, 253, 0.55),
+    0 0 28px rgba(139, 92, 246, 0.45),
+    0 14px 34px rgba(0, 0, 0, 0.7);
 }
-.fb-mod-name {
+.fb-slot-plate {
+  display: block;
+  margin-top: 6px;
+  padding: 6px 8px 7px;
+  border-radius: 10px;
+  background: rgba(6, 8, 12, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(6px);
+}
+.fb-slot-name {
   display: block;
   font-weight: 800;
-  font-size: 0.92rem;
-  letter-spacing: 0.04em;
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
-.fb-mod-lvl {
+.fb-slot-lvl {
   display: block;
-  margin-top: 4px;
-  font-size: 0.75rem;
+  margin-top: 2px;
+  font-size: 0.7rem;
   color: #c4b5fd;
 }
 .fb-pips {
   display: flex;
   flex-wrap: wrap;
   gap: 3px;
-  margin-top: 8px;
+  margin-top: 6px;
 }
 .fb-pip {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 2px;
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.14);
 }
 .fb-pip.is-on { background: #a78bfa; }
-.fb-pip.is-max.is-on { background: #ddd6fe; }
-.fb-mod-tip {
+.fb-slot-tip {
   display: block;
-  margin-top: 8px;
-  font-size: 0.72rem;
+  margin-top: 6px;
+  padding: 7px 8px;
+  border-radius: 10px;
+  font-size: 0.7rem;
   line-height: 1.35;
-  color: #ddd6fe;
+  color: #ede9fe;
+  background: rgba(24, 16, 40, 0.92);
+  border: 1px solid rgba(167, 139, 250, 0.4);
+}
+.fb-modal-card-wide { width: min(720px, 100%); }
+.fb-modal-vis-photos {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.fb-photo {
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #0a0a0f;
+}
+.fb-photo img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+}
+.fb-photo span {
+  display: block;
+  padding: 8px 10px;
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #a1a1aa;
+  background: rgba(0, 0, 0, 0.55);
+}
+.fb-photo.is-next {
+  border-color: rgba(167, 139, 250, 0.55);
+}
+.fb-shop-thumb {
+  width: 56px;
+  height: 56px;
+  border-radius: 10px;
+  object-fit: cover;
+  border: 1px solid rgba(255, 255, 255, 0.14);
 }
 .fb-modal {
   position: fixed;
@@ -32986,7 +33055,10 @@ body.cwf-open {
   color: #71717a;
 }
 @media (max-width: 720px) {
-  .fb-stage { min-height: 820px; }
-  .fb-mod { width: min(148px, 46vw); }
-  .fb-modal-vis { grid-template-columns: 1fr; }
+  .fb-map {
+    aspect-ratio: 3 / 4;
+    min-height: 640px;
+  }
+  .fb-slot { width: clamp(96px, 28vw, 132px); }
+  .fb-modal-vis-photos { grid-template-columns: 1fr; }
 }

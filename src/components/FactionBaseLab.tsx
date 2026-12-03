@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { baseArtTier, baseModuleArtUrl, baseTerrainUrl } from "@/lib/factionBaseArt";
+import type { FactionBaseModuleKey } from "@/lib/factionBase";
 
 type ModuleCard = {
-  key: string;
+  key: FactionBaseModuleKey;
   name: string;
   blurb: string;
   maxLevel: number;
@@ -34,13 +36,11 @@ function money(n: number) {
 }
 
 function LevelPips({ level, max }: { level: number; max: number }) {
+  const shown = Math.min(max, 10);
   return (
     <div className="fb-pips" aria-label={`Уровень ${level} из ${max}`}>
-      {Array.from({ length: max }, (_, i) => (
-        <span
-          key={i}
-          className={`fb-pip${i < level ? " is-on" : ""}${level >= max ? " is-max" : ""}`}
-        />
+      {Array.from({ length: shown }, (_, i) => (
+        <span key={i} className={`fb-pip${i < level ? " is-on" : ""}`} />
       ))}
     </div>
   );
@@ -85,6 +85,16 @@ export function FactionBaseLab() {
     [data, activeKey],
   );
 
+  const activeTier = useMemo(() => {
+    if (!active) return null;
+    const cur = baseArtTier(active.level, active.maxLevel);
+    const next =
+      active.nextCost != null
+        ? baseArtTier(active.level + 1, active.maxLevel)
+        : null;
+    return { cur, next };
+  }, [active]);
+
   async function upgrade(key: string) {
     setBusy(true);
     setErr("");
@@ -119,13 +129,13 @@ export function FactionBaseLab() {
   }
 
   return (
-    <div className="fb-page">
+    <div className="fb-page fb-page-map">
       <header className="fb-top">
         <div className="fb-brand">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={data.faction.logoUrl} alt="" width={56} height={56} className="fb-logo" />
           <div>
-            <p className="fb-eyebrow">Скрытый полигон</p>
+            <p className="fb-eyebrow">Военная база · вид сверху</p>
             <h1 className="fb-title">База · {data.faction.name}</h1>
           </div>
         </div>
@@ -151,17 +161,20 @@ export function FactionBaseLab() {
 
       {err ? <p className="fb-err">{err}</p> : null}
 
-      <div className="fb-stage" role="application" aria-label="Схема базы">
-        <div className="fb-stage-bg" aria-hidden />
+      <div className="fb-map" role="application" aria-label="Схема военной базы">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img className="fb-map-terrain" src={baseTerrainUrl()} alt="" />
+        <div className="fb-map-vignette" aria-hidden />
+
         {data.modules.map((m) => {
+          const tier = baseArtTier(m.level, m.maxLevel);
           const lit = hoverKey === m.key || activeKey === m.key;
-          const tier =
-            m.level <= 0 ? "t0" : m.level >= m.maxLevel ? "tmax" : `t${Math.min(3, m.level)}`;
+          const art = baseModuleArtUrl(m.key, tier);
           return (
             <button
               key={m.key}
               type="button"
-              className={`fb-mod fb-mod-${m.key} fb-mod-${tier}${lit ? " is-lit" : ""}`}
+              className={`fb-slot${lit ? " is-lit" : ""}${m.level <= 0 ? " is-empty" : ""}`}
               style={{ left: `${m.x}%`, top: `${m.y}%` }}
               onMouseEnter={() => setHoverKey(m.key)}
               onMouseLeave={() => setHoverKey((k) => (k === m.key ? null : k))}
@@ -169,14 +182,18 @@ export function FactionBaseLab() {
               onBlur={() => setHoverKey((k) => (k === m.key ? null : k))}
               onClick={() => setActiveKey(m.key)}
             >
-              <span className="fb-mod-name">{m.name}</span>
-              <LevelPips level={m.level} max={Math.min(m.maxLevel, 10)} />
-              <span className="fb-mod-lvl">
-                {m.level}/{m.maxLevel}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img className="fb-slot-art" src={art} alt="" />
+              <span className="fb-slot-plate">
+                <span className="fb-slot-name">{m.name}</span>
+                <span className="fb-slot-lvl">
+                  {m.level}/{m.maxLevel}
+                </span>
+                <LevelPips level={m.level} max={m.maxLevel} />
               </span>
               {lit ? (
-                <span className="fb-mod-tip">
-                  {m.level > 0 ? m.currentEffect : m.blurb}
+                <span className="fb-slot-tip">
+                  {m.level > 0 ? m.currentEffect : `Площадка · ${m.blurb}`}
                 </span>
               ) : null}
             </button>
@@ -184,7 +201,7 @@ export function FactionBaseLab() {
         })}
       </div>
 
-      {active ? (
+      {active && activeTier ? (
         <div
           className="fb-modal"
           role="dialog"
@@ -193,7 +210,7 @@ export function FactionBaseLab() {
             if (e.target === e.currentTarget && !busy) setActiveKey(null);
           }}
         >
-          <div className="fb-modal-card">
+          <div className="fb-modal-card fb-modal-card-wide">
             <header className="fb-modal-head">
               <h2>
                 {active.name}
@@ -209,15 +226,23 @@ export function FactionBaseLab() {
                 Закрыть
               </button>
             </header>
-            <div className="fb-modal-vis">
-              <div className={`fb-vis-block fb-mod-${active.key} fb-mod-t${Math.min(3, Math.max(0, active.level))}`}>
-                <span>Сейчас</span>
-                <strong>L{active.level}</strong>
+            <div className="fb-modal-vis fb-modal-vis-photos">
+              <div className="fb-photo">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={baseModuleArtUrl(active.key, activeTier.cur)}
+                  alt={`Сейчас L${active.level}`}
+                />
+                <span>Сейчас · L{active.level}</span>
               </div>
-              {active.nextCost != null ? (
-                <div className={`fb-vis-block fb-mod-${active.key} fb-mod-t${Math.min(3, active.level + 1)} is-next`}>
-                  <span>После</span>
-                  <strong>L{active.level + 1}</strong>
+              {activeTier.next != null ? (
+                <div className="fb-photo is-next">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={baseModuleArtUrl(active.key, activeTier.next)}
+                    alt={`После L${active.level + 1}`}
+                  />
+                  <span>После · L{active.level + 1}</span>
                 </div>
               ) : null}
             </div>
@@ -276,33 +301,40 @@ export function FactionBaseLab() {
               </button>
             </header>
             <ul className="fb-shop-list">
-              {data.modules.map((m) => (
-                <li key={m.key}>
-                  <button
-                    type="button"
-                    className="fb-shop-row"
-                    onClick={() => {
-                      setShopOpen(false);
-                      setActiveKey(m.key);
-                    }}
-                  >
-                    <span className={`fb-shop-ico fb-mod-${m.key} fb-mod-t${Math.min(3, m.level)}`} />
-                    <span className="fb-shop-meta">
-                      <strong>
-                        {m.name} · {m.level}/{m.maxLevel}
-                      </strong>
-                      <em>{m.level > 0 ? m.currentEffect : m.blurb}</em>
-                    </span>
-                    <span className="fb-shop-cost">
-                      {m.nextCost != null
-                        ? `${money(m.nextCost)} ${data.mark}`
-                        : "макс"}
-                    </span>
-                  </button>
-                </li>
-              ))}
+              {data.modules.map((m) => {
+                const tier = baseArtTier(m.level, m.maxLevel);
+                return (
+                  <li key={m.key}>
+                    <button
+                      type="button"
+                      className="fb-shop-row"
+                      onClick={() => {
+                        setShopOpen(false);
+                        setActiveKey(m.key);
+                      }}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        className="fb-shop-thumb"
+                        src={baseModuleArtUrl(m.key, tier)}
+                        alt=""
+                      />
+                      <span className="fb-shop-meta">
+                        <strong>
+                          {m.name} · {m.level}/{m.maxLevel}
+                        </strong>
+                        <em>{m.level > 0 ? m.currentEffect : m.blurb}</em>
+                      </span>
+                      <span className="fb-shop-cost">
+                        {m.nextCost != null
+                          ? `${money(m.nextCost)} ${data.mark}`
+                          : "макс"}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
-            <p className="fb-shop-note">Списание с казны «{data.faction.name}». Кулдаун и боевые баффы — в следующем проходе.</p>
           </div>
         </div>
       ) : null}
