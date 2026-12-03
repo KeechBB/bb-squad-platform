@@ -7,7 +7,8 @@ const { PrismaClient } = require("@prisma/client");
 const NAME = "Нора";
 const SLUG = "nora";
 const LOGO = "/faction-base/nora-logo.jpg";
-const SEED_BD = 50_000_000;
+/** Только при create. На update казну НЕ трогаем (иначе снова 50M и валит курс). */
+const SEED_BD = 2_000_000;
 const KEECH_STEAM = "76561198028435874";
 
 async function main() {
@@ -44,7 +45,7 @@ async function main() {
         name: NAME,
         logoUrl: LOGO,
         info: "Скрытый полигон. Не для публичных списков.",
-        blueberryBalance: Math.max(faction.blueberryBalance, SEED_BD),
+        // казну не трогаем — автодолив ломал FX (2M → 50M)
       },
     });
     console.log("updated faction", faction.id, "treasury", faction.blueberryBalance);

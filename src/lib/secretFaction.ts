@@ -9,8 +9,8 @@ export const SECRET_FACTION_SLUG = "nora";
 export const SECRET_FACTION_LOGO = "/faction-base/nora-logo.jpg";
 export const SECRET_FACTION_BG = "/profile-bgs/bd-faction-nora-bg.jpg";
 export const SECRET_FACTION_CLASSIFIED = "Информация засекречена";
-/** Тестовая казна, чтобы кликать апгрейды. */
-export const SECRET_FACTION_SEED_BD = 50_000_000;
+/** Стартовая казна только при создании. Не доливать при ensure. */
+export const SECRET_FACTION_SEED_BD = 2_000_000;
 
 export function isSecretFactionSlug(slug: string | null | undefined): boolean {
   return String(slug || "").trim().toLowerCase() === SECRET_FACTION_SLUG;
