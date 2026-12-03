@@ -20,4 +20,5 @@ alwaysApply: false
 3. В логе Die/Wound steam в Online IDs = **киллер**; жертву — timed Possess/sightings.
 4. Один nick_key у ≥2 Steam → ключ `nick#steam`, не склеивать.
 5. Новые scoreboard/CW/TRAIN строки — писать `steamId`, если известен.
-6. Angel-split (`bb-angel-tag-split`) — частный случай до полной фазы 5; не отменять Steam-first.
+6. URL профиля: `/players/<steamId>`; ник → 301. Не угадывать plain `angel` без Steam.
+7. Angel spawn-split (`bb-angel-tag-split`) — только пока на табло нет steam в строке; display-теги остаются.

@@ -793,7 +793,7 @@ export function PublicRatingClient({
                           {r.hasProfile ? (
                             <Link
                               className="public-rating-profile-pill"
-                              href={`/players/${encodeURIComponent(r.nick)}`}
+                              href={`/players/${encodeURIComponent(r.steamId || r.nick)}`}
                               title="Открыть профиль на сайте"
                               onClick={(e) => e.stopPropagation()}
                             >

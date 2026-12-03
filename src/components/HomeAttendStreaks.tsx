@@ -71,7 +71,7 @@ export function HomeAttendStreaks({ initial }: Props) {
               <span className="home-attend-streaks-rank">{i + 1}</span>
               <Link
                 className="home-attend-streaks-nick"
-                href={`/players/${encodeURIComponent(r.nick)}`}
+                href={`/players/${encodeURIComponent(r.steamId || r.nick)}`}
                 title={r.nick}
               >
                 {r.nick}

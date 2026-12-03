@@ -8,8 +8,6 @@
 import {
   collisionBySiteNick,
   collisionBySteamId,
-  isPlainAngelLabel,
-  BB_ANGEL,
   profileHistoryKey as angelAwareHistoryKey,
 } from "@/lib/nickCollisions";
 
@@ -58,9 +56,8 @@ export function identityDisplayNick(opts: {
   const hit =
     collisionBySteamId(opts.steamId) || collisionBySiteNick(opts.nick);
   if (hit) return hit.publicNick || hit.siteNick;
-  const n = String(opts.nick || "").trim();
-  if (isPlainAngelLabel(n) && !opts.steamId) return BB_ANGEL.publicNick;
-  return n;
+  // Без Steam не подставляем Сане — ник как пришёл.
+  return String(opts.nick || "").trim();
 }
 
 export function legacyNickKey(nick: string | null | undefined): string {

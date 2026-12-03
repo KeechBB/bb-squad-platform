@@ -28,7 +28,8 @@ export const ANGEL_COLLISIONS: readonly NickCollision[] = [
     steamId: "76561198941350361",
     siteNick: "angel",
     profileSlug: "AngelBB",
-    historyKey: "angel#76561198941350361",
+    // Steam-first: s#steam. Dual-read ещё читает legacy angel#steam.
+    historyKey: "s#76561198941350361",
     publicNick: "angel",
   },
   {
@@ -36,14 +37,14 @@ export const ANGEL_COLLISIONS: readonly NickCollision[] = [
     // Алан менял декор ника — все варианты ведут на его Steam.
     siteNick: "✝︎Angel✝︎🪽",
     profileSlug: "Angel",
-    historyKey: "angel#76561198421145708",
+    historyKey: "s#76561198421145708",
     publicNick: "Angel 🪽",
   },
   {
     steamId: "76561198730638062",
     siteNick: "angel ·8062",
     profileSlug: "angel-8062",
-    historyKey: "angel#76561198730638062",
+    historyKey: "s#76561198730638062",
     publicNick: "angel ·8062",
   },
 ] as const;
@@ -170,11 +171,12 @@ export function profileHistoryKey(
   if (/^7656\d{13}$/.test(nickTrim)) {
     return `s#${nickTrim}`;
   }
-  // Legacy angel без steam — не склеивать в общий «angel».
+  // Сайт-ник/слаг angel → конкретный Steam (AngelBB / Алан / ·8062).
   const byNick = collisionBySiteNick(nick);
   if (byNick) return byNick.historyKey;
+  // Plain «angel» с табло без Steam — НЕ угадываем Сане (фаза 5).
   if (isPlainAngelLabel(nick)) {
-    return BB_ANGEL.historyKey;
+    return "angel#unresolved";
   }
   return nickTrim.toLowerCase().replace(/\s+/g, "");
 }

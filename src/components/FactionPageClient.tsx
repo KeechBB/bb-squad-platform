@@ -310,7 +310,11 @@ function FactionRoster({
                 <td>
                   <Link
                     className="player-nick-link"
-                    href={`/players/${encodeURIComponent(m.nick)}`}
+                    href={
+                      m.steamId
+                        ? `/players/${encodeURIComponent(m.steamId)}`
+                        : `/players/${encodeURIComponent(m.nick)}`
+                    }
                   >
                     {m.nick}
                   </Link>

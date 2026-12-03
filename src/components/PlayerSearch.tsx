@@ -35,7 +35,7 @@ export function PlayerSearch() {
       setQ("");
       setHits([]);
       const id = hit.steamId || hit.nick;
-      router.push(`/players/${encodeURIComponent(id)}`);
+      router.push(id ? `/players/${encodeURIComponent(id)}` : "/players");
     },
     [router]
   );

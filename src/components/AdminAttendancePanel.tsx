@@ -698,7 +698,7 @@ export function AdminAttendancePanel() {
                     {r.nick ? (
                       <Link
                         className="player-nick-link"
-                        href={`/players/${encodeURIComponent(r.nick)}`}
+                        href={`/players/${encodeURIComponent(r.steamId || r.nick)}`}
                       >
                         {r.nick}
                       </Link>
@@ -940,7 +940,7 @@ export function AdminAttendancePanel() {
                           <td>{r.regNo || "—"}</td>
                           <td>
                             <Link
-                              href={`/players/${encodeURIComponent(r.nick)}`}
+                              href={`/players/${encodeURIComponent(r.steamId || r.nick)}`}
                             >
                               {r.nick}
                             </Link>

@@ -12,6 +12,7 @@ import { findBlackberryClanIds, userInReserve } from "@/lib/reserve";
 
 export type AttendanceStreakRow = {
   userId: string;
+  steamId?: string | null;
   nick: string;
   regNo: number;
   /** Сейчас в резерве */
@@ -151,7 +152,13 @@ export function lastPresentYmd(
 }
 
 export function streakRowFromPresent(
-  meta: { userId: string; nick: string; regNo: number; inReserve?: boolean },
+  meta: {
+    userId: string;
+    steamId?: string | null;
+    nick: string;
+    regNo: number;
+    inReserve?: boolean;
+  },
   present: Set<string>,
   anchorYmd: string,
   fromYmd = ATTENDANCE_CANON_START_YMD,
@@ -161,6 +168,7 @@ export function streakRowFromPresent(
   const attend = attendStreakEndingAt(present, anchorYmd, fromYmd, reserve);
   return {
     userId: meta.userId,
+    steamId: meta.steamId || null,
     nick: meta.nick,
     regNo: meta.regNo,
     inReserve: Boolean(meta.inReserve),
@@ -270,7 +278,13 @@ export async function buildAttendanceStreakBoard(
         id: { in: bbIds },
       },
       orderBy: [{ regNo: "asc" }, { createdAt: "asc" }],
-      select: { id: true, nick: true, regNo: true, reserveUntil: true },
+      select: {
+        id: true,
+        nick: true,
+        steamId: true,
+        regNo: true,
+        reserveUntil: true,
+      },
     }),
     prisma.squadServerSession.findMany({
       where: {
@@ -327,6 +341,7 @@ export async function buildAttendanceStreakBoard(
     return streakRowFromPresent(
       {
         userId: u.id,
+        steamId: u.steamId || null,
         nick: u.nick || "—",
         regNo: u.regNo ?? 0,
         inReserve: userInReserve(u),

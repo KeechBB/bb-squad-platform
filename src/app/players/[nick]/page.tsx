@@ -122,6 +122,14 @@ export default async function PlayerProfilePage({ params }: Props) {
 
   const nick = user?.nick || param;
 
+  if (user) {
+    if (session.user.steamId === user.steamId) redirect("/profile");
+    // Канон URL: /players/<steamId>. Старый /players/<nick> → 301.
+    if (user.steamId && !isSteamIdParam(param)) {
+      permanentRedirect(playerPath(user.steamId));
+    }
+  }
+
   if (!user) {
     const identity = await resolveGuestPlayerIdentity(param);
     // Гость с известным Steam → канон URL тоже по steamId
@@ -276,9 +284,6 @@ export default async function PlayerProfilePage({ params }: Props) {
       </main>
     );
   }
-
-  const isSelf = session.user.steamId === user.steamId;
-  if (isSelf) redirect("/profile");
 
   const shown = user.nick || nick;
   const [initialView, initialShell] = await Promise.all([

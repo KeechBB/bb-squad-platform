@@ -1,3 +1,9 @@
+## v. 1.3.135 — 03.12.2026 · Идентичность · URL по Steam + без угадывания angel
+
+Профиль: канон `/players/<steamId>`, старый ник → 301. Ссылки фракций/паблика/явки по Steam. Plain `angel` без Steam больше не кредитуется и не пишется в историю Сани.
+
+Beta v1.3.135
+
 ## v. 1.3.134 — 03.12.2026 · Идентичность · Steam-first фазы 2–3
 
 Табло/канон пишут steamId+userId; backfill CanonMatchPlayer; профили читают `s#steam` с dual-read legacy и чистят старые ключи при rebuild.

@@ -45,15 +45,17 @@
 - Инвалидация: `scripts/rebuild_profile_steam_keys.py` (следующий заход в профиль соберёт `s#steam`)
 - Public/train RP ledger keys → steam — ещё в очереди
 
-### Фаза 4 — URL и UI
+### Фаза 4 — URL и UI (✅ 2026-12-03)
 
-- Канон ссылки `/players/<steamId>` (ник → резолв)
-- Поиск по нику = lookup Steam, не merge строк
+- Канон ссылки `/players/<steamId>`; `/players/<nick>` → 301
+- Поиск / фракции / паблик / явка → href по Steam при наличии
+- Ник-only ссылки (домашние топы без steam в ряду) всё равно резолвятся через 301
 
-### Фаза 5 — вычистить костыли
+### Фаза 5 — вычистить костыли (✅ старт 2026-12-03)
 
-- Упростить angel-only ветки там, где общий steam-path покрывает
-- Удалить plain-`angel` кредиты без steam
+- `historyKey` angel → `s#steam` (dual-read legacy `angel#`)
+- Plain `angel` без Steam: не угадываем Сане (история / display / grind-кредит)
+- Spawn-split angel на табло пока остаётся (несколько Steam на один ярлык без steam в строке)
 
 ---
 
@@ -76,7 +78,8 @@ Steam жертвы берём из ближайшего `OnPossess` / `Online ID
 
 ## Чеклист «готово»
 
-- [ ] Новые TRAIN/CW строки всегда с `steamId` где лог позволяет
-- [ ] Профиль/история читает `s#steam` primary
-- [ ] Нет merge двух Steam в одну строку табло
-- [ ] Angel больше не нуждается в отдельной магии (кроме display-тегов)
+- [x] Новые TRAIN/CW строки всегда с `steamId` где лог позволяет
+- [x] Профиль/история читает `s#steam` primary
+- [x] Канон URL `/players/<steamId>` + 301 с ника
+- [ ] Нет merge двух Steam в одну строку табло (spawn-split ещё нужен)
+- [~] Angel: убраны plain-кредиты/угадывание; display-теги + spawn-split остаются

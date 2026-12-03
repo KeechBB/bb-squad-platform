@@ -16,10 +16,7 @@ import {
 import { mainKitByUserIds } from "@/lib/squadRoles";
 import { isTrainingServerKey, TRAINING_SERVER_KEYS } from "@/lib/squadServers";
 import { nickCompact } from "@/lib/nickIdentity";
-import {
-  ALL_ANGEL_STEAM_IDS,
-  isPlainAngelLabel,
-} from "@/lib/nickCollisions";
+import { isPlainAngelLabel } from "@/lib/nickCollisions";
 import { normalizeSteamId } from "@/lib/squadSessions";
 import { loadUploadedTrainingSlices } from "@/lib/uploadedMatchWindows";
 
@@ -628,29 +625,13 @@ export async function creditGrindFromCanonMatch(matchId: string): Promise<{ cred
         }))
       : { byUser: new Map<string, number>(), bySteam: new Map<string, number>() };
 
-  // Коллизия angel: без steamId не угадываем по нику, если в катке уже есть
-  // другой angel-Steam (ALPHA/Алан) — иначе гринды Сани/чужие путаются.
-  const angelSteamsInMatch = new Set(
-    match.players
-      .map((x) => String(x.steamId || "").trim())
-      .filter((s) => ALL_ANGEL_STEAM_IDS.includes(s))
-  );
-
   let credited = 0;
   for (const p of match.players) {
     const nickKey = nickCompact(p.nick);
     const steam = String(p.steamId || "").trim();
-    if (
-      !steam &&
-      isPlainAngelLabel(p.nick) &&
-      angelSteamsInMatch.size > 0
-    ) {
+    // Фаза 5: plain angel без steam — не кредитуем (не угадываем Сане/Алану).
+    if (!steam && isPlainAngelLabel(p.nick)) {
       continue;
-    }
-    if (!steam && isPlainAngelLabel(p.nick) && angelSteamsInMatch.size === 0) {
-      // Один plain angel без steam — только если BB точно в окне по SL/сессии
-      // уже разрулен через nickToBbFactionUserId ниже; ALPHA ·8062 сюда не попадает
-      // (ник не plain после heal). Оставляем BB-prefer, но без угадывания при коллизии.
     }
     let userId =
       (steam && steamToUserId.get(steam)) ||
