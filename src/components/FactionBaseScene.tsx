@@ -3,6 +3,13 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { SSAOPass } from "three/examples/jsm/postprocessing/SSAOPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import type { FactionBaseModuleKey } from "@/lib/factionBase";
 
 export type SceneModule = {
@@ -59,20 +66,26 @@ function bayCenterX(index: number) {
   return (index - 3) * BAY_W;
 }
 
+function makeCanvas(w: number, h: number) {
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  return c;
+}
+
 function canvasTex(
   draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
   w = 512,
   h = 512,
   repeatX = 2,
   repeatY = 2,
+  srgb = true,
 ) {
-  const c = document.createElement("canvas");
-  c.width = w;
-  c.height = h;
+  const c = makeCanvas(w, h);
   const ctx = c.getContext("2d")!;
   draw(ctx, w, h);
   const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
@@ -80,65 +93,337 @@ function canvasTex(
   return tex;
 }
 
-function makeTextures() {
-  const wall = canvasTex((ctx, w, h) => {
-    ctx.fillStyle = "#d6d0c4";
-    ctx.fillRect(0, 0, w, h);
-    for (let i = 0; i < 900; i += 1) {
-      const n = 180 + Math.random() * 40;
-      ctx.fillStyle = `rgba(${n},${n - 8},${n - 18},${0.08 + Math.random() * 0.12})`;
-      ctx.fillRect(Math.random() * w, Math.random() * h, 2 + Math.random() * 6, 2 + Math.random() * 4);
-    }
-    // paint chips
-    for (let i = 0; i < 40; i += 1) {
-      ctx.fillStyle = `rgba(120,110,95,${0.15 + Math.random() * 0.2})`;
-      ctx.beginPath();
-      ctx.ellipse(Math.random() * w, Math.random() * h, 4 + Math.random() * 10, 2 + Math.random() * 5, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }, 512, 512, 3, 2);
-
-  const floor = canvasTex((ctx, w, h) => {
-    ctx.fillStyle = "#5a4a3a";
-    ctx.fillRect(0, 0, w, h);
-    for (let y = 0; y < h; y += 64) {
-      for (let x = 0; x < w; x += 18) {
-        const shade = 70 + ((x + y) % 7) * 4 + Math.random() * 10;
-        ctx.fillStyle = `rgb(${shade + 20},${shade},${shade - 15})`;
-        ctx.fillRect(x, y, 16, 62);
-        ctx.strokeStyle = "rgba(40,30,20,0.35)";
-        ctx.strokeRect(x + 0.5, y + 0.5, 15, 61);
-      }
-    }
-  }, 512, 512, 6, 4);
-
-  const wood = canvasTex((ctx, w, h) => {
-    ctx.fillStyle = "#8b5a2b";
-    ctx.fillRect(0, 0, w, h);
+function normalFromHeight(src: HTMLCanvasElement, repeatX: number, repeatY: number, strength = 2.4) {
+  const w = src.width;
+  const h = src.height;
+  const sctx = src.getContext("2d")!;
+  const data = sctx.getImageData(0, 0, w, h).data;
+  const sample = (x: number, y: number) => {
+    const xx = (x + w) % w;
+    const yy = (y + h) % h;
+    return data[(yy * w + xx) * 4] / 255;
+  };
+  const out = makeCanvas(w, h);
+  const octx = out.getContext("2d")!;
+  const img = octx.createImageData(w, h);
+  for (let y = 0; y < h; y += 1) {
     for (let x = 0; x < w; x += 1) {
-      const n = Math.sin(x * 0.08) * 8 + Math.sin(x * 0.31) * 4;
-      ctx.strokeStyle = `rgba(60,35,15,${0.08 + (x % 17) * 0.004})`;
+      const dx = (sample(x + 1, y) - sample(x - 1, y)) * strength;
+      const dy = (sample(x, y + 1) - sample(x, y - 1)) * strength;
+      const i = (y * w + x) * 4;
+      img.data[i] = Math.max(0, Math.min(255, (dx * 0.5 + 0.5) * 255));
+      img.data[i + 1] = Math.max(0, Math.min(255, (-dy * 0.5 + 0.5) * 255));
+      img.data[i + 2] = 255;
+      img.data[i + 3] = 255;
+    }
+  }
+  octx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(out);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.anisotropy = 8;
+  return tex;
+}
+
+function pbr(
+  colorDraw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
+  heightDraw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
+  roughDraw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
+  w: number,
+  h: number,
+  repeatX: number,
+  repeatY: number,
+  normalStrength = 2.2,
+) {
+  const map = canvasTex(colorDraw, w, h, repeatX, repeatY, true);
+  const height = makeCanvas(w, h);
+  heightDraw(height.getContext("2d")!, w, h);
+  const normalMap = normalFromHeight(height, repeatX, repeatY, normalStrength);
+  const roughnessMap = canvasTex(roughDraw, w, h, repeatX, repeatY, false);
+  map.userData.normalMap = normalMap;
+  map.userData.roughnessMap = roughnessMap;
+  return map;
+}
+
+function makeTextures() {
+  const wall = pbr(
+    (ctx, w, h) => {
+      ctx.fillStyle = "#cfc6b6";
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 2200; i += 1) {
+        const n = 150 + Math.random() * 70;
+        ctx.fillStyle = `rgba(${n},${n - 10},${n - 22},${0.05 + Math.random() * 0.1})`;
+        ctx.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 4, 1 + Math.random() * 3);
+      }
+      for (let i = 0; i < 70; i += 1) {
+        ctx.fillStyle = `rgba(90,78,64,${0.18 + Math.random() * 0.25})`;
+        ctx.beginPath();
+        ctx.ellipse(Math.random() * w, Math.random() * h, 6 + Math.random() * 22, 3 + Math.random() * 8, Math.random(), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    },
+    (ctx, w, h) => {
+      ctx.fillStyle = "#808080";
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 180; i += 1) {
+        ctx.fillStyle = Math.random() > 0.5 ? "#b4b4b4" : "#5a5a5a";
+        ctx.beginPath();
+        ctx.ellipse(Math.random() * w, Math.random() * h, 4 + Math.random() * 16, 2 + Math.random() * 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    },
+    (ctx, w, h) => {
+      ctx.fillStyle = "#c8c8c8";
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 80; i += 1) {
+        ctx.fillStyle = "#6a6a6a";
+        ctx.beginPath();
+        ctx.ellipse(Math.random() * w, Math.random() * h, 8 + Math.random() * 20, 4 + Math.random() * 8, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    },
+    512,
+    512,
+    3,
+    2,
+    1.6,
+  );
+
+  const floor = pbr(
+    (ctx, w, h) => {
+      ctx.fillStyle = "#4a4036";
+      ctx.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 48) {
+        for (let x = 0; x < w; x += 14) {
+          const shade = 62 + ((x * 3 + y) % 11) * 3;
+          ctx.fillStyle = `rgb(${shade + 18},${shade},${shade - 16})`;
+          ctx.fillRect(x, y, 13, 46);
+          ctx.strokeStyle = "rgba(20,14,8,0.55)";
+          ctx.strokeRect(x + 0.5, y + 0.5, 12, 45);
+          if ((x + y) % 5 === 0) {
+            ctx.fillStyle = "rgba(20,16,12,0.25)";
+            ctx.fillRect(x + 2, y + 8, 8, 2);
+          }
+        }
+      }
+    },
+    (ctx, w, h) => {
+      ctx.fillStyle = "#777";
+      ctx.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 48) {
+        ctx.fillStyle = "#222";
+        ctx.fillRect(0, y, w, 2);
+        for (let x = 0; x < w; x += 14) {
+          ctx.fillStyle = "#333";
+          ctx.fillRect(x, y, 1, 48);
+          ctx.fillStyle = "#9a9a9a";
+          ctx.fillRect(x + 2, y + 4, 8, 36);
+        }
+      }
+    },
+    (ctx, w, h) => {
+      ctx.fillStyle = "#a0a0a0";
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 40; i += 1) {
+        ctx.fillStyle = "#4a4a4a";
+        ctx.beginPath();
+        ctx.ellipse(Math.random() * w, Math.random() * h, 10 + Math.random() * 30, 6 + Math.random() * 10, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    },
+    512,
+    512,
+    7,
+    5,
+    3.2,
+  );
+
+  const wood = pbr(
+    (ctx, w, h) => {
+      const g = ctx.createLinearGradient(0, 0, w, 0);
+      g.addColorStop(0, "#6b4226");
+      g.addColorStop(0.5, "#8d5a32");
+      g.addColorStop(1, "#5c381c");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+      for (let x = 0; x < w; x += 1) {
+        const n = Math.sin(x * 0.11) * 10 + Math.sin(x * 0.37) * 5;
+        ctx.strokeStyle = `rgba(40,22,10,${0.05 + (x % 13) * 0.008})`;
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x + n * 0.15, h);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = "rgba(30,16,8,0.45)";
+      for (let y = 40; y < h; y += 52) ctx.beginPath(), ctx.moveTo(0, y), ctx.lineTo(w, y + 2), ctx.stroke();
+    },
+    (ctx, w, h) => {
+      ctx.fillStyle = "#888";
+      ctx.fillRect(0, 0, w, h);
+      for (let x = 0; x < w; x += 2) {
+        const v = 110 + Math.sin(x * 0.2) * 40;
+        ctx.fillStyle = `rgb(${v},${v},${v})`;
+        ctx.fillRect(x, 0, 1, h);
+      }
+      ctx.fillStyle = "#333";
+      for (let y = 40; y < h; y += 52) ctx.fillRect(0, y, w, 3);
+    },
+    (ctx, w, h) => {
+      ctx.fillStyle = "#b5b5b5";
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = "#707070";
+      for (let y = 40; y < h; y += 52) ctx.fillRect(0, y, w, 4);
+    },
+    256,
+    256,
+    1,
+    1,
+    2.4,
+  );
+
+  const metal = pbr(
+    (ctx, w, h) => {
+      const g = ctx.createLinearGradient(0, 0, w, 0);
+      g.addColorStop(0, "#5c636c");
+      g.addColorStop(0.35, "#aeb6c0");
+      g.addColorStop(0.7, "#6d7580");
+      g.addColorStop(1, "#3f4650");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 8) {
+        ctx.fillStyle = y % 16 === 0 ? "rgba(255,255,255,0.07)" : "rgba(0,0,0,0.08)";
+        ctx.fillRect(0, y, w, 4);
+      }
+      for (let i = 0; i < 30; i += 1) {
+        ctx.strokeStyle = "rgba(90,50,30,0.35)";
+        ctx.beginPath();
+        const x = Math.random() * w;
+        ctx.moveTo(x, Math.random() * h);
+        ctx.lineTo(x + Math.random() * 40 - 20, Math.random() * h);
+        ctx.stroke();
+      }
+    },
+    (ctx, w, h) => {
+      ctx.fillStyle = "#808080";
+      ctx.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 8) {
+        ctx.fillStyle = y % 16 === 0 ? "#d0d0d0" : "#606060";
+        ctx.fillRect(0, y, w, 2);
+      }
+    },
+    (ctx, w, h) => {
+      ctx.fillStyle = "#8a8a8a";
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 50; i += 1) {
+        ctx.fillStyle = Math.random() > 0.5 ? "#e8e8e8" : "#404040";
+        ctx.fillRect(Math.random() * w, Math.random() * h, 8 + Math.random() * 30, 1);
+      }
+    },
+    256,
+    256,
+    2,
+    1,
+    1.8,
+  );
+
+  const fabric = pbr(
+    (ctx, w, h) => {
+      ctx.fillStyle = "#3d4a34";
+      ctx.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 3) {
+        ctx.fillStyle = y % 6 === 0 ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.05)";
+        ctx.fillRect(0, y, w, 1);
+      }
+      ctx.fillStyle = "rgba(20,24,16,0.35)";
       ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x + n * 0.2, h);
-      ctx.stroke();
-    }
-  }, 256, 256, 1, 1);
+      ctx.ellipse(w * 0.5, h * 0.55, w * 0.28, h * 0.12, 0, 0, Math.PI * 2);
+      ctx.fill();
+    },
+    (ctx, w, h) => {
+      ctx.fillStyle = "#777";
+      ctx.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 4) {
+        ctx.fillStyle = y % 8 === 0 ? "#b0b0b0" : "#666";
+        ctx.fillRect(0, y, w, 1);
+      }
+      ctx.fillStyle = "#444";
+      ctx.beginPath();
+      ctx.ellipse(w * 0.5, h * 0.55, w * 0.28, h * 0.1, 0, 0, Math.PI * 2);
+      ctx.fill();
+    },
+    (ctx, w, h) => {
+      ctx.fillStyle = "#d2d2d2";
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = "#9a9a9a";
+      ctx.beginPath();
+      ctx.ellipse(w * 0.5, h * 0.55, w * 0.22, h * 0.08, 0, 0, Math.PI * 2);
+      ctx.fill();
+    },
+    256,
+    256,
+    1,
+    1,
+    1.5,
+  );
 
-  const metal = canvasTex((ctx, w, h) => {
-    const g = ctx.createLinearGradient(0, 0, w, 0);
-    g.addColorStop(0, "#6b7280");
-    g.addColorStop(0.5, "#9ca3af");
-    g.addColorStop(1, "#4b5563");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, w, h);
-    for (let x = 0; x < w; x += 10) {
-      ctx.fillStyle = x % 20 === 0 ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.08)";
-      ctx.fillRect(x, 0, 5, h);
-    }
-  }, 256, 256, 2, 1);
+  // Сиденье: центр затёрт (гладкий, светлее), края и царапины шершавые.
+  const chair = pbr(
+    (ctx, w, h) => {
+      const g = ctx.createRadialGradient(w * 0.5, h * 0.48, 8, w * 0.5, h * 0.5, w * 0.48);
+      g.addColorStop(0, "#8a8172");
+      g.addColorStop(0.45, "#4e5646");
+      g.addColorStop(1, "#2a3126");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = "rgba(20,16,12,0.55)";
+      for (let i = 0; i < 18; i += 1) {
+        ctx.beginPath();
+        ctx.moveTo(Math.random() * w, Math.random() * h);
+        ctx.lineTo(Math.random() * w, Math.random() * h);
+        ctx.stroke();
+      }
+    },
+    (ctx, w, h) => {
+      const g = ctx.createRadialGradient(w * 0.5, h * 0.5, 4, w * 0.5, h * 0.5, w * 0.5);
+      g.addColorStop(0, "#3a3a3a");
+      g.addColorStop(1, "#c8c8c8");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = "#111";
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 14; i += 1) {
+        ctx.beginPath();
+        ctx.moveTo(20 + Math.random() * (w - 40), 20 + Math.random() * (h - 40));
+        ctx.lineTo(20 + Math.random() * (w - 40), 20 + Math.random() * (h - 40));
+        ctx.stroke();
+      }
+    },
+    (ctx, w, h) => {
+      const g = ctx.createRadialGradient(w * 0.5, h * 0.48, 6, w * 0.5, h * 0.5, w * 0.5);
+      g.addColorStop(0, "#2e2e2e");
+      g.addColorStop(0.55, "#8e8e8e");
+      g.addColorStop(1, "#f0f0f0");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1;
+      for (let i = 0; i < 22; i += 1) {
+        ctx.beginPath();
+        ctx.moveTo(Math.random() * w, Math.random() * h);
+        ctx.lineTo(Math.random() * w, Math.random() * h);
+        ctx.stroke();
+      }
+    },
+    256,
+    256,
+    1,
+    1,
+    3.4,
+  );
 
-  return { wall, floor, wood, metal };
+  return { wall, floor, wood, metal, fabric, chair };
 }
 
 type TexBag = ReturnType<typeof makeTextures>;
@@ -154,15 +439,22 @@ function mat(
     emissiveIntensity?: number;
   },
 ) {
-  return new THREE.MeshStandardMaterial({
+  const map = opts?.map || null;
+  const normalMap = (map?.userData?.normalMap as THREE.Texture | undefined) || null;
+  const roughnessMap = (map?.userData?.roughnessMap as THREE.Texture | undefined) || null;
+  return new THREE.MeshPhysicalMaterial({
     color,
-    map: opts?.map || null,
+    map,
+    normalMap,
+    roughnessMap,
+    normalScale: new THREE.Vector2(normalMap ? 1 : 0, normalMap ? 1 : 0),
     metalness: opts?.metal ?? 0.12,
     roughness: opts?.rough ?? 0.78,
     transparent: (opts?.opacity ?? 1) < 1,
     opacity: opts?.opacity ?? 1,
     emissive: opts?.emissive ?? 0x000000,
     emissiveIntensity: opts?.emissiveIntensity ?? 0,
+    envMapIntensity: 0.9,
   });
 }
 
@@ -224,13 +516,11 @@ function emptyBay(g: THREE.Group, tex: TexBag) {
 
 function bunk(g: THREE.Group, tex: TexBag, x: number, z: number, double = true) {
   const frame = mat(0x57534e, { map: tex.metal, metal: 0.45, rough: 0.5 });
-  const mattress = mat(0x78716c, { rough: 0.95 });
-  const blanket = mat(0x3f6212, { rough: 0.9 });
   const levels = double ? [0.35, 1.35] : [0.35];
   for (const y of levels) {
     g.add(mesh(new THREE.BoxGeometry(2.0, 0.08, 0.9), frame, x, y, z));
-    g.add(mesh(new THREE.BoxGeometry(1.95, 0.12, 0.85), mattress, x, y + 0.1, z));
-    g.add(mesh(new THREE.BoxGeometry(1.6, 0.08, 0.7), blanket, x + 0.1, y + 0.18, z));
+    g.add(mesh(new THREE.BoxGeometry(1.95, 0.12, 0.85), mat(0xffffff, { map: tex.fabric, rough: 0.92 }), x, y + 0.1, z));
+    g.add(mesh(new THREE.BoxGeometry(1.6, 0.08, 0.7), mat(0xffffff, { map: tex.fabric, rough: 0.88 }), x + 0.1, y + 0.18, z));
     g.add(mesh(new THREE.BoxGeometry(0.35, 0.14, 0.5), mat(0xe7e5e4, { rough: 0.95 }), x - 0.7, y + 0.2, z));
   }
   for (const sx of [-0.95, 0.95]) {
@@ -256,17 +546,18 @@ function desk(g: THREE.Group, tex: TexBag, x: number, z: number, w = 1.6) {
   }
 }
 
-function chair(g: THREE.Group, x: number, z: number) {
-  const c = mat(0x292524, { rough: 0.85 });
-  g.add(mesh(new THREE.BoxGeometry(0.42, 0.06, 0.42), c, x, 0.45, z));
-  g.add(mesh(new THREE.BoxGeometry(0.42, 0.45, 0.06), c, x, 0.7, z - 0.18));
+function chair(g: THREE.Group, tex: TexBag, x: number, z: number) {
+  const paint = mat(0xffffff, { map: tex.chair, metal: 0.08, rough: 1 });
+  const steel = mat(0xffffff, { map: tex.metal, metal: 0.72, rough: 0.38 });
+  g.add(mesh(new RoundedBoxGeometry(0.46, 0.07, 0.46, 2, 0.015), paint, x, 0.46, z));
+  g.add(mesh(new RoundedBoxGeometry(0.44, 0.5, 0.06, 2, 0.012), paint, x, 0.72, z - 0.2));
   for (const [sx, sz] of [
     [-0.16, -0.16],
     [0.16, -0.16],
     [-0.16, 0.16],
     [0.16, 0.16],
   ] as const) {
-    g.add(mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.45, 6), c, x + sx, 0.22, z + sz));
+    g.add(mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.46, 10), steel, x + sx, 0.22, z + sz));
   }
 }
 
@@ -371,7 +662,7 @@ function buildBay(key: FactionBaseModuleKey, level: number, maxLevel: number, te
     if (t >= 3) locker(g, tex, 1.35, -2.1, 2.1);
   } else if (key === "wire") {
     desk(g, tex, 0, -1.4, 2.2);
-    chair(g, 0, -0.7);
+    chair(g, tex, 0, -0.7);
     monitor(g, -0.55, 1.05, -1.4);
     if (t >= 2) monitor(g, 0.35, 1.05, -1.4);
     if (t >= 3) monitor(g, -0.55, 1.55, -1.45, true);
@@ -398,7 +689,7 @@ function buildBay(key: FactionBaseModuleKey, level: number, maxLevel: number, te
     if (t >= 2) safe(g, tex, -1.1, -1.6, false);
     if (t >= 3) safe(g, tex, 1.1, -1.6, false);
     desk(g, tex, 0.2, 0.6, 1.4);
-    chair(g, 0.2, 1.25);
+    chair(g, tex, 0.2, 1.25);
     g.add(
       mesh(
         new THREE.BoxGeometry(BAY_W - 0.4, 2.4, 0.08),
@@ -423,8 +714,8 @@ function buildBay(key: FactionBaseModuleKey, level: number, maxLevel: number, te
     }
   } else if (key === "hq") {
     desk(g, tex, 0, -0.2, 2.4);
-    chair(g, -0.6, 0.55);
-    chair(g, 0.6, 0.55);
+    chair(g, tex, -0.6, 0.55);
+    chair(g, tex, 0.6, 0.55);
     mapBoard(g, 0, 2.0, -ROOM_D / 2 + 0.08);
     if (t >= 2) {
       monitor(g, 0.7, 1.05, -0.2);
@@ -432,13 +723,13 @@ function buildBay(key: FactionBaseModuleKey, level: number, maxLevel: number, te
     }
     if (t >= 3) {
       desk(g, tex, -1.0, 1.4, 1.2);
-      chair(g, -1.0, 2.0);
+      chair(g, tex, -1.0, 2.0);
       mapBoard(g, 1.2, 2.0, -ROOM_D / 2 + 0.08);
     }
     g.add(mesh(new THREE.CylinderGeometry(0.12, 0.15, 0.35, 12), mat(0x1c1917, { metal: 0.3 }), 1.3, 0.95, -0.35));
   } else if (key === "buy") {
     desk(g, tex, 0, 0.8, 2.0);
-    chair(g, 0, 1.45);
+    chair(g, tex, 0, 1.45);
     for (let i = 0; i < (t === 1 ? 3 : t === 2 ? 5 : 7); i += 1) {
       crate(g, tex, -1.2 + (i % 3) * 0.7, Math.floor(i / 3) * 0.55, -1.6, 0.5);
     }
@@ -460,7 +751,7 @@ function buildBay(key: FactionBaseModuleKey, level: number, maxLevel: number, te
     g.add(mesh(new THREE.BoxGeometry(0.15, 0.9, 0.15), mat(0x57534e, { metal: 0.4 }), 1.0, 0.45, 0.7));
     if (t >= 2) {
       desk(g, tex, 1.0, 1.5, 1.2);
-      chair(g, 1.0, 2.1);
+      chair(g, tex, 1.0, 2.1);
     }
     if (t >= 3) {
       g.add(mesh(new THREE.BoxGeometry(2.4, 0.08, 0.6), mat(0x334155, { map: tex.metal, metal: 0.5 }), 0, 0.9, 1.6));
@@ -582,10 +873,10 @@ function buildShell(tex: TexBag) {
         -0.4,
       ),
     );
-    const lamp = new THREE.PointLight(0xfff2d6, 4.5, 7.5, 2);
-    lamp.position.set(x, ROOM_H - 0.5, 0.2);
-    lamp.castShadow = false;
-    shell.add(lamp);
+    const rect = new THREE.RectAreaLight(0xfff4dc, 6, 1.25, 0.18);
+    rect.position.set(x, ROOM_H - 0.38, -0.4);
+    rect.lookAt(x, 0.4, 0);
+    shell.add(rect);
   }
 
   // baseboards
@@ -634,14 +925,15 @@ export function FactionBaseScene({
     let alive = true;
     let raf = 0;
 
+    RectAreaLightUniformsLib.init();
     const tex = makeTextures();
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setClearColor(0x0a0c10, 1);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.toneMappingExposure = 1.12;
     host.appendChild(renderer.domElement);
     renderer.domElement.className = "fb-canvas";
     renderer.domElement.style.touchAction = "none";
@@ -669,11 +961,15 @@ export function FactionBaseScene({
       RIGHT: THREE.MOUSE.PAN,
     };
 
-    scene.add(new THREE.HemisphereLight(0xf5efe6, 0x2a2118, 0.55));
-    const sun = new THREE.DirectionalLight(0xffe4c4, 0.85);
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+
+    scene.add(new THREE.HemisphereLight(0xf5efe6, 0x2a2118, 0.38));
+    const sun = new THREE.DirectionalLight(0xffe4c4, 0.72);
     sun.position.set(4, 10, 8);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.camera.near = 1;
     sun.shadow.camera.far = 40;
     sun.shadow.camera.left = -16;
@@ -719,12 +1015,25 @@ export function FactionBaseScene({
     runtimeRef.current = { buildings, rebuild, paintLit };
     rebuild();
 
+    const composer = new EffectComposer(renderer);
+    const renderPass = new RenderPass(scene, camera);
+    composer.addPass(renderPass);
+    const ssao = new SSAOPass(scene, camera, 512, 512);
+    ssao.kernelRadius = 10;
+    ssao.minDistance = 0.001;
+    ssao.maxDistance = 0.16;
+    composer.addPass(ssao);
+    const bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.08, 0.35, 0.88);
+    composer.addPass(bloom);
+
     function resize() {
       const w = host.clientWidth || 1;
       const h = host.clientHeight || 1;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h, false);
+      composer.setSize(w, h);
+      ssao.setSize(w, h);
     }
 
     function hitKey(clientX: number, clientY: number): string | null {
@@ -788,7 +1097,7 @@ export function FactionBaseScene({
       if (!alive) return;
       controls.update();
       paintLit();
-      renderer.render(scene, camera);
+      composer.render();
       raf = requestAnimationFrame(tick);
     };
     tick();
@@ -803,9 +1112,16 @@ export function FactionBaseScene({
       renderer.domElement.removeEventListener("pointerup", onUp);
       renderer.domElement.removeEventListener("pointerleave", onLeave);
       runtimeRef.current = null;
+      composer.dispose();
       renderer.dispose();
       if (renderer.domElement.parentElement === host) host.removeChild(renderer.domElement);
-      for (const t of Object.values(tex)) t.dispose();
+      for (const t of Object.values(tex)) {
+        const normalMap = t.userData.normalMap as THREE.Texture | undefined;
+        const roughnessMap = t.userData.roughnessMap as THREE.Texture | undefined;
+        normalMap?.dispose();
+        roughnessMap?.dispose();
+        t.dispose();
+      }
     };
   }, []);
 
