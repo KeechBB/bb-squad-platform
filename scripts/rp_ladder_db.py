@@ -82,6 +82,17 @@ def upsert_ladder(scope: str, ladder: dict[str, Any]) -> dict[str, int]:
     place_by: dict[str, int] = {}
     for i, row in enumerate(leaderboard):
         place_by[nick_key(row.get("nick") or "")] = i + 1
+    # Steam-first player dict keys (s#steam) also get a place index.
+    for i, (pk, _p) in enumerate(
+        sorted(
+            (players or {}).items(),
+            key=lambda kv: -float((kv[1] or {}).get("rp") or 0)
+            if isinstance(kv[1], dict)
+            else 0,
+        )
+    ):
+        if str(pk).startswith("s#"):
+            place_by[str(pk)] = i + 1
 
     with psycopg2.connect(db) as conn:
         with conn.cursor() as cur:
@@ -158,7 +169,15 @@ def upsert_ladder(scope: str, ladder: dict[str, Any]) -> dict[str, int]:
                 if not isinstance(p, dict):
                     continue
                 nick = str(p.get("nick") or _k)
-                nk = nick_key(nick)
+                pk = str(_k or "")
+                steam = str(p.get("steamId") or "").strip()
+                # Steam-first nickKey: s#steam when known (PB1 identity migration).
+                if pk.startswith("s#") and pk[2:].startswith("7656"):
+                    nk = pk
+                elif steam.startswith("7656"):
+                    nk = f"s#{steam}"
+                else:
+                    nk = nick_key(nick)
                 if not nk or nk in seen_nk:
                     continue
                 seen_nk.add(nk)

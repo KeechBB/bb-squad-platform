@@ -67,3 +67,22 @@ def colliding_nick_keys(sightings: list) -> set[str]:
             continue
         by.setdefault(nk, set()).add(steam)
     return {nk for nk, steams in by.items() if len(steams) >= 2}
+
+
+def ledger_player_key(
+    nick_key: str,
+    steam: str | None,
+    *,
+    colliding: set[str] | None = None,
+) -> str:
+    """RP ledger identity: s#steam when known; else nick (or nick#steam on collision)."""
+    st = normalize_steam(steam)
+    if st:
+        return steam_history_key(st)
+    nk = str(nick_key or "").strip().lower()
+    plain = nk.split("#", 1)[0] if "#" in nk else nk
+    if plain and colliding and (plain in colliding or nk in colliding):
+        # без steam не склеиваем коллизию в один ключ — оставляем plain,
+        # скорер не должен писать RP без steam на colliding nick
+        return f"{plain}#unresolved" if plain else nk
+    return plain or nk

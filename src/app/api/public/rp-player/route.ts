@@ -27,15 +27,52 @@ export async function GET(req: Request) {
         angelSteamOwnsMatchExclusive,
       } = await import("@/lib/nickCollisions");
       const hit = collisionBySteamId(steamId);
+      const lookupNick = publicRpLookupNick(nick, steamId);
+      // Steam-first: своя s# строка — без spawn-merge из plain angel.
+      const steamPlayer = await lookupPlayerPublicRp(lookupNick, {
+        full: true,
+        steamId,
+      }).catch(() => null);
+      const steamRowOk = Boolean(
+        steamPlayer &&
+          ((steamPlayer as { steamId?: string }).steamId === steamId ||
+            (steamPlayer.matches?.length ?? 0) > 0)
+      );
+      if (steamRowOk && hit && ALL_ANGEL_STEAM_IDS.includes(steamId)) {
+        const { buildPlayerPublicCombatStats } = await import(
+          "@/lib/publicCombat"
+        );
+        const stats = await buildPlayerPublicCombatStats(hit.siteNick, {
+          steamId,
+        }).catch(() => null);
+        return NextResponse.json(
+          {
+            player: {
+              ...(steamPlayer || {}),
+              nick: hit.siteNick,
+              rp: stats?.rp ?? steamPlayer?.rp ?? null,
+              rankLabel: stats?.rankLabel ?? steamPlayer?.rankLabel ?? null,
+              rankKey: stats?.rankKey ?? steamPlayer?.rankKey ?? null,
+              matches: steamPlayer?.matches || [],
+            },
+          },
+          {
+            headers: {
+              "Cache-Control":
+                "private, max-age=60, stale-while-revalidate=120",
+            },
+          }
+        );
+      }
       if (hit && ALL_ANGEL_STEAM_IDS.includes(steamId)) {
         const { buildPlayerPublicCombatStats } = await import(
           "@/lib/publicCombat"
         );
         const [stats, base, plain, mySpawns, rivals] = await Promise.all([
           buildPlayerPublicCombatStats(hit.siteNick, { steamId }),
-          lookupPlayerPublicRp(publicRpLookupNick(nick, steamId), {
-            full: true,
-          }).catch(() => null),
+          lookupPlayerPublicRp(lookupNick, { full: true, steamId }).catch(
+            () => null
+          ),
           lookupPlayerPublicRp("angel", { full: true }).catch(() => null),
           loadSteamAngelSpawnMs(steamId, "TPUB"),
           Promise.all(
@@ -88,7 +125,10 @@ export async function GET(req: Request) {
     }
   }
 
-  const player = await lookupPlayerPublicRp(nick, { full: true });
+  const player = await lookupPlayerPublicRp(nick, {
+    full: true,
+    steamId: steamId || null,
+  });
   return NextResponse.json(
     { player },
     {

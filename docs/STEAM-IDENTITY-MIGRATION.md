@@ -43,7 +43,7 @@
 
 - `profileMatchLines`: dual-read `s#steam` + legacy; rebuild чистит legacy stamps
 - Инвалидация: `scripts/rebuild_profile_steam_keys.py` (следующий заход в профиль соберёт `s#steam`)
-- Public/train RP ledger keys → steam — ещё в очереди
+- Public RP ledger keys → `s#steam` (писатель + migrate_public_rp_steam_keys.py); train — тот же player_key
 
 ### Фаза 4 — URL и UI (✅ 2026-12-03)
 
@@ -56,6 +56,12 @@
 - `historyKey` angel → `s#steam` (dual-read legacy `angel#`)
 - Plain `angel` без Steam: не угадываем Сане (история / display / grind-кредит)
 - Spawn-split angel на табло пока остаётся (несколько Steam на один ярлык без steam в строке)
+
+### Фаза PB1 — public RP ledger → Steam (✅ 2026-12-03)
+
+- `player_key` / integrity / hist: `s#steam` + killerKey в событиях
+- Миграция диска: `scripts/migrate_public_rp_steam_keys.py`
+- Читатели: dual-read `s#steam` + legacy nick; angel spawn-merge только без s#-строки
 
 ---
 

@@ -15,6 +15,11 @@ import {
   loadPublicRpTopFromDb,
   loadPublicRpUpdatedAt,
 } from "@/lib/rpDbRead";
+import {
+  collisionBySiteNick,
+  collisionBySteamId,
+  publicRpLookupNick,
+} from "@/lib/nickCollisions";
 
 const FULL_PLAYER_TTL_MS = 120_000;
 /** Held only while RpMeta.updatedAt is unchanged. A new score bumps the stamp. */
@@ -215,29 +220,68 @@ export async function buildPublicRpLeaderboard(): Promise<{
   };
 }
 
+function publicLookupKeys(
+  nick: string,
+  steamId?: string | null
+): string[] {
+  const out: string[] = [];
+  const steam = String(steamId || "").trim();
+  if (/^7656\d{13}$/.test(steam)) {
+    out.push(`s#${steam}`);
+    out.push(`angel#${steam}`);
+  }
+  if (/^7656\d{13}$/.test(String(nick || "").trim())) {
+    out.push(`s#${String(nick).trim()}`);
+  }
+  const nk = nickKey(nick);
+  if (nk) out.push(nk);
+  const hit = collisionBySteamId(steam) || collisionBySiteNick(nick);
+  if (hit?.steamId) {
+    out.push(`s#${hit.steamId}`);
+    out.push(`angel#${hit.steamId}`);
+    out.push(nickKey(hit.publicNick));
+    out.push(nickKey(hit.siteNick));
+  }
+  const lookup = publicRpLookupNick(nick, steam || hit?.steamId);
+  if (lookup) out.push(nickKey(lookup));
+  return [...new Set(out.filter(Boolean))];
+}
+
 /**
  * Player public RP. Default = slim ladder (rp/rank + match counts).
  * Pass `{ full: true }` for drilldown (map/date/net + kill/death/revive events).
  * Slim matches are counts only — never use them for «детальный разбор».
+ * Steam-first: tries `s#steam` then legacy nick keys.
  */
 export async function lookupPlayerPublicRp(
   nick: string,
-  opts?: { full?: boolean }
+  opts?: { full?: boolean; steamId?: string | null }
 ): Promise<RpPlayer | null> {
-  const key = nickKey(nick);
+  const keys = publicLookupKeys(nick, opts?.steamId);
+  const cacheKey = keys[0] || nickKey(nick);
   const pick = (ledger: RpLedger | null): RpPlayer | null => {
     if (!ledger?.players) return null;
-    const direct = ledger.players[key];
-    if (direct) return direct;
-    for (const p of Object.values(ledger.players)) {
-      if (nickKey(p.nick) === key) return p;
+    for (const k of keys) {
+      const direct = ledger.players[k];
+      if (direct) return direct;
+    }
+    const want = new Set(keys.map(nickKey));
+    for (const [pk, p] of Object.entries(ledger.players)) {
+      if (want.has(nickKey(pk)) || want.has(nickKey(p.nick))) return p;
+      const sid = String((p as { steamId?: string }).steamId || "");
+      if (sid && keys.includes(`s#${sid}`)) return p;
     }
     return null;
   };
 
   const overlay = async (player: RpPlayer | null): Promise<RpPlayer | null> => {
     const { loadPublicRpOneFromDb } = await import("@/lib/rpDbRead");
-    const live = await loadPublicRpOneFromDb(player?.nick || nick);
+    let live = null as Awaited<ReturnType<typeof loadPublicRpOneFromDb>>;
+    for (const k of keys) {
+      live = await loadPublicRpOneFromDb(k);
+      if (live) break;
+    }
+    if (!live) live = await loadPublicRpOneFromDb(player?.nick || nick);
     if (!live) return player;
     const base: RpPlayer = player || {
       nick: live.nick,
@@ -258,24 +302,25 @@ export async function lookupPlayerPublicRp(
   };
 
   if (opts?.full) {
-    const hit = fullPlayerMem.get(key);
+    const hit = fullPlayerMem.get(cacheKey);
     if (hit && Date.now() - hit.at < FULL_PLAYER_TTL_MS) return overlay(hit.data);
 
     // Never JSON.parse the whole ledger (500MB+) — stream one player object.
-    let found = await extractPublicRpPlayerFromLedger(key);
+    let found: RpPlayer | null = null;
+    for (const k of keys) {
+      found = await extractPublicRpPlayerFromLedger(k);
+      if (found) break;
+    }
     if (!found) {
-      // Fallback: tiny chance ledger key ≠ nickKey(display); walk slim only for existence.
+      // Fallback: walk slim only for existence (counts, not kill arrays).
       found = pick(await loadPublicRpLadder());
-      if (found) {
-        // Slim has counts, not kill arrays — still return so UI can say «нет детального разбора».
-        found = { ...found };
-      }
+      if (found) found = { ...found };
     }
 
     // Do not cache misses — a rewrite/race mid-read should retry next click.
     if (found) {
       found = (await overlay(found)) || found;
-      fullPlayerMem.set(key, { at: Date.now(), data: found });
+      fullPlayerMem.set(cacheKey, { at: Date.now(), data: found });
     }
     if (fullPlayerMem.size > 200) {
       const drop = [...fullPlayerMem.entries()]

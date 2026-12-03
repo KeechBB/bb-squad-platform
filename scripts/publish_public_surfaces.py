@@ -76,11 +76,19 @@ def publish_match_rows(ladder: dict[str, Any], match_ids: set[str]) -> int:
     players = ladder.get("players") or {}
     written: list[tuple] = []
     stamps: set[str] = set()
-    for p in players.values():
+    for pk, p in players.items():
         if not isinstance(p, dict):
             continue
         nick = str(p.get("nick") or "").strip()
-        key = nick_key(nick)
+        steam = str(p.get("steamId") or "").strip()
+        raw_pk = str(pk or "")
+        # Steam-first profile history key (dual-read with legacy nick still works).
+        if raw_pk.startswith("s#") and raw_pk[2:].startswith("7656"):
+            key = raw_pk
+        elif steam.startswith("7656"):
+            key = f"s#{steam}"
+        else:
+            key = nick_key(nick)
         if not key:
             continue
         matches = [m for m in (p.get("matches") or []) if isinstance(m, dict) and m.get("id")]

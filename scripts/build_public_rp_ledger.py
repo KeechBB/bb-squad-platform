@@ -530,8 +530,12 @@ def process_match(
 
     def _id_key(kk: str, steam: str) -> str:
         st = str(steam or "").strip()
-        if kk == "angel" and st:
-            return f"angel#{st}"
+        if st and str(st).startswith("7656"):
+            return f"s#{st}"
+        if str(kk).startswith("angel#") and "#" in str(kk):
+            maybe = str(kk).split("#", 1)[-1]
+            if maybe.startswith("7656"):
+                return f"s#{maybe}"
         return kk
 
     def _same_side(ka: str, kb: str, at_ev) -> bool:
@@ -605,27 +609,42 @@ def process_match(
     )
     winner = m.get("winnerTeam")
 
-    # Integrity source of truth: signed sum of events by display nick.
+    # Integrity: signed sum by player key (killerKey) when present — Steam-first.
     # score_match_rp net can drift; never publish that drift. Adjust live rp too.
     scored_net = {k: float(v) for k, v in net.items()}
     try:
         import rp_integrity as RI  # noqa: WPS433
 
-        net_by_nick = {
+        net_by_actor = {
             str(n): round(float(v), 2)
             for n, v in RI._recompute_nets(events).items()
             if n
         }
     except Exception:
-        net_by_nick = {
-            disp.get(k, k): round(float(v), 2) for k, v in net.items()
+        net_by_actor = {
+            k: round(float(v), 2) for k, v in net.items()
         }
     net = {}
-    for nick, val in net_by_nick.items():
-        ck = R.canon_key(nick, aliases)
+    net_by_nick: dict[str, float] = {}
+    for actor, val in net_by_actor.items():
+        raw = str(actor or "")
+        if raw.startswith("s#") and raw[2:].startswith("7656"):
+            ck = raw
+        elif raw.startswith("angel#") and raw.split("#", 1)[-1].startswith("7656"):
+            ck = f"s#{raw.split('#', 1)[-1]}"
+        else:
+            ck = R.canon_key(raw, aliases)
+            # display nick → уже замапленный s# через aliases/disp reverse
+            for sk, dn in list(disp.items()):
+                if str(sk).startswith("s#") and R.canon_key(dn, aliases) == ck:
+                    ck = sk
+                    break
         net[ck] = round(float(net.get(ck, 0.0)) + float(val), 2)
         if ck not in disp:
-            disp[ck] = nick
+            disp[ck] = raw if not raw.startswith("s#") else (disp.get(ck) or raw)
+        # human-facing net map (для legacy netByNick в матче)
+        label = str(disp.get(ck) or raw)
+        net_by_nick[label] = round(float(net_by_nick.get(label, 0.0)) + float(val), 2)
     for ck in set(scored_net) | set(net):
         adj = float(net.get(ck, 0.0)) - float(scored_net.get(ck, 0.0))
         if abs(adj) > 0.001:
@@ -643,30 +662,38 @@ def process_match(
         if ck not in disp:
             disp[ck] = k
 
-    # angel#steam → канон-ник сайта (два angel — разные строки рейтинга).
-    _angel_fold = {
-        "76561198941350361": ("angel", "angel"),
-        "76561198421145708": ("angel🪽", "Angel 🪽"),
-        "76561198730638062": ("angel·8062", "angel ·8062"),
+    # angel#steam / plain → s#steam (display — канон сайта).
+    _angel_disp = {
+        "76561198941350361": "angel",
+        "76561198421145708": "Angel 🪽",
+        "76561198730638062": "angel ·8062",
     }
     for ck in list(net.keys()):
-        if not str(ck).startswith("angel#"):
+        steam = ""
+        if str(ck).startswith("angel#"):
+            steam = str(ck).split("#", 1)[-1]
+        elif str(ck).startswith("s#"):
+            steam = str(ck)[2:]
+        if not (steam.startswith("7656") and len(steam) >= 17):
             continue
-        steam = str(ck).split("#", 1)[-1]
-        fold_key, fold_nick = _angel_fold.get(steam, (ck, "angel"))
+        fold_key = f"s#{steam}"
+        fold_nick = _angel_disp.get(steam) or disp.get(ck) or "angel"
+        if ck == fold_key:
+            disp.setdefault(fold_key, fold_nick)
+            continue
         val = float(net.pop(ck) or 0.0)
         net[fold_key] = round(float(net.get(fold_key) or 0.0) + val, 2)
         rp[fold_key] = float(rp.get(fold_key, R.START_RP)) + val
-        # снять промежуточный angel#steam из live rp
         if ck in rp:
             rp[ck] = float(rp.get(ck, R.START_RP)) - val
         disp.setdefault(fold_key, fold_nick)
         combatants.discard(ck)
         combatants.add(fold_key)
-    if "angel" in net and angel_steams and "76561198941350361" not in angel_steams:
-        # старый общий ключ без steam-split — не оставлять чужой net у BB
+    # Plain angel без steam — не угадываем Сане (фаза PB1 steam-first).
+    if "angel" in net:
         orphan = float(net.pop("angel") or 0.0)
-        rp["angel"] = float(rp.get("angel", R.START_RP)) - orphan
+        if "angel" in rp:
+            rp["angel"] = float(rp.get("angel", R.START_RP)) - orphan
         combatants.discard("angel")
 
     nok_n = sum(1 for e in events if e.get("kind") == "nok")
@@ -783,6 +810,19 @@ def _refuse_bad_publish(players_out: dict, match_blocks: list[dict]) -> None:
     raise SystemExit(1)
 
 
+def _actor_matches(e: dict, k: str, aliases: dict[str, str], *, side: str) -> bool:
+    """Steam-first: killerKey/victimKey, иначе display nick → canon."""
+    key_field = "killerKey" if side == "killer" else "victimKey"
+    nick_field = "killer" if side == "killer" else "victim"
+    raw_key = str(e.get(key_field) or "").strip()
+    if raw_key:
+        ck = raw_key
+        if ck.startswith("angel#") and ck.split("#", 1)[-1].startswith("7656"):
+            ck = f"s#{ck.split('#', 1)[-1]}"
+        return aliases.get(ck, ck) == k or ck == k
+    return R.canon_key(e.get(nick_field) or "", aliases) == k
+
+
 def _match_hist_row(mb: dict, k: str, aliases: dict[str, str]) -> dict:
     team = (mb.get("teamsByKey") or {}).get(k)
     won = None
@@ -795,20 +835,19 @@ def _match_hist_row(mb: dict, k: str, aliases: dict[str, str]) -> dict:
     kills = [
         e
         for e in mb["events"]
-        if e.get("kind") == "die"
-        and R.canon_key(e.get("killer") or "", aliases) == k
+        if e.get("kind") == "die" and _actor_matches(e, k, aliases, side="killer")
     ]
     vehicles = [
         e
         for e in mb["events"]
         if e.get("kind") == "vehicle_kill"
-        and R.canon_key(e.get("killer") or "", aliases) == k
+        and _actor_matches(e, k, aliases, side="killer")
     ]
     vehicle_losses = [
         e
         for e in mb["events"]
         if e.get("kind") in ("vehicle_loss", "vehicle_loss_driver")
-        and R.canon_key(e.get("victim") or "", aliases) == k
+        and _actor_matches(e, k, aliases, side="victim")
     ]
     return {
         "id": mb["id"],
@@ -825,28 +864,31 @@ def _match_hist_row(mb: dict, k: str, aliases: dict[str, str]) -> dict:
             e
             for e in mb["events"]
             if e.get("kind") in ("die", "tk")
-            and R.canon_key(e.get("victim") or "", aliases) == k
+            and _actor_matches(e, k, aliases, side="victim")
         ],
         "noks": [
             e
             for e in mb["events"]
             if e.get("kind") == "nok"
-            and R.canon_key(e.get("killer") or "", aliases) == k
+            and _actor_matches(e, k, aliases, side="killer")
         ],
         "gotNoks": [
             e
             for e in mb["events"]
-            if e.get("kind") == "nok" and R.canon_key(e["victim"], aliases) == k
+            if e.get("kind") == "nok"
+            and _actor_matches(e, k, aliases, side="victim")
         ],
         "teamkills": [
             e
             for e in mb["events"]
-            if e.get("kind") == "tk" and R.canon_key(e["killer"], aliases) == k
+            if e.get("kind") == "tk"
+            and _actor_matches(e, k, aliases, side="killer")
         ],
         "revives": [
             e
             for e in mb["events"]
-            if e.get("kind") == "revive" and R.canon_key(e["killer"], aliases) == k
+            if e.get("kind") == "revive"
+            and _actor_matches(e, k, aliases, side="killer")
         ],
     }
 
@@ -1083,18 +1125,29 @@ def main() -> None:
             if not isinstance(p, dict):
                 continue
             nick = str(p.get("nick") or _pk)
-            k = R.canon_key(nick, aliases)
+            pk = str(_pk or "")
+            steam = str(p.get("steamId") or "").strip()
+            if pk.startswith("s#") and pk[2:].startswith("7656"):
+                k = pk
+                steam = steam or pk[2:]
+            elif steam.startswith("7656"):
+                k = f"s#{steam}"
+            else:
+                k = R.canon_key(nick, aliases)
             implied = _implied_rp_from_nets(p.get("matches"))
             try:
                 stored = float(p.get("rp") or R.START_RP)
             except (TypeError, ValueError):
                 stored = R.START_RP
             # Trust match history over a drifting rp field (Farvort-class ghost RP).
+            cur = implied if abs(stored - implied) > 0.5 else stored
             if abs(stored - implied) > 0.5:
                 desync_loaded += 1
-                rp[k] = implied
+            # Merge duplicate legacy nick → same s# (не затирать большим меньшим).
+            if k in rp:
+                rp[k] = max(float(rp[k]), float(cur))
             else:
-                rp[k] = stored
+                rp[k] = cur
             disp.setdefault(k, nick)
         if desync_loaded:
             print(
@@ -1130,7 +1183,27 @@ def main() -> None:
         if not isinstance(p, dict):
             continue
         nick = str(p.get("nick") or _pk)
-        prior_by_key[R.canon_key(nick, aliases)] = p
+        pk = str(_pk or "")
+        steam = str(p.get("steamId") or "").strip()
+        if pk.startswith("s#") and pk[2:].startswith("7656"):
+            k = pk
+        elif steam.startswith("7656"):
+            k = f"s#{steam}"
+        else:
+            k = R.canon_key(nick, aliases)
+        prev = prior_by_key.get(k)
+        if not prev:
+            prior_by_key[k] = p
+        else:
+            # склеить историю матчей при дублях nick/s#
+            seen = {str(m.get("id")) for m in (prev.get("matches") or []) if m.get("id")}
+            merged = list(prev.get("matches") or [])
+            for m in p.get("matches") or []:
+                mid = str(m.get("id") or "")
+                if mid and mid not in seen:
+                    merged.append(m)
+                    seen.add(mid)
+            prior_by_key[k] = {**prev, **p, "matches": merged, "nick": p.get("nick") or prev.get("nick")}
 
     players_out: dict = {}
     for k, val in ranked:
@@ -1142,7 +1215,8 @@ def main() -> None:
             if k not in (mb.get("netByKey") or {}):
                 continue
             match_hist.append(_match_hist_row(mb, k, aliases))
-        players_out[k] = {
+        steam_id = k[2:] if str(k).startswith("s#") else str((prior_by_key.get(k) or {}).get("steamId") or "")
+        row = {
             "nick": disp.get(k, k),
             "rp": round(max(R.MIN_RP, float(val)), 1),
             "rankLabel": info["label"],
@@ -1152,6 +1226,9 @@ def main() -> None:
             "predatorPlace": predator_place.get(k),
             "matches": match_hist,
         }
+        if steam_id.startswith("7656"):
+            row["steamId"] = steam_id
+        players_out[k] = row
 
     # Invariant: every player's rp == START + Σ match.net
     n_fixed = _reconcile_players_rp(players_out)
@@ -1270,7 +1347,7 @@ def main() -> None:
                     "won": m.get("won"),
                 }
             )
-        slim_players[k] = {
+        slim_row = {
             "nick": p.get("nick"),
             "rp": p.get("rp"),
             "rankLabel": p.get("rankLabel"),
@@ -1278,6 +1355,9 @@ def main() -> None:
             "predatorPlace": p.get("predatorPlace"),
             "matches": slim_ms,
         }
+        if p.get("steamId"):
+            slim_row["steamId"] = p.get("steamId")
+        slim_players[k] = slim_row
     slim = {
         "version": ledger["version"],
         "updatedAt": ledger["updatedAt"],

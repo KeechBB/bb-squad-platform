@@ -174,51 +174,53 @@ export async function buildPlayerPublicMatchHistory(
   const collision =
     collisionBySteamId(opts?.steamId) || collisionBySiteNick(clean);
   const lookupNick = publicRpLookupNick(clean, collision?.steamId);
-  // Только TPUB-спавны. BB / Алан / ALPHA ·8062 — катка у ближайшего спавна.
-  const angelSpawns = collision?.steamId
-    ? await loadSteamAngelSpawnMs(collision.steamId, "TPUB")
-    : null;
-  const angelRivals = collision?.steamId
-    ? await Promise.all(
-        ALL_ANGEL_STEAM_IDS.filter((sid) => sid !== collision.steamId).map(
-          async (sid) => ({
-            steamId: sid,
-            spawns: await loadSteamAngelSpawnMs(sid, "TPUB"),
-          })
-        )
-      )
-    : [];
-  const angelMatchOk = (date: string, hm: string | null | undefined) => {
-    if (!collision?.steamId) return true;
-    return angelSteamOwnsMatchExclusive(
-      collision.steamId,
-      angelSpawns,
-      date,
-      hm,
-      angelRivals
-    );
-  };
+  const steamId = collision?.steamId || opts?.steamId || null;
 
   const ladder = await loadPublicRpLadder();
   if (!ladder) return [];
 
-  const player = await lookupPlayerPublicRp(lookupNick);
+  // Steam-first: s#steam row — без merge из plain «angel» и без spawn-фильтра.
+  const player = await lookupPlayerPublicRp(lookupNick, { steamId });
   const matchMap = new Map<string, SlimM>();
   for (const m of (player?.matches || []) as SlimM[]) {
     if (m?.id) matchMap.set(String(m.id), m);
   }
-  // BB / Алан / ALPHA ·8062 на табло plain «angel» — катки в общем ledger-ключе.
+  const hasSteamRow = Boolean(
+    steamId &&
+      (ladder.players?.[`s#${steamId}`] ||
+        (player as { steamId?: string } | null)?.steamId === steamId)
+  );
+  // Legacy: BB / Алан / ALPHA ещё в общем «angel» — подмешиваем по spawn.
   if (
+    !hasSteamRow &&
     collision?.steamId &&
-    ALL_ANGEL_STEAM_IDS.includes(collision.steamId) &&
-    lookupNick.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "") !== "angel"
+    ALL_ANGEL_STEAM_IDS.includes(collision.steamId)
   ) {
+    const angelSpawns = await loadSteamAngelSpawnMs(collision.steamId, "TPUB");
+    const angelRivals = await Promise.all(
+      ALL_ANGEL_STEAM_IDS.filter((sid) => sid !== collision.steamId).map(
+        async (sid) => ({
+          steamId: sid,
+          spawns: await loadSteamAngelSpawnMs(sid, "TPUB"),
+        })
+      )
+    );
     const plain = await lookupPlayerPublicRp("angel");
     for (const m of (plain?.matches || []) as SlimM[]) {
       if (!m?.id || matchMap.has(String(m.id))) continue;
       const parsed = parseMatchId(String(m.id));
       const date = String(m.date || parsed?.ymd || "");
-      if (!angelMatchOk(date, parsed?.hm)) continue;
+      if (
+        !angelSteamOwnsMatchExclusive(
+          collision.steamId,
+          angelSpawns,
+          date,
+          parsed?.hm,
+          angelRivals
+        )
+      ) {
+        continue;
+      }
       matchMap.set(String(m.id), m);
     }
   }
@@ -228,7 +230,7 @@ export async function buildPlayerPublicMatchHistory(
     (ladder.matches || []).map((m) => [String(m.id), m] as const)
   );
 
-  const rows = [...matchMap.values()]
+  let rows = [...matchMap.values()]
     .filter((m) => m?.id)
     .map((m) => {
       const meta = metaById.get(String(m.id));
@@ -247,8 +249,32 @@ export async function buildPlayerPublicMatchHistory(
         parsed,
       };
     })
-    .filter((m) => m.date)
-    .filter((m) => (collision ? angelMatchOk(m.date, m.parsed?.hm) : true));
+    .filter((m) => m.date);
+  // Legacy plain-angel mix: spawn filter only when still reading shared nick row.
+  if (
+    !hasSteamRow &&
+    collision?.steamId &&
+    ALL_ANGEL_STEAM_IDS.includes(collision.steamId)
+  ) {
+    const angelSpawns = await loadSteamAngelSpawnMs(collision.steamId, "TPUB");
+    const angelRivals = await Promise.all(
+      ALL_ANGEL_STEAM_IDS.filter((sid) => sid !== collision.steamId).map(
+        async (sid) => ({
+          steamId: sid,
+          spawns: await loadSteamAngelSpawnMs(sid, "TPUB"),
+        })
+      )
+    );
+    rows = rows.filter((m) =>
+      angelSteamOwnsMatchExclusive(
+        collision.steamId!,
+        angelSpawns,
+        m.date,
+        m.parsed?.hm,
+        angelRivals
+      )
+    );
+  }
 
   // хронология для running RP
   rows.sort((a, b) => {

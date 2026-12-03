@@ -92,7 +92,11 @@ def _event_vehicle_asset(e: dict) -> str:
 
 
 def _recompute_nets(events: list[dict]) -> dict[str, float]:
-    """Signed RP by display nick from ledger events (score_match_rp v2 signs)."""
+    """Signed RP by player key (killerKey/victimKey) when present; else display nick.
+
+    Steam-first: два angel с одним display не схлопываются, если в событии есть
+    killerKey/victimKey вида s#steam / angel#steam.
+    """
     acc: dict[str, float] = {}
 
     def add(nick: str, val: float) -> None:
@@ -100,10 +104,15 @@ def _recompute_nets(events: list[dict]) -> dict[str, float]:
             return
         acc[nick] = acc.get(nick, 0.0) + val
 
+    def actor(e: dict, *, side: str) -> str:
+        if side == "killer":
+            return str(e.get("killerKey") or e.get("killer") or "")
+        return str(e.get("victimKey") or e.get("victim") or "")
+
     for e in events:
         kind = str(e.get("kind") or "")
-        k = str(e.get("killer") or "")
-        v = str(e.get("victim") or "")
+        k = actor(e, side="killer")
+        v = actor(e, side="victim")
         dlt = float(e.get("delta") or 0)
         vd_raw = e.get("victimDelta")
         vd = float(vd_raw) if vd_raw is not None else None

@@ -784,24 +784,47 @@ def score_match_rp(
     def ensure(key: str, nick: str) -> str:
         ck = aliases.get(key, key)
         if ck not in disp:
-            # angel#steam → отображаем как angel, ключ RP/team разный
-            if ck.startswith("angel#"):
-                disp[ck] = "angel"
+            # s# / angel#steam → display = игровой ник, ключ RP разный
+            if ck.startswith("s#") or ck.startswith("angel#"):
+                disp[ck] = nick or "angel"
             else:
+                disp[ck] = nick
+        elif nick and (ck.startswith("s#") or ck.startswith("angel#")):
+            # не затирать более «живой» ник пустым
+            if not disp.get(ck) or disp[ck] in ("angel", ck):
                 disp[ck] = nick
         rp.setdefault(ck, START_RP)
         return ck
 
     colliding = colliding_nick_keys_from_sightings(nick_steam_sightings or [])
+    try:
+        from player_identity import ledger_player_key as _ledger_key
+        from player_identity import is_steam_id as _is_steam
+    except Exception:  # pragma: no cover
+        def _ledger_key(nick_key, steam, colliding=None):  # type: ignore
+            st = str(steam or "").strip()
+            if st:
+                return f"s#{st}"
+            return str(nick_key or "")
+        def _is_steam(v):  # type: ignore
+            return bool(str(v or "").startswith("7656"))
 
     def player_key(nick_key: str, steam: str | None, nick: str) -> str:
-        """Коллизия одного ника у ≥2 Steam → ключ nick#steam (angel и любые дубли)."""
-        st = str(steam or "").strip()
+        """Steam-first: s#steam при известном Steam; иначе nick (коллизии без steam — unresolved)."""
         nk = aliases.get(nick_key, nick_key)
         plain = nk.split("#", 1)[0] if "#" in nk else nk
-        if st and (plain == "angel" or plain in colliding or nk in colliding):
-            return ensure(f"{plain}#{st}", nick or plain)
-        return ensure(nk, nick)
+        # уже s# / angel#steam в ключе
+        if str(nk).startswith("s#") and _is_steam(str(nk)[2:]):
+            return ensure(nk, nick or plain)
+        if "#" in str(nk):
+            maybe_steam = str(nk).split("#", 1)[-1]
+            if _is_steam(maybe_steam):
+                return ensure(f"s#{maybe_steam}", nick or plain)
+        key = _ledger_key(plain or nk, steam, colliding=colliding)
+        if key.endswith("#unresolved"):
+            # без steam на colliding nick — не пишем в общий plain
+            return ensure(key, nick or plain)
+        return ensure(key, nick or plain)
 
     def n_base(actor: str, other: str) -> tuple[float, float, float]:
         pmax = max(rp.values()) if rp else START_RP
@@ -1029,6 +1052,10 @@ def score_match_rp(
                 ev["vehicle"] = vasset
             if vtickets is not None and ev.get("tickets") is None:
                 ev["tickets"] = vtickets
+        if killer_key:
+            ev["killerKey"] = aliases.get(killer_key, killer_key)
+        if victim_key:
+            ev["victimKey"] = aliases.get(victim_key, victim_key)
         if src:
             ks = str(src.get("killerSteam") or src.get("steam") or "")
             vs = str(src.get("victimSteam") or "")
