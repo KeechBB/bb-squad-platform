@@ -79,6 +79,12 @@ Steam жертвы берём из ближайшего `OnPossess` / `Online ID
 - Не менять unique Prisma в проде без backfill-скрипта
 - Не склеивать по plain nick при наличии двух Steam
 - Обновы сайта — CHANGELOG + site-releases
+- **Исключение:** скрины клановых войн (KV digitization) — ник с табло; просмотр CW в профиле всё равно режется Steam где возможно
+
+## Пересчёт Angel (канон)
+
+`npx tsx scripts/rebalance_angels_steam_canon.ts --since 2026-10-20`  
+→ combat/табло/история/профили трёх Steam; нули «был онлайн» без своей карточки больше не пишутся.
 
 ---
 

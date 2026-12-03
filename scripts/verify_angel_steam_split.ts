@@ -136,8 +136,12 @@ type MonthMatch = {
   ymd: string;
 };
 
-function loadRecentTrainMatches(sinceYmd: string | null): MonthMatch[] {
+function loadRecentTrainMatches(
+  sinceYmd: string | null,
+  opts?: { allBoards?: boolean }
+): MonthMatch[] {
   const out: MonthMatch[] = [];
+  const allBoards = Boolean(opts?.allBoards);
   for (const p of trainMonthPaths()) {
     let data: { matches?: Array<Record<string, unknown>> };
     try {
@@ -155,23 +159,27 @@ function loadRecentTrainMatches(sinceYmd: string | null): MonthMatch[] {
       const ymd = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
       if (sinceYmd && ymd < sinceYmd) continue;
       if (!fs.existsSync(kvPlayersPath(id))) continue;
-      const players = JSON.parse(fs.readFileSync(kvPlayersPath(id), "utf8")) as {
-        teamA?: Array<{ nick?: string }>;
-        teamB?: Array<{ nick?: string }>;
-        players?: Array<{ nick?: string }>;
-      };
-      const list = [
-        ...(players.players || []),
-        ...(players.teamA || []),
-        ...(players.teamB || []),
-      ];
-      const hasAngel = list.some((r) =>
-        String(r?.nick || "")
-          .toLowerCase()
-          .replace(/[^\p{L}\p{N}]+/gu, "")
-          .includes("angel")
-      );
-      if (!hasAngel) continue;
+      if (!allBoards) {
+        const players = JSON.parse(
+          fs.readFileSync(kvPlayersPath(id), "utf8")
+        ) as {
+          teamA?: Array<{ nick?: string }>;
+          teamB?: Array<{ nick?: string }>;
+          players?: Array<{ nick?: string }>;
+        };
+        const list = [
+          ...(players.players || []),
+          ...(players.teamA || []),
+          ...(players.teamB || []),
+        ];
+        const hasAngel = list.some((r) =>
+          String(r?.nick || "")
+            .toLowerCase()
+            .replace(/[^\p{L}\p{N}]+/gu, "")
+            .includes("angel")
+        );
+        if (!hasAngel) continue;
+      }
       out.push({
         id,
         day,
@@ -753,9 +761,13 @@ async function main() {
     spawns.set(w.steamId, await loadSteamAngelSpawnMs(w.steamId, "TR"));
   }
 
+  // --fix: все катки календаря (не только с «angel» на табло) —
+  // heal/combat восстановят строки по Steam из спавнов.
   let matches = matchFilter
-    ? loadRecentTrainMatches(null).filter((m) => m.id === matchFilter)
-    : loadRecentTrainMatches(since);
+    ? loadRecentTrainMatches(null, { allBoards: doFix }).filter(
+        (m) => m.id === matchFilter
+      )
+    : loadRecentTrainMatches(since, { allBoards: doFix });
   if (matchFilter && !matches.length) {
     add(checks, false, "match", "—", `матч ${matchFilter} не найден в training/*.json`);
   }

@@ -889,23 +889,23 @@ export async function buildPlayerTrainMatchHistory(
     });
 
   // Все катки календаря с 20.10, где ник есть в players — не только RP-ledger.
-  // Иначе вечерние катки без RP «пропадают» из профиля (кейс Keech 26.10).
-  // Для angel#steam: достаточно спавна на TR в окне катки — даже если табло
-  // снова затёрли без его строки (Саня без [BB], коллизия с 〔 A 〕).
+  // Angel Steam-first: спавн обязателен, но пустые «был онлайн» без своей строки/combat
+  // отсекаются ниже при сборке строки (не засоряем историю нулями).
   const matchMetas = corpus.rows
     .filter((row) => {
       if (!row.inHistory || !row.id || !row.doc) return false;
       const ymd = `${row.year}-${pad2(row.month)}-${pad2(row.day)}`;
       if (!isTrainStatsYmdOk(ymd) || ymd < sinceYmd) return false;
       const hm = String(row.timeMsk || "").trim().slice(0, 5) || null;
-      if (!angelPresent(ymd, hm)) return false;
+      if (collision?.steamId && !angelPresent(ymd, hm)) return false;
       const list = (
         row.doc.players?.length
           ? row.doc.players
           : [...(row.doc.teamA || []), ...(row.doc.teamB || [])]
       ) as TrainPlayerLine[];
       if (boardHasMe(list)) return true;
-      return Boolean(collision?.steamId);
+      // Кандидат: был на сервере — combat проверим асинхронно в цикле.
+      return Boolean(collision?.steamId && angelPresent(ymd, hm));
     })
     .sort((a, b) => a.sortKey.localeCompare(b.sortKey));
 
@@ -1016,12 +1016,21 @@ export async function buildPlayerTrainMatchHistory(
     const mine = list.filter(rowIsMine);
     const ymd = `${meta.year}-${pad2(meta.month)}-${pad2(meta.day)}`;
     const hm = String(meta.timeMsk || "").trim().slice(0, 5) || null;
-    // Был на сервере, строки на табло нет — всё равно в историю (0 или combat).
-    if (!mine.length && !(collision?.steamId && angelPresent(ymd, hm))) continue;
     const steamStats = collision?.steamId
       ? await loadAngelSteamCombatStats(meta.id, collision.steamId)
       : null;
-    // Синтетическая строка для W/L, если табло без Steam, но combat/присутствие есть.
+    // Steam-first канон: в историю только своя строка табло или своя combat-карточка.
+    // Присутствие на сервере без статы → не пишем нули (чужие катки angel).
+    if (!mine.length && !steamStats) continue;
+    if (
+      collision?.steamId &&
+      !mine.length &&
+      steamStats &&
+      !angelPresent(ymd, hm)
+    ) {
+      continue;
+    }
+    // Синтетическая строка для W/L, если табло без Steam, но combat есть.
     const mineForWon =
       mine.length > 0
         ? mine
@@ -1044,8 +1053,6 @@ export async function buildPlayerTrainMatchHistory(
           ticketsB,
         })
       : { team: "—", won: null as boolean | null };
-    // Если синтетика без team — возьмём сторону победителя/проигравшего по тикетам нельзя;
-    // оставим null только когда вообще нет стороны.
     teamU = resolved.team || "—";
     won = resolved.won;
     if (steamStats) {
@@ -1060,8 +1067,10 @@ export async function buildPlayerTrainMatchHistory(
         kills += Number(p.kills) || 0;
         deaths += Number(p.deaths) || 0;
       }
+    } else if (collision?.steamId && mine.length && !angelBoardOwner(ymd, hm)) {
+      // На табло чужой angel без нашей combat — не берём чужие цифры и не пишем 0-шелл.
+      continue;
     }
-    // иначе оба angel на катке / нет строки — 0, не чужие цифры с табло
     const dateLabel = `${pad2(meta.day)}.${pad2(meta.month)}.${meta.year}`;
     const timeRaw = String(meta.timeMsk || "").trim();
     const hasRp = rpAfterByMatch.has(meta.id);
@@ -1317,16 +1326,25 @@ export async function buildPlayerTrainCombatStats(
           : [...(players.teamA || []), ...(players.teamB || [])]
       ) as TrainPlayerLine[];
       const mine = list.filter(rowIsMine);
-      if (!mine.length) continue;
       const ymd = `${match.year}-${pad2(match.month)}-${pad2(match.day)}`;
       if (!isTrainStatsYmdOk(ymd)) continue;
       const hm = String(match.timeMsk || "").trim().slice(0, 5) || null;
-      if (!angelPresent(ymd, hm)) continue;
-      if (mine[0]?.nick) displayNick = String(mine[0].nick);
-      matches += 1;
+      if (collision?.steamId && !angelPresent(ymd, hm)) continue;
       const steamStats = collision?.steamId
         ? await loadAngelSteamCombatStats(match.id, collision.steamId)
         : null;
+      // Steam-first: своя строка табло или своя combat-карточка.
+      if (!mine.length && !steamStats) continue;
+      if (
+        collision?.steamId &&
+        mine.length &&
+        !steamStats &&
+        !angelBoardOwner(ymd, hm)
+      ) {
+        continue;
+      }
+      if (mine[0]?.nick) displayNick = String(mine[0].nick);
+      matches += 1;
       if (steamStats) {
         kills += steamStats.kills;
         deaths += steamStats.deaths;
