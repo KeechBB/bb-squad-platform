@@ -387,6 +387,25 @@ def _upsert(
                     ),
                 )
 
+            # steamId → User.id (Steam-first)
+            steam_user: dict[str, str] = {}
+            steams_needed = []
+            for p in players:
+                st = str(p.get("steamId") or "").strip()
+                if not st and isinstance(p.get("rawJson"), dict):
+                    st = str(
+                        p["rawJson"].get("steamId") or p["rawJson"].get("steam") or ""
+                    ).strip()
+                if st.startswith("7656"):
+                    steams_needed.append(st)
+            if steams_needed:
+                cur.execute(
+                    'SELECT id, "steamId" FROM "User" WHERE "steamId" = ANY(%s)',
+                    (list(set(steams_needed)),),
+                )
+                for uid, sid in cur.fetchall():
+                    steam_user[str(sid)] = str(uid)
+
             for p in players:
                 steam = str(p.get("steamId") or "").strip() or None
                 # rawJson может нести steamId после heal angel по тегу [BB]/〔 A 〕
@@ -396,17 +415,19 @@ def _upsert(
                         .strip()
                         or None
                     )
+                user_id = steam_user.get(steam) if steam else None
                 cur.execute(
                     """
                     INSERT INTO "CanonMatchPlayer" (
-                      id, "matchId", side, round, nick, "steamId",
+                      id, "matchId", side, round, nick, "steamId", "userId",
                       kills, deaths, nok, res, dmg, "vehicleKills", won, "rawJson"
                     ) VALUES (
-                      %s, %s, %s, %s, %s, %s,
+                      %s, %s, %s, %s, %s, %s, %s,
                       %s, %s, %s, %s, %s, %s, %s, %s
                     )
                     ON CONFLICT ("matchId", nick, round, side) DO UPDATE SET
                       "steamId" = COALESCE(EXCLUDED."steamId", "CanonMatchPlayer"."steamId"),
+                      "userId" = COALESCE(EXCLUDED."userId", "CanonMatchPlayer"."userId"),
                       kills = EXCLUDED.kills,
                       deaths = EXCLUDED.deaths,
                       nok = EXCLUDED.nok,
@@ -423,6 +444,7 @@ def _upsert(
                         p.get("round"),
                         p["nick"],
                         steam,
+                        user_id,
                         int(p.get("kills") or 0),
                         int(p.get("deaths") or 0),
                         int(p.get("nok") or 0),

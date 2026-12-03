@@ -52,13 +52,39 @@ async function resolveCollision(
   return collisionBySteamId(preferred?.steamId);
 }
 
+/** Legacy nickKeys still readable during Steam-first migration. */
+function legacyHistoryKeys(
+  nick: string,
+  steamId?: string | null,
+  primary?: string
+): string[] {
+  const out = new Set<string>();
+  const steam = String(steamId || "").trim();
+  const clean = String(nick || "").trim();
+  if (primary) out.add(primary);
+  if (/^7656\d{13}$/.test(steam)) {
+    out.add(`s#${steam}`);
+    out.add(`angel#${steam}`);
+  }
+  if (clean) {
+    out.add(clean.toLowerCase().replace(/\s+/g, ""));
+    const hit = collisionBySiteNick(clean);
+    if (hit) {
+      out.add(hit.historyKey);
+      out.add(`s#${hit.steamId}`);
+      out.add(`angel#${hit.steamId}`);
+    }
+  }
+  return [...out].filter(Boolean);
+}
+
 async function historyKeyFor(
   nick: string,
   steamId?: string | null
 ): Promise<string> {
   const hit = await resolveCollision(nick, steamId);
-  if (hit) return hit.historyKey;
-  return profileHistoryKey(nick, steamId);
+  // Steam-first: always s#steam when known (не angel# / plain nick).
+  return profileHistoryKey(hit?.siteNick || nick, hit?.steamId || steamId);
 }
 
 function playedOn(dateLabel: string): string {
@@ -178,11 +204,22 @@ export async function replaceProfileLines(
     return 0;
   }
 
+  const legacyKeys = legacyHistoryKeys(clean, steamId, key).filter((k) => k !== key);
+
   // skipDuplicates: 4 PM2 workers иначе гоняются delete→create и ловят P2002.
   await prisma.$transaction(async (tx) => {
     await tx.profileMatchLine.deleteMany({ where: { kind, nickKey: key } });
+    // Сносим legacy ключи того же игрока (plain / angel# / старый s#).
+    if (legacyKeys.length) {
+      await tx.profileMatchLine.deleteMany({
+        where: { kind, nickKey: { in: legacyKeys } },
+      });
+      await tx.profileMatchStamp.deleteMany({
+        where: { kind, nickKey: { in: legacyKeys } },
+      });
+    }
     // Старый общий ключ «angel» больше не используем — иначе чужие катки всплывают.
-    if (key.startsWith("angel#")) {
+    if (key.startsWith("s#") || key.startsWith("angel#") || isCollidingAngelNick(clean)) {
       await tx.profileMatchLine.deleteMany({
         where: { kind, nickKey: { in: ["angel", "angelbb"] } },
       });
@@ -379,18 +416,34 @@ export async function readProfileLines(
 ) {
   const key = await historyKeyFor(nick, steamId);
   const size = Math.min(40, Math.max(1, Math.floor(pageSize) || 15));
-  const where = { kind, nickKey: key };
-  const total = key ? await prisma.profileMatchLine.count({ where }) : 0;
+  let whereNickKeys = key ? [key] : [];
+  let total = key
+    ? await prisma.profileMatchLine.count({ where: { kind, nickKey: key } })
+    : 0;
+  // Dual-read: пока история не пересобрана на s#steam — читаем legacy ключи.
+  if (total === 0 && key) {
+    const legacy = legacyHistoryKeys(nick, steamId, key);
+    if (legacy.length) {
+      const legacyTotal = await prisma.profileMatchLine.count({
+        where: { kind, nickKey: { in: legacy } },
+      });
+      if (legacyTotal > 0) {
+        whereNickKeys = legacy;
+        total = legacyTotal;
+      }
+    }
+  }
   const pageCount = Math.max(1, Math.ceil(total / size) || 1);
   const safe = Math.min(Math.max(1, Math.floor(page) || 1), pageCount);
-  const lines = key
-    ? await prisma.profileMatchLine.findMany({
-        where,
-        orderBy: { sortKey: "desc" },
-        skip: (safe - 1) * size,
-        take: size,
-      })
-    : [];
+  const lines =
+    whereNickKeys.length > 0
+      ? await prisma.profileMatchLine.findMany({
+          where: { kind, nickKey: { in: whereNickKeys } },
+          orderBy: { sortKey: "desc" },
+          skip: (safe - 1) * size,
+          take: size,
+        })
+      : [];
   return {
     page: safe,
     pageSize: size,

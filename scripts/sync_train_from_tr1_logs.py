@@ -539,14 +539,23 @@ def agg_players(
     aliases = aliases or {}
     stats: dict[str, dict] = {}
 
-    def row(k: str, nick: str) -> dict:
+    def _steam_from_key(k: str) -> str:
+        s = str(k or "")
+        if "#" in s:
+            tail = s.split("#", 1)[1].strip()
+            if tail.startswith("7656") and len(tail) >= 17:
+                return tail
+        return ""
+
+    def row(k: str, nick: str, steam_hint: str = "") -> dict:
         if k not in stats:
             display = nick
-            steam_id = ""
+            steam_id = _steam_from_key(k) or str(steam_hint or "").strip()
             clan_tag = ""
             site_nick = ""
-            if str(k).startswith("angel#"):
-                steam_id = str(k).split("#", 1)[1]
+            if steam_id and (
+                str(k).startswith("angel#") or steam_id in _ANGEL_STEAM_META
+            ):
                 display, clan_tag = _angel_display(steam_id, disp.get(k) or nick)
                 site_nick = str(
                     (_ANGEL_STEAM_META.get(steam_id) or {}).get("siteNick") or "angel"
@@ -562,18 +571,25 @@ def agg_players(
             }
             if steam_id:
                 stats[k]["steamId"] = steam_id
-                stats[k]["clanTag"] = clan_tag
-                stats[k]["siteNick"] = site_nick
-                stats[k]["angelSteamSplit"] = True
+                if clan_tag or site_nick:
+                    stats[k]["clanTag"] = clan_tag
+                    stats[k]["siteNick"] = site_nick
+                    stats[k]["angelSteamSplit"] = True
+        elif steam_hint and not stats[k].get("steamId"):
+            sid = str(steam_hint).strip()
+            if sid.startswith("7656"):
+                stats[k]["steamId"] = sid
         return stats[k]
 
     for w in wounds:
         kk, vk = w.get("killerKey"), w.get("victimKey")
         if not kk or not vk or kk == vk:
             continue
-        row(kk, w.get("killer") or disp.get(kk, kk))["nok"] += 1
-        row(kk, w.get("killer") or kk)["dmg"] += float(w.get("dmg") or 0)
-        row(vk, w.get("victim") or disp.get(vk, vk))
+        ks = str(w.get("killerSteam") or w.get("steam") or "")
+        vs = str(w.get("victimSteam") or "")
+        row(kk, w.get("killer") or disp.get(kk, kk), ks)["nok"] += 1
+        row(kk, w.get("killer") or kk, ks)["dmg"] += float(w.get("dmg") or 0)
+        row(vk, w.get("victim") or disp.get(vk, vk), vs)
         if kk in teams and vk in teams and teams[kk] == teams[vk]:
             pass  # TK nok still counts as nok for killer
 
@@ -581,8 +597,10 @@ def agg_players(
         kk, vk = d.get("killerKey"), d.get("victimKey")
         if not kk or not vk or kk == vk:
             continue
-        r_k = row(kk, d.get("killer") or disp.get(kk, kk))
-        r_v = row(vk, d.get("victim") or disp.get(vk, vk))
+        ks = str(d.get("killerSteam") or d.get("steam") or "")
+        vs = str(d.get("victimSteam") or "")
+        r_k = row(kk, d.get("killer") or disp.get(kk, kk), ks)
+        r_v = row(vk, d.get("victim") or disp.get(vk, vk), vs)
         same = kk in teams and vk in teams and teams[kk] == teams[vk]
         if not same:
             r_k["kills"] += 1
@@ -592,7 +610,7 @@ def agg_players(
     for r in revives:
         # Must use same aliases as dies/wounds/teams — empty {} dropped res for
         # aliased medics (Inrikus→Innikus typo left revive key outside teams).
-        # angel#steam — после prepare_angel_split_roster.
+        # angel#steam / nick#steam — после split по коллизиям.
         kk = str(r.get("killerKey") or "").strip() or R.canon_key(
             r.get("killer") or "", aliases
         )
@@ -601,7 +619,7 @@ def agg_players(
             kk = f"angel#{st}"
         if not kk:
             continue
-        row(kk, disp.get(kk) or r.get("killer") or kk)["res"] += 1
+        row(kk, disp.get(kk) or r.get("killer") or kk, st)["res"] += 1
 
     a, b = [], []
     unknown = 0

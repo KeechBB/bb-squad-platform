@@ -1,3 +1,9 @@
+## v. 1.3.134 — 03.12.2026 · Идентичность · Steam-first фазы 2–3
+
+Табло/канон пишут steamId+userId; backfill CanonMatchPlayer; профили читают `s#steam` с dual-read legacy и чистят старые ключи при rebuild.
+
+Beta v1.3.134
+
 ## v. 1.3.133 — 03.12.2026 · Идентичность · Steam-first (фаза 1)
 
 Старт миграции: статистика цепляется к Steam ID, не к нику. Ключ истории `s#steam`, timed sightings в логах, CW пишут steamId. Канон: docs/STEAM-IDENTITY-MIGRATION.md.

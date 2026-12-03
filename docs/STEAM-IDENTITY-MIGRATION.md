@@ -26,24 +26,24 @@
 - Этот документ + правило `.cursor/rules/steam-identity-canon.mdc`
 - Хелперы `src/lib/playerIdentity.ts`, `scripts/player_identity.py`
 
-### Фаза 1 — фундамент записи (✅ старт 2026-12-03)
+### Фаза 1 — фундамент записи (✅ 2026-12-03)
 
 - `profileHistoryKey(nick, steamId)` → при валидном Steam всегда `s#<steam>`
 - CW canon write прокидывает `steamId` (раньше терялся)
 - В `rp_log_parse`: timed `nick_steam_sightings` для **всех** ников; victimSteam/killerSteam по времени
 - `player_key`: при коллизии одного nick_key у ≥2 Steam → ключ `nick#steam` (как angel, но для любого ника)
 
-### Фаза 2 — канон-матчи и табло
+### Фаза 2 — канон-матчи и табло (✅ 2026-12-03)
 
-- Scoreboard JSON: `steamId` обязателен на новой строке; без Steam — не кредитовать гринд при коллизии
-- Prisma: постепенно unique по steam; backfill `CanonMatchPlayer.steamId` / `userId`
-- `ensure_angel_boards` обобщить → `ensure_steam_boards` (angel остаётся частным heal)
+- TRAIN `agg_players`: `steamId` с killer/victim Steam на строке табло
+- Canon upsert пишет `userId` по steam; backfill: `scripts/backfill_canon_steam.py`
+- Unique Prisma `(match, nick, …)` пока оставляем (безопасный переход); steam индексирован
 
-### Фаза 3 — RP / ladder / профили
+### Фаза 3 — профили dual-read + invalidate (✅ старт 2026-12-03)
 
-- Пересборка ProfileMatchLine / stamps на `s#steam`
-- Public/train RP ledger keys → steam
-- Dual-read на переходный период (steam key → fallback nick)
+- `profileMatchLines`: dual-read `s#steam` + legacy; rebuild чистит legacy stamps
+- Инвалидация: `scripts/rebuild_profile_steam_keys.py` (следующий заход в профиль соберёт `s#steam`)
+- Public/train RP ledger keys → steam — ещё в очереди
 
 ### Фаза 4 — URL и UI
 
