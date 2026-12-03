@@ -104,14 +104,16 @@ export function ProfileMailBox() {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(
-          action === "clear_favorites" ? { action } : { id, action },
+          action === "clear_all" || action === "clear_favorites"
+            ? { action: "clear_all" }
+            : { id, action },
         ),
       });
       const json = await res.json().catch(() => ({}));
       if (res.ok && Array.isArray(json.letters)) {
         setLetters(json.letters);
-        if (action === "clear_favorites" && open?.favorite) {
-          setOpen({ ...open, favorite: false });
+        if (action === "clear_all" || action === "clear_favorites") {
+          setOpen(null);
         }
       }
     } finally {
@@ -273,14 +275,16 @@ export function ProfileMailBox() {
         <button
           type="button"
           className="profile-mail-tab profile-mail-tab-clear"
-          title="Очистить избранное"
-          aria-label="Очистить избранное"
-          disabled={busy || !letters.some((l) => l.favorite)}
+          title="Очистить все письма"
+          aria-label="Очистить все письма"
+          disabled={busy || letters.length === 0}
           onClick={() => {
-            if (busy) return;
-            if (!letters.some((l) => l.favorite)) return;
-            if (!window.confirm("Очистить избранное?")) return;
-            void act("", "clear_favorites");
+            if (busy || letters.length === 0) return;
+            const ok = window.confirm(
+              `Удалить все письма (${letters.length})?\nЭто нельзя отменить.`,
+            );
+            if (!ok) return;
+            void act("", "clear_all");
           }}
         >
           CLEAR

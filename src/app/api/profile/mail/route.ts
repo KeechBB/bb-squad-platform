@@ -38,11 +38,19 @@ export async function PATCH(req: Request) {
   } | null;
   const mailId = body?.id?.trim() || "";
   const action = body?.action || "";
-  if (action === "clear_favorites") {
-    await prisma.profileMailRecipient.updateMany({
-      where: { userId, favoritedAt: { not: null }, deletedAt: null },
-      data: { favoritedAt: null },
+  if (action === "clear_all" || action === "clear_favorites") {
+    // CLEAR: удалить все письма пользователя (с подтверждением на клиенте).
+    const mine = await prisma.profileMailRecipient.findMany({
+      where: { userId },
+      select: { id: true, mailId: true },
     });
+    if (mine.length) {
+      const mailIds = [...new Set(mine.map((r) => r.mailId))];
+      await prisma.profileMailRecipient.deleteMany({ where: { userId } });
+      await prisma.profileMail.deleteMany({
+        where: { id: { in: mailIds }, recipients: { none: {} } },
+      });
+    }
     const letters = await listMailForUser(userId);
     return NextResponse.json({ letters });
   }
