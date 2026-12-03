@@ -303,6 +303,8 @@ export function MarketBankPanel() {
       setDesk({
         credits: Array.isArray(data.credits) ? data.credits : [],
         deposits: Array.isArray(data.deposits) ? data.deposits : [],
+        fees: Array.isArray(data.fees) ? data.fees : [],
+        feesTotal: Number(data.feesTotal) || 0,
         cash: Array.isArray(data.cash) ? data.cash : [],
         pool: data.pool,
       });
@@ -1771,46 +1773,90 @@ export function MarketBankPanel() {
                 )
               ) : null}
               {!deskLoading && desk && deskTab === "fees" ? (
-                !desk.fees || desk.fees.length === 0 ? (
-                  <p className="market-bank-desk-empty">
-                    Комиссий за переводы пока нет.
-                  </p>
-                ) : (
-                  <>
-                    <p className="market-bank-desk-empty" style={{ marginBottom: 8 }}>
-                      В кассу банка с комиссий:{" "}
-                      <strong>
-                        {money(Number(desk.feesTotal) || 0)} $
-                      </strong>{" "}
-                      (по загруженным строкам)
+                <div className="market-bank-fees">
+                  <div className="market-bank-fees-hero">
+                    <img
+                      src="/market/bank-desk-fees-hero.jpg"
+                      alt=""
+                      className="market-bank-fees-hero-img"
+                    />
+                    <div className="market-bank-fees-hero-veil" />
+                    <div className="market-bank-fees-hero-copy">
+                      <p className="market-bank-fees-kicker">Касса · комиссии</p>
+                      <h4>Переводы → банк</h4>
+                      <p>
+                        5% внутри фракции · 10% в чужую. Сумма в форме — сколько
+                        получит адресат; комиссия падает в кассу площадки.
+                      </p>
+                      <div className="market-bank-fees-stats">
+                        <div>
+                          <span>Собрано</span>
+                          <strong>
+                            +{money(Number(desk.feesTotal) || 0)} $
+                          </strong>
+                        </div>
+                        <div>
+                          <span>Операций</span>
+                          <strong>{desk.fees?.length || 0}</strong>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  {!desk.fees || desk.fees.length === 0 ? (
+                    <p className="market-bank-desk-empty">
+                      Комиссий за переводы пока нет.
                     </p>
-                    <div className="market-bank-desk-table-wrap">
-                      <table className="market-bank-desk-table">
-                        <thead>
-                          <tr>
-                            <th>Когда</th>
-                            <th>Кто</th>
-                            <th>Комиссия → касса</th>
-                            <th>Детали</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {desk.fees.map((r) => (
-                            <tr key={String(r.id)}>
-                              <td>{String(r.atLabel || "")}</td>
-                              <td>{String(r.nick || "—")}</td>
-                              <td className="market-bank-desk-dir-in">
+                  ) : (
+                    <ul className="market-bank-fees-list">
+                      {desk.fees.map((r) => {
+                        const pct =
+                          r.feePct != null && Number.isFinite(Number(r.feePct))
+                            ? `${Number(r.feePct)}%`
+                            : null;
+                        const lane =
+                          r.sameFaction === true
+                            ? "своя"
+                            : r.sameFaction === false
+                              ? "чужая"
+                              : null;
+                        return (
+                          <li key={String(r.id)} className="market-bank-fees-row">
+                            <div className="market-bank-fees-row-main">
+                              <div className="market-bank-fees-who">
+                                <strong>{String(r.nick || "—")}</strong>
+                                <span aria-hidden="true">→</span>
+                                <em>{String(r.toNick || "—")}</em>
+                                {r.toFactionName ? (
+                                  <small>
+                                    {String(r.toFactionName)}
+                                    {lane ? ` · ${lane}` : ""}
+                                  </small>
+                                ) : null}
+                              </div>
+                              <time>{String(r.atLabel || "")}</time>
+                            </div>
+                            <div className="market-bank-fees-row-meta">
+                              {r.transferAmount != null ? (
+                                <span className="market-bank-fees-chip">
+                                  перевод {money(Number(r.transferAmount) || 0)} $
+                                </span>
+                              ) : null}
+                              {pct ? (
+                                <span className="market-bank-fees-chip is-pct">
+                                  {pct}
+                                </span>
+                              ) : null}
+                              <span className="market-bank-fees-gain">
                                 +{money(Number(r.amount) || 0)}{" "}
                                 {String(r.mark || "$")}
-                              </td>
-                              <td className="is-wrap">{String(r.note || "")}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </>
-                )
+                              </span>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
               ) : null}
               <div className="market-bd-buy-actions" style={{ marginTop: 12 }}>
                 <button

@@ -31843,6 +31843,173 @@ body:has(.faction-mgmt-denied-page) .site-footer {
   margin: 12px 0;
   color: #94a3b8;
 }
+.market-bank-fees {
+  display: grid;
+  gap: 14px;
+}
+.market-bank-fees-hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
+  border: 1px solid rgba(251, 191, 36, 0.28);
+  min-height: 168px;
+  background: #0b0814;
+}
+.market-bank-fees-hero-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 40%;
+  opacity: 0.88;
+}
+.market-bank-fees-hero-veil {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(105deg, rgba(8, 6, 16, 0.92) 0%, rgba(8, 6, 16, 0.55) 48%, rgba(8, 6, 16, 0.2) 100%),
+    radial-gradient(80% 120% at 80% 20%, rgba(251, 191, 36, 0.18), transparent 55%);
+}
+.market-bank-fees-hero-copy {
+  position: relative;
+  z-index: 1;
+  padding: 18px 20px 16px;
+  max-width: 34rem;
+  color: #f8fafc;
+}
+.market-bank-fees-kicker {
+  margin: 0 0 4px;
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #fbbf24;
+  font-weight: 700;
+}
+.market-bank-fees-hero-copy h4 {
+  margin: 0 0 6px;
+  font-size: 1.35rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
+.market-bank-fees-hero-copy > p {
+  margin: 0;
+  color: rgba(226, 232, 240, 0.82);
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+.market-bank-fees-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  margin-top: 14px;
+}
+.market-bank-fees-stats > div {
+  display: grid;
+  gap: 2px;
+}
+.market-bank-fees-stats span {
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(226, 232, 240, 0.65);
+}
+.market-bank-fees-stats strong {
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: #86efac;
+}
+.market-bank-fees-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  max-height: min(48dvh, 520px);
+  overflow: auto;
+}
+.market-bank-fees-row {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(167, 139, 250, 0.22);
+  background:
+    linear-gradient(135deg, rgba(76, 29, 149, 0.18), rgba(15, 23, 42, 0.72));
+}
+.market-bank-fees-row-main {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+}
+.market-bank-fees-who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 8px;
+  min-width: 0;
+  color: #e2e8f0;
+}
+.market-bank-fees-who strong {
+  font-weight: 800;
+  color: #f8fafc;
+}
+.market-bank-fees-who em {
+  font-style: normal;
+  font-weight: 700;
+  color: #ddd6fe;
+}
+.market-bank-fees-who small {
+  width: 100%;
+  color: #94a3b8;
+  font-size: 0.78rem;
+}
+.market-bank-fees-row-main time {
+  flex: none;
+  color: #94a3b8;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+.market-bank-fees-row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.market-bank-fees-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(2, 6, 23, 0.45);
+  color: #cbd5e1;
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+.market-bank-fees-chip.is-pct {
+  border-color: rgba(251, 191, 36, 0.4);
+  color: #fde68a;
+}
+.market-bank-fees-gain {
+  margin-left: auto;
+  font-weight: 800;
+  font-size: 1.02rem;
+  color: #86efac;
+  letter-spacing: 0.01em;
+}
+@media (max-width: 720px) {
+  .market-bank-fees-hero-copy {
+    max-width: none;
+  }
+  .market-bank-fees-row-main {
+    flex-direction: column;
+  }
+  .market-bank-fees-gain {
+    margin-left: 0;
+  }
+}
 .market-bank-hero-grid > li {
   display: flex;
   min-width: 0;
