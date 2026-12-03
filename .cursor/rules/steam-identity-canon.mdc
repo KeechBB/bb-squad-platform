@@ -21,4 +21,5 @@ alwaysApply: false
 4. Один nick_key у ≥2 Steam → ключ `nick#steam`, не склеивать.
 5. Новые scoreboard/CW/TRAIN строки — писать `steamId`, если известен.
 6. URL профиля: `/players/<steamId>`; ник → 301. Не угадывать plain `angel` без Steam.
-7. Angel spawn-split (`bb-angel-tag-split`) — только пока на табло нет steam в строке; display-теги остаются.
+7. Все вкладки сайта (TR/PB1/фракции/рост) — по Steam ID. **Исключение:** скрины КВ (ник с табло).
+8. Angel: история только со своей combat/табло-строкой; пересчёт `rebalance_angels_steam_canon.ts`.
