@@ -55,9 +55,9 @@ def main() -> int:
     cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
     sql = """
       SELECT nick, "steamId" FROM "User"
-      WHERE "profileComplete" = true AND "steamId" LIKE '7656%'
+      WHERE "profileComplete" = true AND "steamId" LIKE %s
     """
-    params: list = []
+    params: list = ["7656%"]
     if args.steam:
         sql += ' AND "steamId" = %s'
         params.append(args.steam.strip())
