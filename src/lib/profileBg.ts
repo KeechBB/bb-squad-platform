@@ -18,6 +18,36 @@ export const PROFILE_BG_OPTIONS = [
     gate: "creator",
   },
   {
+    id: "creator-nora-pick-01",
+    file: "profile-bg-nora-pick-01-crystal-tunnel.jpg",
+    label: "Нора · 1 Кристальный тоннель",
+    gate: "creator",
+  },
+  {
+    id: "creator-nora-pick-02",
+    file: "profile-bg-nora-pick-02-ops-vault.jpg",
+    label: "Нора · 2 Оперативный склеп",
+    gate: "creator",
+  },
+  {
+    id: "creator-nora-pick-03",
+    file: "profile-bg-nora-pick-03-ember-den.jpg",
+    label: "Нора · 3 Угольная нора",
+    gate: "creator",
+  },
+  {
+    id: "creator-nora-pick-04",
+    file: "profile-bg-nora-pick-04-root-cathedral.jpg",
+    label: "Нора · 4 Корневой собор",
+    gate: "creator",
+  },
+  {
+    id: "creator-nora-pick-05",
+    file: "profile-bg-nora-pick-05-frost-vault.jpg",
+    label: "Нора · 5 Морозный склеп",
+    gate: "creator",
+  },
+  {
     id: "hw2-night-harvest",
     file: "halloween-s2-night-harvest.jpg",
     label: "Halloween S2 · Ночной урожай",
