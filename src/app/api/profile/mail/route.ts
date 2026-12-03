@@ -38,6 +38,14 @@ export async function PATCH(req: Request) {
   } | null;
   const mailId = body?.id?.trim() || "";
   const action = body?.action || "";
+  if (action === "clear_favorites") {
+    await prisma.profileMailRecipient.updateMany({
+      where: { userId, favoritedAt: { not: null }, deletedAt: null },
+      data: { favoritedAt: null },
+    });
+    const letters = await listMailForUser(userId);
+    return NextResponse.json({ letters });
+  }
   if (!mailId || !["read", "favorite", "unfavorite", "delete"].includes(action)) {
     return NextResponse.json({ error: "Некорректное письмо" }, { status: 400 });
   }

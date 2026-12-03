@@ -2719,7 +2719,8 @@ body.has-profile-bg .canvas-scale-host.is-profile.is-side-inset .canvas-scale-st
 }
 
 .profile-mail-tabs {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr 0.5fr auto;
   gap: 8px;
   flex: 0 0 auto;
   padding: 12px 12px 0;
@@ -2727,7 +2728,7 @@ body.has-profile-bg .canvas-scale-host.is-profile.is-side-inset .canvas-scale-st
 
 .profile-mail-tab {
   appearance: none;
-  flex: 1 1 0;
+  width: 100%;
   background: rgba(20, 14, 32, 0.75);
   color: #ffffff;
   border: 1px solid rgba(180, 160, 220, 0.35);
@@ -2740,6 +2741,24 @@ body.has-profile-bg .canvas-scale-host.is-profile.is-side-inset .canvas-scale-st
   cursor: pointer;
   text-align: center;
   white-space: nowrap;
+}
+
+.profile-mail-tab-star {
+  font-size: 0.82rem;
+  padding: 9px 4px;
+}
+
+.profile-mail-tab-clear {
+  width: auto;
+  min-width: 3.6rem;
+  padding: 9px 8px;
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+}
+
+.profile-mail-tab-clear:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .profile-mail-tab.is-on {

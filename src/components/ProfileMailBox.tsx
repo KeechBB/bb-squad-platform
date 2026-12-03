@@ -103,10 +103,17 @@ export function ProfileMailBox() {
       const res = await fetch("/api/profile/mail", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, action }),
+        body: JSON.stringify(
+          action === "clear_favorites" ? { action } : { id, action },
+        ),
       });
       const json = await res.json().catch(() => ({}));
-      if (res.ok && Array.isArray(json.letters)) setLetters(json.letters);
+      if (res.ok && Array.isArray(json.letters)) {
+        setLetters(json.letters);
+        if (action === "clear_favorites" && open?.favorite) {
+          setOpen({ ...open, favorite: false });
+        }
+      }
     } finally {
       setBusy(false);
     }
@@ -258,10 +265,25 @@ export function ProfileMailBox() {
         </button>
         <button
           type="button"
-          className={`profile-mail-tab${folder === "star" ? " is-on" : ""}`}
+          className={`profile-mail-tab profile-mail-tab-star${folder === "star" ? " is-on" : ""}`}
           onClick={() => setFolder("star")}
         >
           избранное
+        </button>
+        <button
+          type="button"
+          className="profile-mail-tab profile-mail-tab-clear"
+          title="Очистить избранное"
+          aria-label="Очистить избранное"
+          disabled={busy || !letters.some((l) => l.favorite)}
+          onClick={() => {
+            if (busy) return;
+            if (!letters.some((l) => l.favorite)) return;
+            if (!window.confirm("Очистить избранное?")) return;
+            void act("", "clear_favorites");
+          }}
+        >
+          CLEAR
         </button>
       </div>
       <div className="profile-mail-list" ref={listRef}>
