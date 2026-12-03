@@ -137,7 +137,7 @@ async function debitBank(currency: BankCurrency, amount: number) {
   }
 }
 
-export async function ensureDepositPresets(): Promise<BankDepositPresetDto[]> {
+async function upsertDepositPresetRows(): Promise<void> {
   await ensureBankPool();
   for (const def of DEPOSIT_PRESET_DEFS) {
     await prisma.bankDepositPreset.upsert({
@@ -158,11 +158,9 @@ export async function ensureDepositPresets(): Promise<BankDepositPresetDto[]> {
       },
     });
   }
-  return listDepositPresets();
 }
 
-export async function listDepositPresets(): Promise<BankDepositPresetDto[]> {
-  await ensureDepositPresets();
+async function readDepositPresets(): Promise<BankDepositPresetDto[]> {
   const rows = await prisma.bankDepositPreset.findMany();
   const byKey = new Map(rows.map((r) => [r.key, r]));
   return DEPOSIT_PRESET_DEFS.map((def) => {
@@ -180,6 +178,16 @@ export async function listDepositPresets(): Promise<BankDepositPresetDto[]> {
       percentBd: Math.max(0, Number(r?.percentBd ?? def.percentBd) || 0),
     };
   });
+}
+
+export async function ensureDepositPresets(): Promise<BankDepositPresetDto[]> {
+  await upsertDepositPresetRows();
+  return readDepositPresets();
+}
+
+export async function listDepositPresets(): Promise<BankDepositPresetDto[]> {
+  await upsertDepositPresetRows();
+  return readDepositPresets();
 }
 
 /** % пресетов — только именной банкир Pymba (не Keech). */
