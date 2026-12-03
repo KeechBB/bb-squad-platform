@@ -32839,8 +32839,16 @@ body.cwf-open {
   min-height: 0;
   overflow: hidden;
   background: #05070a;
-  cursor: crosshair;
 }
+.fb-scene-host,
+.fb-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.fb-canvas { cursor: pointer; }
 .fb-scene-world {
   position: absolute;
   inset: -3%;
@@ -32910,13 +32918,13 @@ body.cwf-open {
 }
 .fb-float-tip {
   position: absolute;
-  transform: translate(-50%, -100%);
+  transform: translate(-50%, -130%);
   z-index: 8;
+  pointer-events: none;
   min-width: 180px;
   max-width: 260px;
   padding: 10px 12px;
   border-radius: 12px;
-  pointer-events: none;
   background: rgba(8, 6, 14, 0.92);
   border: 1px solid rgba(196, 181, 253, 0.45);
   backdrop-filter: blur(8px);

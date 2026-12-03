@@ -1,16 +1,10 @@
 "use client";
 
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type MouseEvent as ReactMouseEvent,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { baseArtTier, baseModuleArtUrl } from "@/lib/factionBaseArt";
 import type { FactionBaseModuleKey } from "@/lib/factionBase";
+import { FactionBaseScene } from "@/components/FactionBaseScene";
 
 type ModuleCard = {
   key: FactionBaseModuleKey;
@@ -50,7 +44,7 @@ export function FactionBaseLab() {
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [shopOpen, setShopOpen] = useState(false);
   const sceneRef = useRef<HTMLDivElement | null>(null);
-  const [parallax, setParallax] = useState({ x: 0, y: 0 });
+  const [tip, setTip] = useState<{ x: number; y: number } | null>(null);
 
   const load = useCallback(async () => {
     setErr("");
@@ -107,15 +101,6 @@ export function FactionBaseLab() {
         : null;
     return { cur, next };
   }, [active]);
-
-  function onSceneMove(e: ReactMouseEvent<HTMLDivElement>) {
-    const el = sceneRef.current;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    const nx = ((e.clientX - r.left) / r.width) * 2 - 1;
-    const ny = ((e.clientY - r.top) / r.height) * 2 - 1;
-    setParallax({ x: nx * 10, y: ny * 6 });
-  }
 
   async function upgrade(key: string) {
     setBusy(true);
@@ -186,79 +171,29 @@ export function FactionBaseLab() {
 
       {err ? <p className="fb-err">{err}</p> : null}
 
-      <div
-        className="fb-scene"
-        ref={sceneRef}
-        onMouseMove={onSceneMove}
-        onMouseLeave={() => setParallax({ x: 0, y: 0 })}
-        role="application"
-        aria-label="Живая военная база"
-      >
-        <div
-          className="fb-scene-world"
-          style={{
-            transform: `translate3d(${parallax.x}px, ${parallax.y}px, 0) scale(1.06)`,
+      <div className="fb-scene" ref={sceneRef} aria-label="Живая военная база">
+        <FactionBaseScene
+          modules={data.modules.map((m) => ({
+            key: m.key,
+            level: m.level,
+            maxLevel: m.maxLevel,
+          }))}
+          hoverKey={hoverKey}
+          activeKey={activeKey}
+          onHover={(key, clientX, clientY) => {
+            setHoverKey(key);
+            const el = sceneRef.current;
+            if (!el || !key) {
+              setTip(null);
+              return;
+            }
+            const r = el.getBoundingClientRect();
+            setTip({ x: clientX - r.left, y: clientY - r.top });
           }}
-        >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            className="fb-scene-layer fb-scene-empty"
-            src="/faction-base/scene-empty.jpg"
-            alt=""
-            draggable={false}
-          />
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            className="fb-scene-layer fb-scene-built"
-            src="/faction-base/scene-built.jpg"
-            alt=""
-            draggable={false}
-            style={{ opacity: buildProgress }}
-          />
-
-          {/* «Живые» объекты поверх сцены — без карточек, только силуэт постройки */}
-          {data.modules.map((m) => {
-            if (m.level <= 0) return null;
-            const tier = baseArtTier(m.level, m.maxLevel);
-            const lit = hoverKey === m.key || activeKey === m.key;
-            return (
-              <div
-                key={`obj-${m.key}`}
-                className={`fb-obj${lit ? " is-lit" : ""}`}
-                style={{ left: `${m.x}%`, top: `${m.y}%` }}
-                aria-hidden
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={baseModuleArtUrl(m.key, tier)} alt="" draggable={false} />
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Невидимые зоны клика по объектам базы */}
-        {data.modules.map((m) => {
-          const lit = hoverKey === m.key || activeKey === m.key;
-          return (
-            <button
-              key={`hit-${m.key}`}
-              type="button"
-              className={`fb-hit${lit ? " is-lit" : ""}`}
-              style={{ left: `${m.x}%`, top: `${m.y}%` }}
-              aria-label={`${m.name}, уровень ${m.level} из ${m.maxLevel}`}
-              onMouseEnter={() => setHoverKey(m.key)}
-              onMouseLeave={() => setHoverKey((k) => (k === m.key ? null : k))}
-              onFocus={() => setHoverKey(m.key)}
-              onBlur={() => setHoverKey((k) => (k === m.key ? null : k))}
-              onClick={() => setActiveKey(m.key)}
-            />
-          );
-        })}
-
-        {hover ? (
-          <div
-            className="fb-float-tip"
-            style={{ left: `${hover.x}%`, top: `${Math.max(8, hover.y - 14)}%` }}
-          >
+          onPick={(key) => setActiveKey(key)}
+        />
+        {hover && tip ? (
+          <div className="fb-float-tip" style={{ left: tip.x, top: tip.y }}>
             <strong>{hover.name}</strong>
             <span>
               {hover.level}/{hover.maxLevel}
