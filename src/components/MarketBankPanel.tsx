@@ -47,6 +47,33 @@ type Quote = {
   schedule: Array<{ day: number; amount: number }>;
 };
 
+type DepositPreset = {
+  key: "week" | "month" | "season";
+  title: string;
+  days: number;
+  minAmount: number;
+  maxAmount: number;
+  percentBbc: number;
+  percentBd: number;
+};
+
+type DepositRow = {
+  id: string;
+  nick?: string | null;
+  currency: string;
+  presetKey: string;
+  principal: number;
+  accrued: number;
+  ratePct: number;
+  days: number;
+  status: string;
+  payFrom: string;
+  startedAt: string;
+  maturesAt: string;
+  elapsedDays: number;
+  canEarlyClose?: boolean;
+};
+
 function money(n: number) {
   return n.toLocaleString("ru-RU");
 }
@@ -58,6 +85,8 @@ function statusRu(s: string) {
   if (s === "active") return "идёт";
   if (s === "paid") return "погашен";
   if (s === "defaulted") return "дефолт";
+  if (s === "matured") return "закрыт по сроку";
+  if (s === "closed_early") return "досрочно";
   return s;
 }
 
@@ -71,12 +100,25 @@ export function MarketBankPanel() {
   const [err, setErr] = useState<string | null>(null);
   const [pool, setPool] = useState({ bbc: 0, bd: 0 });
   const [isBanker, setIsBanker] = useState(false);
+  const [isNamedBanker, setIsNamedBanker] = useState(false);
   const [isKeech, setIsKeech] = useState(false);
+  const [factionSeat, setFactionSeat] = useState<string | null>(null);
   const [rates, setRates] = useState<RateRule[]>([]);
   const [mine, setMine] = useState<CreditRow[]>([]);
   const [pending, setPending] = useState<CreditRow[]>([]);
   const [borrowers, setBorrowers] = useState<CreditRow[]>([]);
   const [history, setHistory] = useState<CreditRow[]>([]);
+  const [depositPresets, setDepositPresets] = useState<DepositPreset[]>([]);
+  const [editDepositPresets, setEditDepositPresets] = useState<DepositPreset[]>(
+    []
+  );
+  const [myDeposits, setMyDeposits] = useState<DepositRow[]>([]);
+  const [activeDeposits, setActiveDeposits] = useState<DepositRow[]>([]);
+  const [depPresetKey, setDepPresetKey] = useState<"week" | "month" | "season">(
+    "week"
+  );
+  const [depCurrency, setDepCurrency] = useState<Currency>("BBC");
+  const [depAmountStr, setDepAmountStr] = useState("10000");
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
   const [modal, setModal] = useState(false);
@@ -108,13 +150,26 @@ export function MarketBankPanel() {
       }
       setPool(data.pool || { bbc: 0, bd: 0 });
       setIsBanker(Boolean(data.isBanker));
+      setIsNamedBanker(Boolean(data.isNamedBanker));
       setIsKeech(Boolean(data.isKeech));
+      setFactionSeat(
+        typeof data.factionSeat === "string" ? data.factionSeat : null
+      );
       setRates(Array.isArray(data.rates) ? data.rates : []);
       setEditRates(Array.isArray(data.rates) ? data.rates : []);
       setMine(Array.isArray(data.mine) ? data.mine : []);
       setPending(Array.isArray(data.pending) ? data.pending : []);
       setBorrowers(Array.isArray(data.borrowers) ? data.borrowers : []);
       setHistory(Array.isArray(data.history) ? data.history : []);
+      const presets = Array.isArray(data.depositPresets)
+        ? (data.depositPresets as DepositPreset[])
+        : [];
+      setDepositPresets(presets);
+      setEditDepositPresets(presets);
+      setMyDeposits(Array.isArray(data.myDeposits) ? data.myDeposits : []);
+      setActiveDeposits(
+        Array.isArray(data.activeDeposits) ? data.activeDeposits : []
+      );
       setPages(Number(data.pages) || 1);
       setPage(Number(data.page) || 1);
     } catch {
@@ -217,9 +272,17 @@ export function MarketBankPanel() {
                               ? "Нужен хотя бы 1 пропуск платежа"
                               : e === "staff_seat"
                                 ? "Глава и зам на счётчик не ставятся"
-                                : e === "currency"
-                                  ? "Счётчик только для кредитов в $"
-                                  : "Операция не выполнена",
+                                : e === "preset"
+                                  ? "Выбери пресет вклада"
+                                  : e === "amount"
+                                    ? "Сумма вне диапазона пресета"
+                                    : e === "treasury_low"
+                                      ? "В казне фракции не хватает $"
+                                      : e === "not_active"
+                                        ? "Вклад уже закрыт"
+                                        : e === "currency"
+                                          ? "Счётчик только для кредитов в $"
+                                          : "Операция не выполнена",
         );
         return false;
       }
@@ -237,12 +300,13 @@ export function MarketBankPanel() {
     <section className="market-bank" aria-label="Банк">
       <header className="market-bank-head">
         <div>
-          <p className="market-cases-kicker">КАССА · КРЕДИТЫ</p>
+          <p className="market-cases-kicker">КАССА · КРЕДИТЫ · ВКЛАДЫ</p>
           <h2>Банк</h2>
           <p className="muted">
-            Банкир — Pymba. Пакет одобряет банкир; своя сумма — оффер с % →
-            ты принимаешь или отказываешься. Кредит самому Pymba одобряет
-            только Keech. Платежи в 01:00 МСК.
+            Банкир — Pymba. Кредиты и вклады (Неделя / Месяц / Сезон). % на
+            пресеты вкладов ставит только Pymba; на уже открытых вкладах и
+            кредитах % не меняется. Досрочно — штраф = весь накопленный %.
+            Платежи и начисления в 01:00 МСК.
           </p>
         </div>
         <div className="market-bank-vault">
@@ -280,6 +344,227 @@ export function MarketBankPanel() {
           Взять кредит
         </button>
       </div>
+
+      <div className="market-bank-deposits">
+        <h3>Вклады</h3>
+        <p className="muted">
+          Сумма своя в диапазоне пресета. Глава/зам кладут $ с казны фракции,
+          остальные и BBC — с личного. До срока вернуть можно только со
+          штрафом (весь накопленный %).
+        </p>
+        <div className="market-bank-packs" role="list">
+          {depositPresets.map((p) => {
+            const pct = depCurrency === "BD" ? p.percentBd : p.percentBbc;
+            return (
+              <button
+                key={p.key}
+                type="button"
+                role="listitem"
+                className={`market-bank-pack${
+                  depPresetKey === p.key ? " is-on" : ""
+                }`}
+                onClick={() => setDepPresetKey(p.key)}
+              >
+                <strong>{p.title}</strong>
+                <span>{p.days} дн.</span>
+                <span>
+                  {pct}% · от {money(p.minAmount)} до {money(p.maxAmount)}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="market-bank-xfer">
+          <select
+            value={depCurrency}
+            onChange={(e) => setDepCurrency(e.target.value as Currency)}
+          >
+            <option value="BBC">BBC</option>
+            <option value="BD">$</option>
+          </select>
+          <input
+            value={depAmountStr}
+            onChange={(e) => setDepAmountStr(e.target.value)}
+            placeholder="сумма"
+            inputMode="numeric"
+          />
+          <button
+            type="button"
+            className="btn primary"
+            disabled={busy}
+            onClick={() =>
+              void post({
+                action: "openDeposit",
+                presetKey: depPresetKey,
+                currency: depCurrency,
+                amount: Number(String(depAmountStr).replace(/\s/g, "")),
+              })
+            }
+          >
+            Открыть вклад
+            {factionSeat === "LEADER" || factionSeat === "DEPUTY"
+              ? depCurrency === "BD"
+                ? " · казна"
+                : " · личный"
+              : ""}
+          </button>
+        </div>
+
+        <h4>Мои вклады</h4>
+        {!myDeposits.length ? (
+          <p className="muted">Пока нет.</p>
+        ) : (
+          <ul className="market-bank-mine">
+            {myDeposits.map((d) => (
+              <li key={d.id}>
+                <strong>
+                  {d.presetKey === "week"
+                    ? "Неделя"
+                    : d.presetKey === "month"
+                      ? "Месяц"
+                      : "Сезон"}
+                </strong>{" "}
+                · {money(d.principal)} {curMark(d.currency)} · {d.ratePct}% ·{" "}
+                {d.elapsedDays}/{d.days} дн. · накопл.{" "}
+                {money(d.accrued)} {curMark(d.currency)} · {statusRu(d.status)}
+                {d.payFrom === "treasury" ? " · казна" : ""}
+                {d.status === "active" ? (
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={busy}
+                    onClick={() => {
+                      if (
+                        !window.confirm(
+                          `Досрочно закрыть вклад? Штраф = весь накопленный % (${money(d.accrued)} ${curMark(d.currency)}). На баланс вернётся тело ${money(d.principal)} ${curMark(d.currency)}.`
+                        )
+                      ) {
+                        return;
+                      }
+                      void post({ action: "earlyCloseDeposit", id: d.id });
+                    }}
+                  >
+                    Забрать досрочно
+                  </button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {isNamedBanker ? (
+        <div className="market-bank-banker">
+          <h3>Вклады · % пресетов (только Pymba)</h3>
+          <p className="muted">
+            Меняешь % и диапазон сумм для новых вкладов. Уже открытые вклады не
+            трогаются.
+          </p>
+          <div className="admin-table-wrap">
+            <table className="admin-table">
+              <thead>
+                <tr>
+                  <th>Пресет</th>
+                  <th>Дней</th>
+                  <th>От</th>
+                  <th>До</th>
+                  <th>% BBC</th>
+                  <th>% $</th>
+                </tr>
+              </thead>
+              <tbody>
+                {editDepositPresets.map((p, i) => (
+                  <tr key={p.key}>
+                    <td>{p.title}</td>
+                    <td>{p.days}</td>
+                    <td>
+                      <input
+                        value={p.minAmount}
+                        onChange={(e) => {
+                          const next = [...editDepositPresets];
+                          next[i] = {
+                            ...p,
+                            minAmount: Number(e.target.value) || 0,
+                          };
+                          setEditDepositPresets(next);
+                        }}
+                      />
+                    </td>
+                    <td>
+                      <input
+                        value={p.maxAmount}
+                        onChange={(e) => {
+                          const next = [...editDepositPresets];
+                          next[i] = {
+                            ...p,
+                            maxAmount: Number(e.target.value) || 0,
+                          };
+                          setEditDepositPresets(next);
+                        }}
+                      />
+                    </td>
+                    <td>
+                      <input
+                        value={p.percentBbc}
+                        onChange={(e) => {
+                          const next = [...editDepositPresets];
+                          next[i] = {
+                            ...p,
+                            percentBbc: Number(e.target.value) || 0,
+                          };
+                          setEditDepositPresets(next);
+                        }}
+                      />
+                    </td>
+                    <td>
+                      <input
+                        value={p.percentBd}
+                        onChange={(e) => {
+                          const next = [...editDepositPresets];
+                          next[i] = {
+                            ...p,
+                            percentBd: Number(e.target.value) || 0,
+                          };
+                          setEditDepositPresets(next);
+                        }}
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="market-bank-actions">
+            <button
+              type="button"
+              className="btn primary"
+              disabled={busy}
+              onClick={() =>
+                void post({
+                  action: "saveDepositPresets",
+                  presets: editDepositPresets,
+                })
+              }
+            >
+              Сохранить % вкладов
+            </button>
+          </div>
+          {activeDeposits.length ? (
+            <>
+              <h4>Активные вклады игроков</h4>
+              <ul className="market-bank-pending">
+                {activeDeposits.map((d) => (
+                  <li key={d.id}>
+                    <strong>{d.nick || "—"}</strong> · {money(d.principal)}{" "}
+                    {curMark(d.currency)} · {d.ratePct}% · {d.elapsedDays}/
+                    {d.days} дн. · +{money(d.accrued)}
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+        </div>
+      ) : null}
 
       {isBanker ? (
         <div className="market-bank-banker">

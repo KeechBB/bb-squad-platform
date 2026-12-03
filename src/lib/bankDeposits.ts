@@ -1,0 +1,641 @@
+/**
+ * Вклады банка: пресеты Неделя / Месяц / Сезон.
+ * % на пресеты — только Pymba. Ставка на открытом вкладе не меняется.
+ * Досрочное закрытие: штраф = весь накопленный %, тело → вкладчику.
+ */
+import { prisma } from "@/lib/prisma";
+import { creditBbCoins, debitBbCoins } from "@/lib/bbCoins";
+import {
+  creditPersonalBd,
+  debitPersonalBd,
+  creditFactionBd,
+  debitFactionBd,
+} from "@/lib/marketFactionPay";
+import { personLabel, writeActionLog } from "@/lib/actionLog";
+import { BD_MARK } from "@/lib/blueberryDollar";
+import { invalidateFxSupplyCache } from "@/lib/fxRate";
+import {
+  ensureBankPool,
+  isNamedBankerSteam,
+  type BankCurrency,
+} from "@/lib/bank";
+
+export const DEPOSIT_PRESET_DEFS = [
+  {
+    key: "week",
+    title: "Неделя",
+    days: 7,
+    minAmount: 1_000,
+    maxAmount: 5_000_000,
+    percentBbc: 1,
+    percentBd: 1,
+  },
+  {
+    key: "month",
+    title: "Месяц",
+    days: 30,
+    minAmount: 1_000,
+    maxAmount: 5_000_000,
+    percentBbc: 4,
+    percentBd: 4,
+  },
+  {
+    key: "season",
+    title: "Сезон",
+    days: 90,
+    minAmount: 1_000,
+    maxAmount: 5_000_000,
+    percentBbc: 12,
+    percentBd: 12,
+  },
+] as const;
+
+export type DepositPresetKey = (typeof DEPOSIT_PRESET_DEFS)[number]["key"];
+
+export type BankDepositPresetDto = {
+  key: DepositPresetKey;
+  title: string;
+  days: number;
+  minAmount: number;
+  maxAmount: number;
+  percentBbc: number;
+  percentBd: number;
+};
+
+function todayYmdMsk(d = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Moscow",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(d);
+}
+
+function addMskDays(from: Date, days: number): Date {
+  const ymd = todayYmdMsk(from);
+  const noon = new Date(`${ymd}T12:00:00+03:00`);
+  return new Date(noon.getTime() + days * 24 * 3600 * 1000);
+}
+
+function isPresetKey(v: string): v is DepositPresetKey {
+  return DEPOSIT_PRESET_DEFS.some((p) => p.key === v);
+}
+
+async function factionSeat(userId: string) {
+  return prisma.factionMember.findUnique({
+    where: { userId },
+    select: { factionId: true, seat: true, faction: { select: { name: true } } },
+  });
+}
+
+async function creditBank(currency: BankCurrency, amount: number) {
+  await ensureBankPool();
+  const n = Math.trunc(amount);
+  if (n < 1) return;
+  if (currency === "BBC") {
+    await prisma.bankPool.update({
+      where: { id: "global" },
+      data: { bbCoins: { increment: n } },
+    });
+  } else {
+    await prisma.bankPool.update({
+      where: { id: "global" },
+      data: { blueberryBalance: { increment: n } },
+    });
+  }
+  invalidateFxSupplyCache();
+}
+
+async function debitBank(currency: BankCurrency, amount: number) {
+  await ensureBankPool();
+  const n = Math.trunc(amount);
+  if (n < 1) return { ok: false as const, error: "amount" };
+  try {
+    await prisma.$transaction(async (tx) => {
+      const p = await tx.bankPool.findUnique({ where: { id: "global" } });
+      if (!p) throw new Error("pool");
+      if (currency === "BBC") {
+        if (p.bbCoins < n) throw new Error("insufficient");
+        await tx.bankPool.update({
+          where: { id: "global" },
+          data: { bbCoins: p.bbCoins - n },
+        });
+      } else {
+        if (p.blueberryBalance < n) throw new Error("insufficient");
+        await tx.bankPool.update({
+          where: { id: "global" },
+          data: { blueberryBalance: p.blueberryBalance - n },
+        });
+      }
+    });
+    invalidateFxSupplyCache();
+    return { ok: true as const };
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "";
+    if (msg === "insufficient") return { ok: false as const, error: "bank_low" };
+    return { ok: false as const, error: "bank" };
+  }
+}
+
+export async function ensureDepositPresets(): Promise<BankDepositPresetDto[]> {
+  await ensureBankPool();
+  for (const def of DEPOSIT_PRESET_DEFS) {
+    await prisma.bankDepositPreset.upsert({
+      where: { key: def.key },
+      create: {
+        key: def.key,
+        title: def.title,
+        days: def.days,
+        minAmount: def.minAmount,
+        maxAmount: def.maxAmount,
+        percentBbc: def.percentBbc,
+        percentBd: def.percentBd,
+      },
+      update: {
+        title: def.title,
+        days: def.days,
+        // % не затираем — их правит Pymba
+      },
+    });
+  }
+  return listDepositPresets();
+}
+
+export async function listDepositPresets(): Promise<BankDepositPresetDto[]> {
+  await ensureDepositPresets();
+  const rows = await prisma.bankDepositPreset.findMany();
+  const byKey = new Map(rows.map((r) => [r.key, r]));
+  return DEPOSIT_PRESET_DEFS.map((def) => {
+    const r = byKey.get(def.key);
+    return {
+      key: def.key,
+      title: r?.title || def.title,
+      days: r?.days || def.days,
+      minAmount: Math.max(1, r?.minAmount ?? def.minAmount),
+      maxAmount: Math.max(
+        Math.max(1, r?.minAmount ?? def.minAmount),
+        r?.maxAmount ?? def.maxAmount
+      ),
+      percentBbc: Math.max(0, Number(r?.percentBbc ?? def.percentBbc) || 0),
+      percentBd: Math.max(0, Number(r?.percentBd ?? def.percentBd) || 0),
+    };
+  });
+}
+
+/** % пресетов — только именной банкир Pymba (не Keech). */
+export async function saveDepositPresetRates(
+  steamId: string,
+  updates: Array<{
+    key: string;
+    percentBbc?: number;
+    percentBd?: number;
+    minAmount?: number;
+    maxAmount?: number;
+  }>,
+) {
+  if (!(await isNamedBankerSteam(steamId))) {
+    return { ok: false as const, error: "forbidden" };
+  }
+  await ensureDepositPresets();
+  for (const u of updates) {
+    if (!isPresetKey(u.key)) continue;
+    const percentBbc =
+      u.percentBbc == null
+        ? undefined
+        : Math.max(0, Math.min(200, Number(u.percentBbc) || 0));
+    const percentBd =
+      u.percentBd == null
+        ? undefined
+        : Math.max(0, Math.min(200, Number(u.percentBd) || 0));
+    const minAmount =
+      u.minAmount == null
+        ? undefined
+        : Math.max(1, Math.trunc(Number(u.minAmount) || 1));
+    const maxAmount =
+      u.maxAmount == null
+        ? undefined
+        : Math.max(1, Math.trunc(Number(u.maxAmount) || 1));
+    await prisma.bankDepositPreset.update({
+      where: { key: u.key },
+      data: {
+        ...(percentBbc != null ? { percentBbc } : {}),
+        ...(percentBd != null ? { percentBd } : {}),
+        ...(minAmount != null ? { minAmount } : {}),
+        ...(maxAmount != null
+          ? {
+              maxAmount: Math.max(maxAmount, minAmount ?? 1),
+            }
+          : {}),
+      },
+    });
+  }
+  return { ok: true as const, presets: await listDepositPresets() };
+}
+
+/** Сколько % уже «заработано» линейно по дням срока. */
+export function accruedInterest(opts: {
+  principal: number;
+  ratePct: number;
+  days: number;
+  elapsedDays: number;
+}): number {
+  const principal = Math.max(0, Math.trunc(opts.principal));
+  const days = Math.max(1, Math.trunc(opts.days));
+  const elapsed = Math.max(0, Math.min(days, Math.trunc(opts.elapsedDays)));
+  const totalInterest = Math.floor((principal * Math.max(0, opts.ratePct)) / 100);
+  if (elapsed <= 0 || totalInterest < 1) return 0;
+  if (elapsed >= days) return totalInterest;
+  return Math.floor((totalInterest * elapsed) / days);
+}
+
+function elapsedDepositDays(startedAt: Date, now = new Date()): number {
+  const a = new Date(`${todayYmdMsk(startedAt)}T12:00:00+03:00`).getTime();
+  const b = new Date(`${todayYmdMsk(now)}T12:00:00+03:00`).getTime();
+  return Math.max(0, Math.floor((b - a) / (24 * 3600 * 1000)));
+}
+
+export function serializeDeposit(row: {
+  id: string;
+  userId: string;
+  factionId: string | null;
+  payFrom: string;
+  seat: string | null;
+  currency: string;
+  presetKey: string;
+  principal: number;
+  accrued: number;
+  ratePct: number;
+  days: number;
+  status: string;
+  startedAt: Date;
+  maturesAt: Date;
+  closedAt: Date | null;
+  createdAt: Date;
+  nick?: string;
+}) {
+  const elapsed = elapsedDepositDays(row.startedAt);
+  const liveAccrued =
+    row.status === "active"
+      ? accruedInterest({
+          principal: row.principal,
+          ratePct: row.ratePct,
+          days: row.days,
+          elapsedDays: elapsed,
+        })
+      : row.accrued;
+  return {
+    id: row.id,
+    userId: row.userId,
+    nick: row.nick || null,
+    factionId: row.factionId,
+    payFrom: row.payFrom,
+    seat: row.seat,
+    currency: row.currency,
+    presetKey: row.presetKey,
+    principal: row.principal,
+    accrued: liveAccrued,
+    ratePct: row.ratePct,
+    days: row.days,
+    status: row.status,
+    startedAt: row.startedAt.toISOString(),
+    maturesAt: row.maturesAt.toISOString(),
+    closedAt: row.closedAt?.toISOString() || null,
+    createdAt: row.createdAt.toISOString(),
+    elapsedDays: Math.min(row.days, elapsed),
+    canEarlyClose: row.status === "active",
+  };
+}
+
+export async function openBankDeposit(opts: {
+  userId: string;
+  steamId: string;
+  presetKey: string;
+  currency: BankCurrency;
+  amount: number;
+}) {
+  if (!isPresetKey(opts.presetKey)) {
+    return { ok: false as const, error: "preset" };
+  }
+  const presets = await listDepositPresets();
+  const preset = presets.find((p) => p.key === opts.presetKey);
+  if (!preset) return { ok: false as const, error: "preset" };
+
+  const amount = Math.trunc(Number(opts.amount) || 0);
+  if (amount < preset.minAmount || amount > preset.maxAmount) {
+    return { ok: false as const, error: "amount" };
+  }
+  const currency = opts.currency === "BD" ? "BD" : "BBC";
+  const ratePct = currency === "BD" ? preset.percentBd : preset.percentBbc;
+
+  const fac = await factionSeat(opts.userId);
+  const staff = fac?.seat === "LEADER" || fac?.seat === "DEPUTY";
+  // Глава/зам: B$ с казны. BBC всегда с личного (у фракции нет BBC-казны).
+  const payFrom =
+    currency === "BD" && staff && fac?.factionId ? "treasury" : "personal";
+  if (payFrom === "treasury" && !fac?.factionId) {
+    return { ok: false as const, error: "no_faction" };
+  }
+
+  if (currency === "BBC") {
+    const deb = await debitBbCoins({
+      userId: opts.userId,
+      amount,
+      kind: "bank_deposit",
+      ref: null,
+      note: `Вклад банка «${preset.title}» (−${amount.toLocaleString("ru-RU")} BBC)`,
+    });
+    if (!deb.ok) {
+      return {
+        ok: false as const,
+        error: deb.error === "insufficient" ? "insufficient" : "debit",
+      };
+    }
+  } else if (payFrom === "treasury" && fac?.factionId) {
+    const deb = await debitFactionBd({
+      factionId: fac.factionId,
+      amount,
+      sourceKey: `bank-deposit:${opts.userId}:${Date.now()}`,
+      note: `Вклад банка «${preset.title}» (−${amount.toLocaleString("ru-RU")} ${BD_MARK})`,
+      userId: opts.userId,
+    });
+    if (!deb.ok) {
+      return {
+        ok: false as const,
+        error: deb.error === "insufficient" ? "treasury_low" : "debit",
+      };
+    }
+  } else {
+    const deb = await debitPersonalBd({ userId: opts.userId, amount });
+    if (!deb.ok) {
+      return {
+        ok: false as const,
+        error: deb.error === "insufficient" ? "insufficient" : "debit",
+      };
+    }
+  }
+
+  await creditBank(currency, amount);
+  const now = new Date();
+  const maturesAt = addMskDays(now, preset.days);
+  const row = await prisma.bankDeposit.create({
+    data: {
+      userId: opts.userId,
+      factionId: fac?.factionId || null,
+      payFrom,
+      seat: fac?.seat || null,
+      currency,
+      presetKey: preset.key,
+      principal: amount,
+      accrued: 0,
+      ratePct,
+      days: preset.days,
+      status: "active",
+      startedAt: now,
+      maturesAt,
+      lastAccrueYmd: todayYmdMsk(now),
+    },
+  });
+
+  const actor = await prisma.user.findUnique({
+    where: { id: opts.userId },
+    select: { nick: true, steamName: true, steamId: true },
+  });
+  await writeActionLog({
+    category: "bank",
+    action: "bank_deposit_open",
+    message: `${personLabel(actor || { steamId: opts.steamId })} открыл вклад «${preset.title}»: ${amount.toLocaleString("ru-RU")} ${currency === "BD" ? BD_MARK : "BBC"} · ${ratePct}% · ${preset.days} дн.${payFrom === "treasury" ? " · казна" : ""}`,
+    actorId: opts.userId,
+    actorNick: personLabel(actor || { steamId: opts.steamId }),
+    meta: {
+      depositId: row.id,
+      presetKey: preset.key,
+      amount,
+      ratePct,
+      currency,
+      payFrom,
+    },
+  });
+
+  return { ok: true as const, deposit: serializeDeposit(row) };
+}
+
+async function payoutDepositPrincipal(opts: {
+  userId: string;
+  factionId: string | null;
+  payFrom: string;
+  currency: BankCurrency;
+  amount: number;
+  note: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const amount = Math.trunc(opts.amount);
+  if (amount < 1) return { ok: true };
+  const bank = await debitBank(opts.currency, amount);
+  if (!bank.ok) return { ok: false, error: bank.error };
+
+  if (opts.currency === "BBC") {
+    const cred = await creditBbCoins({
+      userId: opts.userId,
+      amount,
+      kind: "bank_deposit_return",
+      ref: null,
+      note: opts.note,
+    });
+    if (!cred.ok) {
+      await creditBank(opts.currency, amount);
+      return { ok: false, error: "credit" };
+    }
+    return { ok: true };
+  }
+  if (opts.payFrom === "treasury" && opts.factionId) {
+    const cred = await creditFactionBd({
+      factionId: opts.factionId,
+      amount,
+      sourceKey: `bank-deposit-return:${opts.userId}:${Date.now()}`,
+      note: opts.note,
+      userId: opts.userId,
+    });
+    if (!cred.ok) {
+      await creditBank(opts.currency, amount);
+      return { ok: false, error: "credit" };
+    }
+    return { ok: true };
+  }
+  const cred = await creditPersonalBd({ userId: opts.userId, amount });
+  if (!cred.ok) {
+    await creditBank(opts.currency, amount);
+    return { ok: false, error: "credit" };
+  }
+  return { ok: true };
+}
+
+/** Досрочно: штраф = весь накопленный %, тело обратно. */
+export async function earlyCloseBankDeposit(opts: {
+  userId: string;
+  depositId: string;
+}) {
+  const row = await prisma.bankDeposit.findUnique({
+    where: { id: opts.depositId },
+  });
+  if (!row || row.userId !== opts.userId) {
+    return { ok: false as const, error: "not_found" };
+  }
+  if (row.status !== "active") {
+    return { ok: false as const, error: "not_active" };
+  }
+
+  const elapsed = elapsedDepositDays(row.startedAt);
+  const penalty = accruedInterest({
+    principal: row.principal,
+    ratePct: row.ratePct,
+    days: row.days,
+    elapsedDays: elapsed,
+  });
+  const currency = row.currency === "BD" ? "BD" : "BBC";
+  const mark = currency === "BD" ? BD_MARK : "BBC";
+  const note = `Возврат вклада досрочно (+${row.principal.toLocaleString("ru-RU")} ${mark}) · штраф ${penalty.toLocaleString("ru-RU")} ${mark} (%)`;
+
+  const pay = await payoutDepositPrincipal({
+    userId: row.userId,
+    factionId: row.factionId,
+    payFrom: row.payFrom,
+    currency,
+    amount: row.principal,
+    note,
+  });
+  if (!pay.ok) return { ok: false as const, error: pay.error };
+
+  const updated = await prisma.bankDeposit.update({
+    where: { id: row.id },
+    data: {
+      status: "closed_early",
+      accrued: penalty,
+      closedAt: new Date(),
+    },
+  });
+
+  const actor = await prisma.user.findUnique({
+    where: { id: opts.userId },
+    select: { nick: true, steamName: true, steamId: true },
+  });
+  await writeActionLog({
+    category: "bank",
+    action: "bank_deposit_early",
+    message: `${personLabel(actor)} закрыл вклад досрочно: тело ${row.principal.toLocaleString("ru-RU")} ${mark}, штраф (накопл. %) ${penalty.toLocaleString("ru-RU")} ${mark}`,
+    actorId: opts.userId,
+    actorNick: personLabel(actor),
+    meta: {
+      depositId: row.id,
+      principal: row.principal,
+      penalty,
+      currency,
+    },
+  });
+
+  return {
+    ok: true as const,
+    deposit: serializeDeposit(updated),
+    returned: row.principal,
+    penalty,
+  };
+}
+
+/** Ежедневный тик: обновить accrued; по сроку — выплата тела+% . */
+export async function settleDueBankDeposits(now = new Date()): Promise<{
+  accruedUpdated: number;
+  matured: number;
+}> {
+  const ymd = todayYmdMsk(now);
+  const active = await prisma.bankDeposit.findMany({
+    where: { status: "active" },
+  });
+  let accruedUpdated = 0;
+  let matured = 0;
+
+  for (const row of active) {
+    const elapsed = elapsedDepositDays(row.startedAt, now);
+    const nextAccrued = accruedInterest({
+      principal: row.principal,
+      ratePct: row.ratePct,
+      days: row.days,
+      elapsedDays: elapsed,
+    });
+    const due = now.getTime() >= row.maturesAt.getTime() || elapsed >= row.days;
+
+    if (!due) {
+      if (row.accrued !== nextAccrued || row.lastAccrueYmd !== ymd) {
+        await prisma.bankDeposit.update({
+          where: { id: row.id },
+          data: { accrued: nextAccrued, lastAccrueYmd: ymd },
+        });
+        accruedUpdated += 1;
+      }
+      continue;
+    }
+
+    const finalAccrued = accruedInterest({
+      principal: row.principal,
+      ratePct: row.ratePct,
+      days: row.days,
+      elapsedDays: row.days,
+    });
+    const payout = row.principal + finalAccrued;
+    const currency = row.currency === "BD" ? "BD" : "BBC";
+    const mark = currency === "BD" ? BD_MARK : "BBC";
+    const note = `Вклад закрыт по сроку (+${payout.toLocaleString("ru-RU")} ${mark}) · тело ${row.principal.toLocaleString("ru-RU")} + % ${finalAccrued.toLocaleString("ru-RU")}`;
+
+    const pay = await payoutDepositPrincipal({
+      userId: row.userId,
+      factionId: row.factionId,
+      payFrom: row.payFrom,
+      currency,
+      amount: payout,
+      note,
+    });
+    if (!pay.ok) {
+      // банк пуст — оставим active, попробуем завтра
+      console.error("deposit mature payout failed", row.id, pay.error);
+      continue;
+    }
+    await prisma.bankDeposit.update({
+      where: { id: row.id },
+      data: {
+        status: "matured",
+        accrued: finalAccrued,
+        lastAccrueYmd: ymd,
+        closedAt: now,
+      },
+    });
+    matured += 1;
+  }
+
+  return { accruedUpdated, matured };
+}
+
+export async function listUserDeposits(userId: string) {
+  const rows = await prisma.bankDeposit.findMany({
+    where: {
+      userId,
+      status: { in: ["active", "matured", "closed_early"] },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 50,
+  });
+  return rows.map((r) => serializeDeposit(r));
+}
+
+export async function listActiveDepositsForBanker() {
+  const rows = await prisma.bankDeposit.findMany({
+    where: { status: "active" },
+    orderBy: { maturesAt: "asc" },
+    take: 100,
+    include: {
+      user: { select: { nick: true, steamName: true, steamId: true } },
+    },
+  });
+  return rows.map((r) =>
+    serializeDeposit({
+      ...r,
+      nick: personLabel(r.user),
+    })
+  );
+}

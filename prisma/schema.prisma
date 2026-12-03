@@ -144,6 +144,7 @@ model User {
   bbCoinOrders               BbCoinOrder[]
   bankCredits                BankCredit[]
   bankReviews                BankCredit[] @relation("BankReviewer")
+  bankDeposits               BankDeposit[]
   nickPatchStocks            NickPatchStock[]
   profileBgStocks            ProfileBgStock[]
   nickStyleStocks            NickStyleStock[]
@@ -1905,6 +1906,55 @@ model BankRateRule {
   updatedAt DateTime @updatedAt
 
   @@index([currency, amount])
+}
+
+/// Пресеты вкладов: Неделя / Месяц / Сезон. % правит только Pymba.
+model BankDepositPreset {
+  id         String   @id @default(cuid())
+  /// week | month | season
+  key        String   @unique
+  title      String
+  days       Int
+  /// Мин/макс суммы вклада (кастомная сумма в диапазоне)
+  minAmount  Int      @default(1000)
+  maxAmount  Int      @default(5000000)
+  percentBbc Float    @default(0)
+  percentBd  Float    @default(0)
+  updatedAt  DateTime @updatedAt
+  createdAt  DateTime @default(now())
+}
+
+/// Вклад игрока. Ставка % фиксируется при открытии.
+model BankDeposit {
+  id            String    @id @default(cuid())
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  factionId     String?
+  /// personal | treasury
+  payFrom       String    @default("personal")
+  seat          String?
+  /// BBC | BD
+  currency      String
+  /// week | month | season
+  presetKey     String
+  principal     Int
+  /// Накопленный % (виртуально до выплаты)
+  accrued       Int       @default(0)
+  /// Зафиксированный % на весь срок
+  ratePct       Float
+  days          Int
+  /// active | matured | closed_early
+  status        String    @default("active")
+  startedAt     DateTime  @default(now())
+  maturesAt     DateTime
+  lastAccrueYmd String?
+  closedAt      DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([userId, status])
+  @@index([status, maturesAt])
+  @@index([status, lastAccrueYmd])
 }
 
 /// Заявка / кредит. История не удаляется.

@@ -15,6 +15,11 @@ import {
   setTrainingGarnish,
   type BankCurrency,
 } from "@/lib/bank";
+import {
+  earlyCloseBankDeposit,
+  openBankDeposit,
+  saveDepositPresetRates,
+} from "@/lib/bankDeposits";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -201,6 +206,55 @@ export async function POST(req: Request) {
       creditId: String(body.id || ""),
       enabled: body.enabled !== false,
     });
+    if (!res.ok) {
+      const status = res.error === "forbidden" ? 403 : 400;
+      return NextResponse.json(res, { status });
+    }
+    return NextResponse.json(res);
+  }
+
+  if (action === "openDeposit") {
+    const currency = asCurrency(body.currency) || "BBC";
+    const res = await openBankDeposit({
+      userId: gate.user.id,
+      steamId: gate.user.steamId,
+      presetKey: String(body.presetKey || ""),
+      currency,
+      amount: Number(body.amount),
+    });
+    if (!res.ok) {
+      return NextResponse.json(res, { status: 400 });
+    }
+    return NextResponse.json(res);
+  }
+
+  if (action === "earlyCloseDeposit") {
+    const res = await earlyCloseBankDeposit({
+      userId: gate.user.id,
+      depositId: String(body.id || ""),
+    });
+    if (!res.ok) {
+      return NextResponse.json(res, { status: 400 });
+    }
+    return NextResponse.json(res);
+  }
+
+  if (action === "saveDepositPresets") {
+    const updates = Array.isArray(body.presets) ? body.presets : [];
+    const res = await saveDepositPresetRates(
+      gate.user.steamId,
+      updates.map((p) => {
+        const row = p as Record<string, unknown>;
+        return {
+          key: String(row.key || ""),
+          percentBbc:
+            row.percentBbc != null ? Number(row.percentBbc) : undefined,
+          percentBd: row.percentBd != null ? Number(row.percentBd) : undefined,
+          minAmount: row.minAmount != null ? Number(row.minAmount) : undefined,
+          maxAmount: row.maxAmount != null ? Number(row.maxAmount) : undefined,
+        };
+      }),
+    );
     if (!res.ok) {
       const status = res.error === "forbidden" ? 403 : 400;
       return NextResponse.json(res, { status });

@@ -31493,6 +31493,31 @@ body:has(.faction-mgmt-denied-page) .site-footer {
   display: grid;
   gap: 16px;
 }
+.market-bank-deposits {
+  margin: 18px 0 22px;
+  padding: 14px 16px;
+  border: 1px solid #3a342c;
+  border-radius: 12px;
+  background: rgba(20, 16, 12, 0.55);
+}
+.market-bank-deposits h3,
+.market-bank-deposits h4 {
+  margin: 0 0 8px;
+}
+.market-bank-deposits h4 {
+  margin-top: 14px;
+  font-size: 0.95rem;
+}
+.market-bank-deposits .market-bank-packs {
+  margin: 10px 0 12px;
+}
+.market-bank-deposits .market-bank-mine li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
 .market-bank-head {
   display: flex;
   flex-wrap: wrap;

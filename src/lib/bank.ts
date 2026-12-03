@@ -984,7 +984,17 @@ export async function collectDueBankPayments(now = new Date()) {
     });
     missed++;
   }
-  return { charged, missed, auctions, scanned: due.length };
+  const deposits = await import("@/lib/bankDeposits").then((m) =>
+    m.settleDueBankDeposits(now)
+  );
+  return {
+    charged,
+    missed,
+    auctions,
+    scanned: due.length,
+    depositsAccrued: deposits.accruedUpdated,
+    depositsMatured: deposits.matured,
+  };
 }
 
 export async function bankerTransfer(opts: {
@@ -1054,6 +1064,7 @@ export async function saveRateRules(
     percent: number;
   }>,
 ) {
+  // Пакеты кредитов: банкир (вкл. Keech). % уже выданных кредитов этими правками не трогается.
   if (!(await isBankerSteam(steamId))) {
     return { ok: false as const, error: "forbidden" };
   }
@@ -1214,14 +1225,32 @@ export async function getBankPayload(opts: {
     return mapRow(r, { canTrainingGarnish: Boolean(canTrainingGarnish) });
   });
 
+  const {
+    listDepositPresets,
+    listUserDeposits,
+    listActiveDepositsForBanker,
+    ensureDepositPresets,
+  } = await import("@/lib/bankDeposits");
+  await ensureDepositPresets();
+  const depositPresets = await listDepositPresets();
+  const myDeposits = await listUserDeposits(opts.userId);
+  const namedBanker = await isNamedBankerSteam(opts.steamId);
+  const activeDeposits = namedBanker || banker
+    ? await listActiveDepositsForBanker()
+    : [];
+
   return {
     pool: { bbc: pool.bbCoins, bd: pool.blueberryBalance },
     isBanker: banker,
+    isNamedBanker: namedBanker,
     isKeech: isBuiltinSuperAdmin(opts.steamId),
     bankerNick: BANKER_NICK,
     factionSeat: fac?.seat || null,
     factionName: fac?.faction.name || null,
     rates,
+    depositPresets,
+    myDeposits,
+    activeDeposits,
     mine: mine.map(serializeCredit),
     pending: pending.map((r) => mapRow(r)),
     borrowers,
