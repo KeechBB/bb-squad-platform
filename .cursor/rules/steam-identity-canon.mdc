@@ -1,0 +1,23 @@
+---
+description: Личность игрока = Steam ID; ник только display. Миграция с 2026-12-03.
+globs:
+  - platform/src/lib/playerIdentity.ts
+  - platform/src/lib/nickCollisions.ts
+  - platform/scripts/rp_log_parse.py
+  - platform/scripts/player_identity.py
+  - platform/scripts/canon_match_write.py
+  - platform/scripts/*rp*
+  - platform/scripts/sync_train*
+alwaysApply: false
+---
+
+# Steam-first identity
+
+Канон: `platform/docs/STEAM-IDENTITY-MIGRATION.md` (старт **2026-12-03**).
+
+1. **Личность = `steamId` (`7656…`)**. Ник / тег — подпись на табло.
+2. Ключ истории профиля: `s#<steamId>` через `profileHistoryKey` / `identityHistoryKey`.
+3. В логе Die/Wound steam в Online IDs = **киллер**; жертву — timed Possess/sightings.
+4. Один nick_key у ≥2 Steam → ключ `nick#steam`, не склеивать.
+5. Новые scoreboard/CW/TRAIN строки — писать `steamId`, если известен.
+6. Angel-split (`bb-angel-tag-split`) — частный случай до полной фазы 5; не отменять Steam-first.

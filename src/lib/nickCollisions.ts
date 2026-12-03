@@ -1,6 +1,7 @@
 /**
  * Одинаковый игровой ник у разных Steam — не склеивать истории профилей.
- * Пример: angel (Саня, BB) и Angel (Алан) оба играют как "angel" на табло.
+ * Канон по тегу: [BB] Саня / 〔 A 〕 ALPHA / Алан — scripts/angel_tag_canon.py
+ * + .cursor/rules/bb-angel-tag-split.mdc
  *
  * Саня [BB]: ник на сайте `angel`; старый slug AngelBB и ник → 301 на /players/<steamId>.
  */
@@ -159,23 +160,23 @@ export function profileHistoryKey(
   nick: string,
   steamId?: string | null
 ): string {
-  const bySteamHit = collisionBySteamId(steamId);
-  if (bySteamHit) return bySteamHit.historyKey;
-  // Steam ID в слоте ника (канон URL /players/<steamId>)
-  if (/^7656\d{13}$/.test(String(nick || "").trim())) {
-    const hit = collisionBySteamId(String(nick).trim());
-    if (hit) return hit.historyKey;
+  // Steam-first (миграция 2026-12-03): любой валидный Steam → s#<id>.
+  const steam = String(steamId || "").trim();
+  if (/^7656\d{13}$/.test(steam)) {
+    return `s#${steam}`;
   }
+  // Steam ID в слоте ника (канон URL /players/<steamId>)
+  const nickTrim = String(nick || "").trim();
+  if (/^7656\d{13}$/.test(nickTrim)) {
+    return `s#${nickTrim}`;
+  }
+  // Legacy angel без steam — не склеивать в общий «angel».
   const byNick = collisionBySiteNick(nick);
   if (byNick) return byNick.historyKey;
-  // Общий ярлык «angel» без Steam — никогда не пишем в общий ключ.
   if (isPlainAngelLabel(nick)) {
     return BB_ANGEL.historyKey;
   }
-  return String(nick || "")
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, "");
+  return nickTrim.toLowerCase().replace(/\s+/g, "");
 }
 
 export function publicRpLookupNick(

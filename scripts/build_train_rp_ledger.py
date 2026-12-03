@@ -1067,6 +1067,8 @@ def main() -> None:
             vehicle_ops=vehicle_ops,
             cutover_at=start_at,
             team_timeline=team_timeline,
+            nick_steam_sightings=(idx or {}).get("nick_steam_sightings")
+            or (idx or {}).get("angel_sightings"),
         )
         # angel#steam → отдельные ключи (BB / Алан / ALPHA), не общий angel.
         _angel_fold = {

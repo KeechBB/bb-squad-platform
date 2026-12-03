@@ -158,11 +158,14 @@ def _players_from_cw_doc(doc: dict[str, Any]) -> list[dict[str, Any]]:
             if key in seen:
                 continue
             seen.add(key)
+            steam = str(p.get("steamId") or p.get("steam") or "").strip() or None
+            raw = dict(p)
             out.append(
                 {
                     "side": side,
                     "round": rnd,
                     "nick": nick,
+                    "steamId": steam,
                     "kills": int(p.get("kills") or 0),
                     "deaths": int(p.get("deaths") or 0),
                     "nok": int(p.get("nok") or 0),
@@ -170,7 +173,8 @@ def _players_from_cw_doc(doc: dict[str, Any]) -> list[dict[str, Any]]:
                     "dmg": _float(p.get("dmg")),
                     "vehicleKills": _int(p.get("vehicleKills")),
                     "won": None,
-                    "rawJson": {k: v for k, v in p.items() if k != "steamId"},
+                    # steamId оставляем в rawJson — heal/publish читают оттуда.
+                    "rawJson": raw,
                 }
             )
     return out

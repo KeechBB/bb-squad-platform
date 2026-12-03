@@ -600,6 +600,8 @@ def process_match(
         match_id=mid,
         vehicle_ops=vehicle_ops,
         team_timeline=team_timeline,
+        nick_steam_sightings=idx.get("nick_steam_sightings")
+        or idx.get("angel_sightings"),
     )
     winner = m.get("winnerTeam")
 

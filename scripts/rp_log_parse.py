@@ -744,6 +744,7 @@ def score_match_rp(
     vehicle_ops: list[dict] | None = None,
     cutover_at: datetime | None = None,
     team_timeline: dict[str, list[tuple[datetime, str]]] | None = None,
+    nick_steam_sightings: list | None = None,
 ) -> tuple[list[dict], dict[str, float], int, int, int, int]:
     """
     Apply Die/Wound/Revive (+ vehicle kill/loss after cutover) to running RP.
@@ -791,12 +792,15 @@ def score_match_rp(
         rp.setdefault(ck, START_RP)
         return ck
 
+    colliding = colliding_nick_keys_from_sightings(nick_steam_sightings or [])
+
     def player_key(nick_key: str, steam: str | None, nick: str) -> str:
-        """Два Steam с ником angel — разные ключи angel#steam."""
+        """Коллизия одного ника у ≥2 Steam → ключ nick#steam (angel и любые дубли)."""
         st = str(steam or "").strip()
         nk = aliases.get(nick_key, nick_key)
-        if nk == "angel" and st:
-            return ensure(f"angel#{st}", nick or "angel")
+        plain = nk.split("#", 1)[0] if "#" in nk else nk
+        if st and (plain == "angel" or plain in colliding or nk in colliding):
+            return ensure(f"{plain}#{st}", nick or plain)
         return ensure(nk, nick)
 
     def n_base(actor: str, other: str) -> tuple[float, float, float]:
@@ -1831,11 +1835,21 @@ def index_log_combat(log_path: Path, aliases: dict[str, str]) -> dict:
     squad_opens: list[dict] = []  # at, key, num, name, faction
     deploys: list[tuple[datetime, str, str]] = []  # at, nick_key, prefix
     raw_vehicle_ops: list[dict] = []
-    # (at, steam, nick_key) только для голого ника angel — двое Steam не склеивать.
+    # (at, steam, nick_key) — timed Steam для любого ника (коллизии / жертва без steam в Die).
+    nick_steam_sightings: list[tuple[datetime, str, str]] = []
+    # legacy alias: angel-only slice still filled for старых вызовов annotate_angel_steam
     angel_sightings: list[tuple[datetime, str, str]] = []
     eos_to_nick: dict[str, str] = {}
     logins: list[tuple[datetime, str, str]] = []  # at, eos, nick
     removes: list[tuple[datetime, str]] = []  # at, eos
+
+    def _note_steam_sighting(at: datetime, steam: str, nick: str) -> None:
+        nk = nick_key(nick)
+        if not nk or not steam:
+            return
+        nick_steam_sightings.append((at, steam, nk))
+        if nk == "angel":
+            angel_sightings.append((at, steam, "angel"))
 
     with log_path.open("r", encoding="utf-8", errors="replace") as f:
         for line in f:
@@ -1850,8 +1864,7 @@ def index_log_combat(log_path: Path, aliases: dict[str, str]) -> dict:
                     if nick and "LogSquad" not in nick and "ChangeState" not in nick:
                         steam_to_nick[m.group("steam")] = nick
                         victim_steam[canon_key(nick, aliases)] = m.group("steam")
-                        if nick_key(nick) == "angel":
-                            angel_sightings.append((at, m.group("steam"), "angel"))
+                        _note_steam_sighting(at, m.group("steam"), nick)
                         eos = (m.group("eos") or "").lower()
                         if eos:
                             eos_to_nick[eos] = nick
@@ -1860,8 +1873,7 @@ def index_log_combat(log_path: Path, aliases: dict[str, str]) -> dict:
                     if nick and "LogSquad" not in nick and len(nick) < 64:
                         steam_to_nick[m.group("steam")] = nick
                         victim_steam[canon_key(nick, aliases)] = m.group("steam")
-                        if nick_key(nick) == "angel":
-                            angel_sightings.append((at, m.group("steam"), "angel"))
+                        _note_steam_sighting(at, m.group("steam"), nick)
                         eos = (m.group("eos") or "").lower()
                         if eos:
                             eos_to_nick[eos] = nick
@@ -1886,8 +1898,8 @@ def index_log_combat(log_path: Path, aliases: dict[str, str]) -> dict:
                     nick = strip_tag(im.group("nick"))
                     steam = im.group("steam")
                     inactive_by_nick.setdefault(nick_key(nick), []).append(at)
-                    if nick_key(nick) == "angel" and steam:
-                        angel_sightings.append((at, steam, "angel"))
+                    if steam:
+                        _note_steam_sighting(at, steam, nick)
                     inactive_by_steam.setdefault(steam, []).append(at)
 
             if "Wound():" in line:
@@ -2076,6 +2088,7 @@ def index_log_combat(log_path: Path, aliases: dict[str, str]) -> dict:
 
     return {
         "steam_to_nick": steam_to_nick,
+        "nick_steam_sightings": nick_steam_sightings,
         "angel_sightings": angel_sightings,
         "inactive_by_nick": inactive_by_nick,
         "inactive_by_steam": inactive_by_steam,
@@ -2296,7 +2309,10 @@ def dies_in_window(
             idx=idx,
         )
         vk = row["victimKey"]
-        vsteam = victim_steam.get(vk, "")
+        sightings = idx.get("nick_steam_sightings") or idx.get("angel_sightings") or []
+        vsteam = _steam_at_sighting(sightings, nick_key(vk), at) or victim_steam.get(
+            vk, ""
+        )
         times = inactive_by_nick.get(vk) or []
         if vsteam and inactive_by_steam.get(vsteam):
             times = inactive_by_steam[vsteam]
@@ -2310,6 +2326,8 @@ def dies_in_window(
             "victim": row["victim"],
             "victimKey": row["victimKey"],
             "steam": row["steam"],
+            "killerSteam": row["steam"],
+            "victimSteam": vsteam,
             "dmg": row["dmg"],
             "weapon": row.get("weapon") or "",
         }
@@ -2351,6 +2369,10 @@ def wounds_in_window(
             victim_steam=victim_steam,
             idx=idx,
         )
+        sightings = idx.get("nick_steam_sightings") or idx.get("angel_sightings") or []
+        vsteam = _steam_at_sighting(
+            sightings, nick_key(row["victimKey"]), row["at"]
+        ) or victim_steam.get(row["victimKey"], "")
         out.append(
             {
                 "kind": "nok",
@@ -2362,6 +2384,8 @@ def wounds_in_window(
                 "victim": row["victim"],
                 "victimKey": row["victimKey"],
                 "steam": row["steam"],
+                "killerSteam": row["steam"],
+                "victimSteam": vsteam,
                 "dmg": row["dmg"],
                 "source": "wound",
                 "weapon": row.get("weapon") or "",
@@ -2637,24 +2661,48 @@ def team_switch_late_keys(
     return late
 
 
-def _angel_steam_at_sighting(
-    sightings: list, at: datetime | None
+def _steam_at_sighting(
+    sightings: list, nick_key_want: str, at: datetime | None
 ) -> str:
-    if at is None:
+    """Nearest timed steam for nick_key with time ≤ at (Steam-first identity)."""
+    if at is None or not nick_key_want:
         return ""
+    want = str(nick_key_want).strip().lower()
+    # angel#steam → plain angel for sighting lookup
+    if want.startswith("angel#"):
+        want = "angel"
     best = ""
     best_t: datetime | None = None
     for row in sightings or []:
         if len(row) < 2:
             continue
         sat, steam = row[0], str(row[1] or "")
-        nk = str(row[2] if len(row) > 2 else "angel")
-        if nk != "angel" or not steam:
+        nk = str(row[2] if len(row) > 2 else "").strip().lower()
+        if nk != want or not steam:
             continue
         if sat <= at and (best_t is None or sat >= best_t):
             best_t = sat
             best = steam
     return best
+
+
+def _angel_steam_at_sighting(
+    sightings: list, at: datetime | None
+) -> str:
+    return _steam_at_sighting(sightings, "angel", at)
+
+
+def colliding_nick_keys_from_sightings(sightings: list) -> set[str]:
+    by: dict[str, set[str]] = {}
+    for row in sightings or []:
+        if len(row) < 3:
+            continue
+        steam = str(row[1] or "")
+        nk = str(row[2] or "").strip().lower()
+        if not nk or not steam:
+            continue
+        by.setdefault(nk, set()).add(steam)
+    return {nk for nk, steams in by.items() if len(steams) >= 2}
 
 
 def annotate_angel_steam(
@@ -2664,29 +2712,26 @@ def annotate_angel_steam(
     *,
     killer_from_steam_field: bool,
 ) -> None:
-    """Проставить killerSteam/victimSteam — два angel считаются разными."""
-    sightings = idx.get("angel_sightings") or []
+    """Проставить killerSteam/victimSteam по timed sightings (все ники + angel)."""
+    sightings = idx.get("nick_steam_sightings") or idx.get("angel_sightings") or []
     for e in rows:
         at = e.get("at_dt") or e.get("at")
+        at_dt = at if isinstance(at, datetime) else None
         kk = str(e.get("killerKey") or canon_key(str(e.get("killer") or ""), aliases))
         vk = str(e.get("victimKey") or canon_key(str(e.get("victim") or ""), aliases))
         ks = ""
         if killer_from_steam_field:
             ks = str(e.get("steam") or "")
-        if kk == "angel" and not ks:
-            ks = _angel_steam_at_sighting(
-                sightings, at if isinstance(at, datetime) else None
-            )
-        vs = ""
-        if vk == "angel":
-            vs = _angel_steam_at_sighting(
-                sightings, at if isinstance(at, datetime) else None
-            )
+        if not ks:
+            ks = _steam_at_sighting(sightings, nick_key(kk), at_dt)
+        vs = str(e.get("victimSteam") or "")
+        if not vs:
+            vs = _steam_at_sighting(sightings, nick_key(vk), at_dt)
         e["killerSteam"] = ks
         e["victimSteam"] = vs
-        if kk == "angel" and not e.get("killerKey"):
+        if not e.get("killerKey"):
             e["killerKey"] = kk
-        if vk == "angel" and not e.get("victimKey"):
+        if not e.get("victimKey"):
             e["victimKey"] = vk
 
 

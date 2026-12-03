@@ -424,6 +424,109 @@ def stamp_squad_creators(
             row.pop("squadName", None)
 
 
+# Известные коллизии «один ник — разные люди»: Steam → тег на табло.
+# Тег берём из лога (никт с префиксом), fallback — канон BB/ALPHA/Alan.
+_ANGEL_STEAM_META = {
+    "76561198941350361": {"display": "[BB] angel", "clanTag": "BB", "siteNick": "angel"},
+    "76561198730638062": {
+        "display": "〔 A 〕 angel",
+        "clanTag": "A",
+        "siteNick": "angel ·8062",
+    },
+    "76561198421145708": {
+        "display": "✝︎Angel✝︎🪽",
+        "clanTag": "",
+        "siteNick": "✝︎Angel✝︎🪽",
+    },
+}
+
+
+def _clan_tag_from_nick(raw: str) -> str:
+    s = str(raw or "").strip()
+    m = re.match(
+        r"^[\[\(\{〔【「『]([^\]\)\}〕】」』]{1,16})[\]\)\}〕】」』]\s*",
+        s,
+    )
+    if not m:
+        return ""
+    return re.sub(r"\s+", " ", m.group(1)).strip()
+
+
+def _angel_display(steam: str, raw_nick: str | None = None) -> tuple[str, str]:
+    """(displayNick, clanTag) — тег из лога важнее хардкода."""
+    meta = _ANGEL_STEAM_META.get(steam) or {}
+    raw = str(raw_nick or "").strip()
+    tag = _clan_tag_from_nick(raw)
+    if not tag:
+        tag = str(meta.get("clanTag") or "").strip()
+    if raw and (tag or R.nick_key(raw) == "angel"):
+        # Сохраняем игровой вид с тегом, если лог его отдал.
+        if tag or raw.lower() != "angel":
+            return raw, tag
+    disp = str(meta.get("display") or "angel")
+    return disp, tag or str(meta.get("clanTag") or "")
+
+
+def prepare_angel_split_roster(
+    *,
+    idx: dict,
+    dies: list[dict],
+    wounds: list[dict],
+    revives: list[dict],
+    teams: dict[str, str],
+    disp: dict[str, str],
+    aliases: dict[str, str],
+    steam_to_nick: dict[str, str] | None = None,
+) -> None:
+    """Развести одинаковые ники angel по Steam + клан-тегу до agg_players.
+
+    Без этого два angel склеиваются в одну строку (или оба выпадают без team).
+    Мутирует dies/wounds/revives/teams/disp на месте.
+    """
+    aliases = aliases or {}
+    steam_to_nick = steam_to_nick or {}
+    R.annotate_angel_steam(dies, idx, aliases, killer_from_steam_field=True)
+    R.annotate_angel_steam(wounds, idx, aliases, killer_from_steam_field=True)
+    R.annotate_angel_steam(revives, idx, aliases, killer_from_steam_field=False)
+
+    def remap_row(e: dict, role: str, steam_field: str) -> None:
+        k = str(e.get(role) or "")
+        st = str(e.get(steam_field) or "").strip()
+        if k == "angel" and st:
+            e[role] = f"angel#{st}"
+
+    for e in dies + wounds + revives:
+        remap_row(e, "killerKey", "killerSteam")
+        remap_row(e, "victimKey", "victimSteam")
+
+    # teams уже содержит angel#steam из expand_angel_steam_sides; plain angel убрать.
+    if any(str(k).startswith("angel#") for k in teams):
+        teams.pop("angel", None)
+
+    active_keys = set()
+    for e in dies + wounds + revives:
+        for role in ("killerKey", "victimKey"):
+            kk = str(e.get(role) or "")
+            if kk.startswith("angel#"):
+                active_keys.add(kk)
+    for kk in list(teams):
+        if str(kk).startswith("angel#"):
+            active_keys.add(str(kk))
+
+    for key in active_keys:
+        steam = key.split("#", 1)[1]
+        raw = steam_to_nick.get(steam) or ""
+        if not _clan_tag_from_nick(raw):
+            for sid, nick in steam_to_nick.items():
+                if sid == steam and _clan_tag_from_nick(str(nick or "")):
+                    raw = str(nick)
+                    break
+        display, _tag = _angel_display(
+            steam, raw or (_ANGEL_STEAM_META.get(steam) or {}).get("display")
+        )
+        disp[key] = display
+
+
 def agg_players(
     dies: list[dict],
     wounds: list[dict],
@@ -438,8 +541,18 @@ def agg_players(
 
     def row(k: str, nick: str) -> dict:
         if k not in stats:
+            display = nick
+            steam_id = ""
+            clan_tag = ""
+            site_nick = ""
+            if str(k).startswith("angel#"):
+                steam_id = str(k).split("#", 1)[1]
+                display, clan_tag = _angel_display(steam_id, disp.get(k) or nick)
+                site_nick = str(
+                    (_ANGEL_STEAM_META.get(steam_id) or {}).get("siteNick") or "angel"
+                )
             stats[k] = {
-                "nick": nick,
+                "nick": display,
                 "res": 0,
                 "nok": 0,
                 "kills": 0,
@@ -447,6 +560,11 @@ def agg_players(
                 "dmg": 0,
                 "team": teams.get(k),
             }
+            if steam_id:
+                stats[k]["steamId"] = steam_id
+                stats[k]["clanTag"] = clan_tag
+                stats[k]["siteNick"] = site_nick
+                stats[k]["angelSteamSplit"] = True
         return stats[k]
 
     for w in wounds:
@@ -474,7 +592,13 @@ def agg_players(
     for r in revives:
         # Must use same aliases as dies/wounds/teams — empty {} dropped res for
         # aliased medics (Inrikus→Innikus typo left revive key outside teams).
-        kk = R.canon_key(r.get("killer") or "", aliases)
+        # angel#steam — после prepare_angel_split_roster.
+        kk = str(r.get("killerKey") or "").strip() or R.canon_key(
+            r.get("killer") or "", aliases
+        )
+        st = str(r.get("killerSteam") or "").strip()
+        if kk == "angel" and st:
+            kk = f"angel#{st}"
         if not kk:
             continue
         row(kk, disp.get(kk) or r.get("killer") or kk)["res"] += 1
@@ -532,6 +656,8 @@ def stamp_vehicle_kills(
         new_formula=True,
         vehicle_ops=vops,
         cutover_at=start,
+        nick_steam_sightings=idx.get("nick_steam_sightings")
+        or idx.get("angel_sightings"),
     )
     counts: dict[str, int] = {}
     for e in events:
@@ -1151,6 +1277,30 @@ def _invalidate_train_profile_lines(nicks: list[str]) -> int:
     return cleared
 
 
+def _heal_angel_scoreboard(mid: str) -> None:
+    """Дописать [BB]/〔 A 〕 на табло по Steam+тегу (если combat/лог их видит)."""
+    try:
+        import heal_angel_scoreboard_sides as HAS  # noqa: WPS433
+
+        team_map = HAS.angel_team_map(mid)
+        if not team_map:
+            return
+        paths = HAS.players_paths(mid)
+        if not paths:
+            return
+        primary = paths[0]
+        doc = json.loads(primary.read_text(encoding="utf-8"))
+        new_doc, notes = HAS.heal_doc(mid, doc, team_map)
+        if notes == ["no angel rows to insert"] or new_doc is doc:
+            return
+        text = json.dumps(new_doc, ensure_ascii=False, indent=2) + "\n"
+        for p in paths:
+            p.write_text(text, encoding="utf-8")
+        print(f"angel-tag heal {mid}: {'; '.join(notes)}", flush=True)
+    except Exception as e:
+        print(f"angel-tag heal skip {mid}: {e}", flush=True)
+
+
 def _write_players_doc(mid: str, players_doc: dict) -> Path:
     """Atomic roster write — must succeed before calendar upsert.
 
@@ -1178,6 +1328,8 @@ def _write_players_doc(mid: str, players_doc: dict) -> Path:
     _atomic_json_write(path, players_doc)
     if not _players_file_ok(mid):
         raise RuntimeError(f"players write invalid: {path}")
+    # Одинаковые ники (angel) → Steam + клан-тег на табло, не одна склеенная строка.
+    _heal_angel_scoreboard(mid)
     return path
 
 
@@ -1224,6 +1376,16 @@ def rebuild_players_doc_from_log(
     wounds = R.wounds_in_window(idx, start, end, steam, aliases)
     revives = R.revives_in_window(idx, start, end)
     disp = {R.canon_key(n, aliases): n for n in steam.values()}
+    prepare_angel_split_roster(
+        idx=idx,
+        dies=dies,
+        wounds=wounds,
+        revives=revives,
+        teams=teams,
+        disp=disp,
+        aliases=aliases,
+        steam_to_nick=steam,
+    )
     team_a, team_b = agg_players(dies, wounds, revives, teams, disp, aliases=aliases)
     stamp_vehicle_kills(
         team_a,
@@ -1811,6 +1973,16 @@ def main() -> int:
         wounds = R.wounds_in_window(idx, start, end, steam, aliases)
         revives = R.revives_in_window(idx, start, end)
         disp = {R.canon_key(n, aliases): n for n in steam.values()}
+        prepare_angel_split_roster(
+            idx=idx,
+            dies=dies,
+            wounds=wounds,
+            revives=revives,
+            teams=teams,
+            disp=disp,
+            aliases=aliases,
+            steam_to_nick=steam,
+        )
         team_a, team_b = agg_players(
             dies, wounds, revives, teams, disp, aliases=aliases
         )
@@ -2033,6 +2205,21 @@ def main() -> int:
     if n_heal_end:
         print(f"post-ingest healed player rosters: {n_heal_end}", flush=True)
         added = max(added, 1)
+
+    # Проход по тегам: OCR/старые JSON без Steam — дописать [BB]/〔 A 〕 angel.
+    try:
+        since = (
+            datetime.now(timezone.utc) + timedelta(hours=3) - timedelta(days=LOOKBACK_DAYS)
+        ).date().isoformat()
+        import heal_angel_scoreboard_sides as HAS  # noqa: WPS433
+
+        ids = HAS.month_match_ids(since)
+        for mid in ids:
+            _heal_angel_scoreboard(mid)
+        if ids:
+            print(f"angel-tag sweep since {since}: {len(ids)} matches", flush=True)
+    except Exception as e:
+        print(f"angel-tag sweep skip: {e}", flush=True)
 
     # Тренировочный RP выключен с 26.10. Катку публикуем, очередь RP не трогаем.
     # Паблик считается своим путём.
