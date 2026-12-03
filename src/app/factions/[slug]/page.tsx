@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth";
 import { loadFactionView } from "@/lib/factions";
 import { readUserFactionPageLayout, defaultFactionPageLayout } from "@/lib/factionPageLayout";
 import { FactionPageClient } from "@/components/FactionPageClient";
+import { SecretFactionClassifiedStub } from "@/components/SecretFactionClassifiedStub";
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -13,6 +14,9 @@ export default async function FactionPage({ params }: Props) {
     decodeURIComponent(slug),
     session?.user?.steamId ?? null
   );
+  if (loaded.error === "classified") {
+    return <SecretFactionClassifiedStub />;
+  }
   if (loaded.error || !loaded.view) notFound();
   const personal = loaded.view.keech || loaded.view.canManage;
   const layout =

@@ -28,6 +28,7 @@ type FactionMenuItem = {
   href: string;
   logoUrl: string | null;
   mine: boolean;
+  classified?: boolean;
 };
 
 type DragState = {
@@ -58,6 +59,7 @@ export function HomeHubTiles({ tiles, initialLayout, canEdit }: Props) {
   const [factionRows, setFactionRows] = useState<FactionMenuItem[]>([]);
   const [factionLoading, setFactionLoading] = useState(false);
   const [factionError, setFactionError] = useState("");
+  const [classifiedOpen, setClassifiedOpen] = useState(false);
   const gridRef = useRef<HTMLElement | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suppressClick = useRef(false);
@@ -257,6 +259,49 @@ export function HomeHubTiles({ tiles, initialLayout, canEdit }: Props) {
   return (
     <>
       {hint ? <div className="home-hub-edit-hint">{hint}</div> : null}
+      {classifiedOpen ? (
+        <div
+          className="profile-match-modal"
+          role="presentation"
+          onClick={() => setClassifiedOpen(false)}
+        >
+          <div className="profile-match-modal-backdrop" />
+          <div
+            className="profile-match-modal-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="home-hub-classified-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <header className="profile-match-modal-head">
+              <div>
+                <h3 id="home-hub-classified-title">Информация засекречена</h3>
+                <p className="profile-match-modal-sub muted">
+                  Доступ к этой фракции закрыт. У тебя нет допуска.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="profile-match-modal-close"
+                onClick={() => setClassifiedOpen(false)}
+              >
+                ×
+              </button>
+            </header>
+            <div className="profile-match-modal-body">
+              <div className="clan-invite-row" style={{ marginTop: 4 }}>
+                <button
+                  type="button"
+                  className="btn primary"
+                  onClick={() => setClassifiedOpen(false)}
+                >
+                  Понятно
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
       <nav
         className={`home-hub-grid${editing ? " is-editing" : ""}`}
         aria-label="Быстрые разделы"
@@ -367,14 +412,9 @@ export function HomeHubTiles({ tiles, initialLayout, canEdit }: Props) {
                       <p className="muted">Пока нет фракций.</p>
                     ) : null}
                     <ul className="home-hub-faction-menu-list">
-                      {factionRows.map((f) => (
-                        <li key={f.id}>
-                          <Link
-                            href={f.href}
-                            role="menuitem"
-                            className={`home-hub-faction-menu-item${f.mine ? " is-mine" : ""}`}
-                            onClick={() => setFactionOpen(false)}
-                          >
+                      {factionRows.map((f) => {
+                        const body = (
+                          <>
                             {f.logoUrl ? (
                               // eslint-disable-next-line @next/next/no-img-element
                               <img src={f.logoUrl} alt="" className="home-hub-faction-menu-logo" />
@@ -385,9 +425,38 @@ export function HomeHubTiles({ tiles, initialLayout, canEdit }: Props) {
                             {f.mine ? (
                               <span className="home-hub-faction-menu-mine">моя</span>
                             ) : null}
-                          </Link>
-                        </li>
-                      ))}
+                          </>
+                        );
+                        if (f.classified) {
+                          return (
+                            <li key={f.id}>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className={`home-hub-faction-menu-item${f.mine ? " is-mine" : ""}`}
+                                onClick={() => {
+                                  setFactionOpen(false);
+                                  setClassifiedOpen(true);
+                                }}
+                              >
+                                {body}
+                              </button>
+                            </li>
+                          );
+                        }
+                        return (
+                          <li key={f.id}>
+                            <Link
+                              href={f.href}
+                              role="menuitem"
+                              className={`home-hub-faction-menu-item${f.mine ? " is-mine" : ""}`}
+                              onClick={() => setFactionOpen(false)}
+                            >
+                              {body}
+                            </Link>
+                          </li>
+                        );
+                      })}
                     </ul>
                   </div>
                 ) : null}

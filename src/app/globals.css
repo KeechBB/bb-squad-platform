@@ -24424,12 +24424,18 @@ body:has(.home-page.is-hub),
   display: flex;
   align-items: center;
   gap: 8px;
+  width: 100%;
   padding: 6px 8px;
+  border: 0;
   border-radius: 8px;
+  background: transparent;
   color: #f4f0e8;
+  text-align: left;
   text-decoration: none;
+  font: inherit;
   font-weight: 700;
   font-size: 0.92rem;
+  cursor: pointer;
 }
 
 .home-hub-faction-menu-item:hover,
@@ -24540,6 +24546,19 @@ body:has(.faction-page) {
   height: 100dvh;
   min-height: 100dvh;
   overflow: hidden;
+}
+
+/* Фон «Норы» (и любой фракции с --profile-bg-image на странице). */
+body.has-profile-bg:has(.faction-page) {
+  background-color: #07060c !important;
+  background-image: var(--profile-bg-image) !important;
+  background-size: cover !important;
+  background-position: center !important;
+  background-repeat: no-repeat !important;
+  background-attachment: fixed !important;
+}
+body.has-profile-bg:has(.faction-page) .shell {
+  background: transparent !important;
 }
 
 body:has(.faction-page) .site-footer {

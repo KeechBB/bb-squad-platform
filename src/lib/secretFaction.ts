@@ -1,12 +1,14 @@
 /**
  * Скрытая тестовая фракция «Нора» — только для Keech (SUPER_ADMIN).
- * Не в СРИ / гонке / публичных списках; страница /base и /factions/nora — 404 для остальных.
+ * Не в СРИ / гонке / публичных списках; для остальных — модалка «Информация засекречена».
  */
 import { isBuiltinSuperAdmin } from "@/lib/admin";
 
 export const SECRET_FACTION_NAME = "Нора";
 export const SECRET_FACTION_SLUG = "nora";
 export const SECRET_FACTION_LOGO = "/faction-base/nora-logo.jpg";
+export const SECRET_FACTION_BG = "/profile-bgs/bd-faction-nora-bg.jpg";
+export const SECRET_FACTION_CLASSIFIED = "Информация засекречена";
 /** Тестовая казна, чтобы кликать апгрейды. */
 export const SECRET_FACTION_SEED_BD = 50_000_000;
 

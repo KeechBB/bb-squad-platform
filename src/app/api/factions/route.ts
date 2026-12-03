@@ -4,6 +4,7 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { isBuiltinSuperAdmin } from "@/lib/admin";
 import { factionPath, factionSlugForSteam, isBlackberryClan } from "@/lib/factions";
+import { isSecretFactionSlug } from "@/lib/secretFaction";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -54,13 +55,18 @@ export async function GET() {
 
   return NextResponse.json({
     mineSlug,
-    factions: factions.map((f) => ({
-      id: f.id,
-      name: f.name,
-      slug: f.slug,
-      href: factionPath(f.slug),
-      logoUrl: f.logoUrl,
-      mine: Boolean(mineSlug && mineSlug === f.slug),
-    })),
+    factions: factions.map((f) => {
+      const secret = isSecretFactionSlug(f.slug);
+      const classified = secret && !keech;
+      return {
+        id: f.id,
+        name: f.name,
+        slug: f.slug,
+        href: factionPath(f.slug),
+        logoUrl: f.logoUrl,
+        mine: Boolean(mineSlug && mineSlug === f.slug),
+        classified,
+      };
+    }),
   });
 }

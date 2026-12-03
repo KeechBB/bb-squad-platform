@@ -37,7 +37,8 @@ import {
   FactionWeekBoard,
 } from "@/components/FactionBoards";
 import { BdAmount } from "@/components/BdMark";
-import { factionBasePath, factionMgmtPath } from "@/lib/factionMgmtBg";
+import { factionBasePath, factionMgmtBgUrl, factionMgmtPath } from "@/lib/factionMgmtBg";
+import { isSecretFactionSlug } from "@/lib/secretFaction";
 
 const TABS = [
   ["online", "Онлайн"],
@@ -434,6 +435,19 @@ export function FactionPageClient({
     if (stored === "cw") setCwKey((n) => n + 1);
     if (stored === "analytics") setAnalyticsKey((n) => n + 1);
     if (stored === "ratings") setRatingsKey((n) => n + 1);
+  }, [view.slug]);
+
+  useEffect(() => {
+    if (!isSecretFactionSlug(view.slug)) return;
+    const bgUrl = factionMgmtBgUrl(view.slug);
+    if (!bgUrl) return;
+    const body = document.body;
+    body.style.setProperty("--profile-bg-image", `url(${bgUrl})`);
+    body.classList.add("has-profile-bg");
+    return () => {
+      body.style.removeProperty("--profile-bg-image");
+      body.classList.remove("has-profile-bg");
+    };
   }, [view.slug]);
 
   function selectStatsTab(id: TabId) {
