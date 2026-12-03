@@ -103,6 +103,13 @@ def connect(path: Path) -> sqlite3.Connection:
           cleared_at TEXT,
           cleared_by INTEGER
         );
+        CREATE TABLE IF NOT EXISTS gap_snooze (
+          tg_id INTEGER PRIMARY KEY,
+          until_ts INTEGER NOT NULL,
+          note TEXT,
+          remind_sent INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL
+        );
         """
     )
     cols = {r[1] for r in conn.execute("PRAGMA table_info(applicants)")}
@@ -617,6 +624,95 @@ def _split_alert_sig(raw: str | None) -> tuple[str, int]:
     if ts.isdigit():
         return base, int(ts)
     return text, 0
+
+
+def set_gap_snooze(tg_id: int, days: int = 7, note: str = "") -> dict:
+    """Заглушить gap-алерты до until_ts; через срок — одно напоминание."""
+    days = max(1, min(90, int(days)))
+    until_ts = int(datetime.now(timezone.utc).timestamp()) + days * 86400
+    with _lock:
+        _c().execute(
+            """
+            INSERT INTO gap_snooze(tg_id, until_ts, note, remind_sent, created_at)
+            VALUES(?,?,?,?,?)
+            ON CONFLICT(tg_id) DO UPDATE SET
+              until_ts=excluded.until_ts,
+              note=excluded.note,
+              remind_sent=0,
+              created_at=excluded.created_at
+            """,
+            (int(tg_id), until_ts, (note or "").strip()[:200], 0, now()),
+        )
+        _c().commit()
+    return {
+        "tg_id": int(tg_id),
+        "until_ts": until_ts,
+        "days": days,
+        "note": (note or "").strip()[:200],
+    }
+
+
+def get_gap_snooze(tg_id: int) -> dict | None:
+    row = _c().execute(
+        "SELECT tg_id, until_ts, note, remind_sent, created_at FROM gap_snooze WHERE tg_id=?",
+        (int(tg_id),),
+    ).fetchone()
+    if row is None:
+        return None
+    return {
+        "tg_id": int(row["tg_id"]),
+        "until_ts": int(row["until_ts"]),
+        "note": row["note"] or "",
+        "remind_sent": int(row["remind_sent"] or 0),
+        "created_at": row["created_at"],
+    }
+
+
+def gap_snooze_active(tg_id: int, now_ts: int | None = None) -> bool:
+    row = get_gap_snooze(tg_id)
+    if not row:
+        return False
+    ts = int(now_ts or datetime.now(timezone.utc).timestamp())
+    return row["until_ts"] > ts
+
+
+def clear_gap_snooze(tg_id: int) -> None:
+    with _lock:
+        _c().execute("DELETE FROM gap_snooze WHERE tg_id=?", (int(tg_id),))
+        _c().commit()
+
+
+def list_due_gap_reminders(now_ts: int | None = None) -> list[dict]:
+    """Снуз истёк, напоминание ещё не слали."""
+    ts = int(now_ts or datetime.now(timezone.utc).timestamp())
+    rows = _c().execute(
+        """
+        SELECT tg_id, until_ts, note, remind_sent, created_at
+        FROM gap_snooze
+        WHERE until_ts <= ? AND remind_sent = 0
+        ORDER BY until_ts ASC
+        """,
+        (ts,),
+    ).fetchall()
+    return [
+        {
+            "tg_id": int(r["tg_id"]),
+            "until_ts": int(r["until_ts"]),
+            "note": r["note"] or "",
+            "remind_sent": int(r["remind_sent"] or 0),
+            "created_at": r["created_at"],
+        }
+        for r in rows
+    ]
+
+
+def mark_gap_remind_sent(tg_id: int) -> None:
+    with _lock:
+        _c().execute(
+            "UPDATE gap_snooze SET remind_sent=1 WHERE tg_id=?",
+            (int(tg_id),),
+        )
+        _c().commit()
 
 
 def set_alert_sig(tg_id: int, sig: str, *, cooldown_sec: int | None = None) -> bool:

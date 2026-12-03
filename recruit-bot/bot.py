@@ -983,6 +983,13 @@ async def check_one(bot, row) -> None:
         missing.append("бот заблокирован")
     if not missing:
         db.set_alert_sig(tg_id, "ok")
+        # Вернулся в состав — снимаем паузу алертов.
+        if db.get_gap_snooze(tg_id):
+            db.clear_gap_snooze(tg_id)
+        return
+
+    # Пауза gap-алертов (отпуск / перерыв): не спамим, напомним после срока.
+    if db.gap_snooze_active(tg_id):
         return
 
     # Автокика нет — только алерт кадровикам, не чаще раза в час на одну дыру.
@@ -1082,6 +1089,56 @@ async def poll(context) -> None:
         except Exception as e:
             logging.exception("check %s: %s", row["tg_id"], type(e).__name__)
         await asyncio.sleep(0.35)
+
+    # Истёкшие gap-snooze: одно напоминание, если дыра ещё есть.
+    try:
+        await remind_expired_gap_snoozes(context.bot)
+    except Exception as e:
+        logging.exception("gap-snooze remind: %s", type(e).__name__)
+
+
+async def remind_expired_gap_snoozes(bot) -> None:
+    for snooze in db.list_due_gap_reminders():
+        tg_id = int(snooze["tg_id"])
+        row = db.get_applicant(tg_id)
+        if row is None or row["step"] not in (db.STEP_SUBS, db.STEP_DONE):
+            db.mark_gap_remind_sent(tg_id)
+            continue
+        steam_id = (row["steam_id"] or "").strip()
+        clan_exempt = org_exemptions.is_clan_exempt(steam_id)
+        on_site = True
+        if steam_id and not clan_exempt:
+            try:
+                on_site = await asyncio.to_thread(site.still_in_clan, steam_id)
+            except Exception:
+                on_site = True  # не орать при сбое API
+        in_channel = await in_chat(bot, channel_id(), tg_id)
+        in_group = await in_chat(bot, group_id(), tg_id)
+        missing = []
+        if on_site is False and not clan_exempt:
+            missing.append("сайт")
+        if in_channel is False:
+            missing.append(channel_title())
+        if in_group is False:
+            missing.append(group_title())
+        note = (snooze.get("note") or "").strip()
+        if not missing:
+            db.clear_gap_snooze(tg_id)
+            await send_alert(
+                bot,
+                f"Напоминание: {db.label(row)} снова в полном составе"
+                + (f" (пауза: {note})." if note else "."),
+            )
+            continue
+        db.mark_gap_remind_sent(tg_id)
+        db.event(tg_id, "gap-snooze-remind", ",".join(missing))
+        await send_alert(
+            bot,
+            "Напоминание (пауза алертов истекла"
+            + (f", {note}" if note else "")
+            + f"): {db.label(row)} всё ещё не в полном составе.\n"
+            + "\n".join(f"— {part}" for part in missing),
+        )
 
 
 async def cmd_start(update, context) -> None:
