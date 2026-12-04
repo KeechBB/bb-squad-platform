@@ -70,9 +70,13 @@ export default async function HomePage() {
   }
 
   const eventDayLoggedIn = Boolean(
-    session?.user?.id && session.user.profileComplete && session.user.nick
+    session?.user?.id &&
+      session.user.profileComplete &&
+      (session.user.steamId || session.user.nick)
   );
   let eventUnlocks: string[] = [];
+  let eventSteamId: string | null = null;
+  let eventNick: string | null = null;
   if (eventDayLoggedIn && session?.user?.id) {
     const me = await prisma.user.findUnique({
       where: { id: session.user.id },
@@ -84,17 +88,19 @@ export default async function HomePage() {
       },
     });
     if (me) {
+      eventSteamId = me.steamId || session.user.steamId || null;
+      eventNick = me.nick || session.user.nick || null;
       eventUnlocks = await ensureEventDayNickPatches({
         id: me.id,
-        nick: me.nick,
-        steamId: me.steamId,
+        nick: eventNick,
+        steamId: eventSteamId,
         unlockedNickPatches: me.unlockedNickPatches || [],
       }).catch(() => me.unlockedNickPatches || []);
     }
   }
   const eventDay = await buildEventDayProgress({
-    nick: eventDayLoggedIn ? session?.user?.nick : null,
-    steamId: eventDayLoggedIn ? session?.user?.steamId : null,
+    nick: eventDayLoggedIn ? eventNick : null,
+    steamId: eventDayLoggedIn ? eventSteamId : null,
     unlockedNickPatches: eventUnlocks,
   });
 

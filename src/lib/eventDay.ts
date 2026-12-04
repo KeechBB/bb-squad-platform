@@ -161,6 +161,23 @@ export function isEventDayPoolId(id: string): id is EventDayPoolId {
   return (EVENT_DAY_POOL as readonly string[]).includes(id);
 }
 
+/** Канон ивента дня: только Steam → nickKey `s#7656…`. */
+export async function resolveEventDaySteamId(opts: {
+  steamId?: string | null;
+  nick?: string | null;
+}): Promise<string | null> {
+  const steam = String(opts.steamId || "").trim();
+  if (/^7656\d{13}$/.test(steam)) return steam;
+  const nick = String(opts.nick || "").trim();
+  if (!nick) return null;
+  const row = await prisma.user.findFirst({
+    where: { nick: { equals: nick, mode: "insensitive" } },
+    select: { steamId: true },
+  });
+  const sid = String(row?.steamId || "").trim();
+  return /^7656\d{13}$/.test(sid) ? sid : null;
+}
+
 export async function loadEventDayPublicStats(
   nick: string,
   steamId?: string | null
@@ -170,23 +187,48 @@ export async function loadEventDayPublicStats(
   res: number;
 }> {
   const day = mskYmd();
-  const clean = String(nick || "").trim();
-  if (!clean && !String(steamId || "").trim()) {
-    return { day, kills: 0, res: 0 };
-  }
-  // Steam-first: после миграции 03.12 строки публички лежат под s#<steam>.
-  const key = profileHistoryKey(clean || String(steamId || ""), steamId);
-  if (!key) return { day, kills: 0, res: 0 };
+  const sid = await resolveEventDaySteamId({ steamId, nick });
+  if (!sid) return { day, kills: 0, res: 0 };
+
+  // Канон после миграции 03.12: публичка только под s#<steam>.
+  const steamKey = profileHistoryKey(sid, sid);
+  const legacyNick = String(nick || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, "");
+  const keys = Array.from(
+    new Set(
+      [steamKey, legacyNick].filter((k) => Boolean(k) && k !== "angel#unresolved")
+    )
+  );
 
   const rows = await prisma.profileMatchLine.findMany({
-    where: { kind: "public", nickKey: key, playedOn: day },
-    select: { kills: true, res: true, timeLabel: true },
+    where: { kind: "public", playedOn: day, nickKey: { in: keys } },
+    select: { kills: true, res: true, timeLabel: true, nickKey: true, matchId: true },
   });
 
+  // Дедуп на случай двойных строк nick+steam по одному матчу.
+  const seen = new Set<string>();
   let kills = 0;
   let res = 0;
   for (const row of rows) {
     if (!isEventDayMatchTime(row.timeLabel)) continue;
+    const mid = String(row.matchId || "");
+    const dedupe = mid
+      ? `${mid}|${row.nickKey}`
+      : `${row.timeLabel}|${row.kills}|${row.res}|${row.nickKey}`;
+    if (seen.has(dedupe)) continue;
+    // Prefer steam key: if both exist for same matchId, keep steam only.
+    if (mid && row.nickKey !== steamKey) {
+      const steamTwin = rows.some(
+        (r) =>
+          r.matchId === mid &&
+          r.nickKey === steamKey &&
+          isEventDayMatchTime(r.timeLabel)
+      );
+      if (steamTwin) continue;
+    }
+    seen.add(dedupe);
     kills += Math.max(0, Math.round(Number(row.kills) || 0));
     res += Math.max(0, Math.round(Number(row.res) || 0));
   }
@@ -204,7 +246,7 @@ export async function buildEventDayProgress(opts: {
   const live = isEventDayLive(now);
   const unlocks = new Set(opts.unlockedNickPatches || []);
   const stats =
-    live && (opts.nick || opts.steamId)
+    live && (opts.steamId || opts.nick)
       ? await loadEventDayPublicStats(opts.nick || "", opts.steamId)
       : { day, kills: 0, res: 0 };
   const kills = stats.kills;

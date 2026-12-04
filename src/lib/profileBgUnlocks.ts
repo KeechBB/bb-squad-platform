@@ -266,7 +266,8 @@ export async function ensureEventDayNickPatches(user: {
   const unlocks = [...(user.unlockedNickPatches || [])];
   const nick = String(user.nick || "").trim();
   const steamId = String(user.steamId || "").trim() || null;
-  if (!nick && !steamId) return unlocks;
+  // Ивент дня — только по Steam (ник сам по себе прогресс не даёт).
+  if (!steamId && !nick) return unlocks;
 
   const stats = await loadEventDayPublicStats(nick, steamId).catch(() => null);
   if (!stats) return unlocks;
