@@ -91,11 +91,34 @@ def _event_vehicle_asset(e: dict) -> str:
     return asset if asset.startswith("BP_") else ""
 
 
-def _recompute_nets(events: list[dict]) -> dict[str, float]:
-    """Signed RP by player key (killerKey/victimKey) when present; else display nick.
+def _event_key_to_display(events: list[dict]) -> dict[str, str]:
+    """Map killerKey/victimKey / nick_key → display nick used in netByNick.
 
-    Steam-first: два angel с одним display не схлопываются, если в событии есть
-    killerKey/victimKey вида s#steam / angel#steam.
+    Events often store Steam-first keys (s#…, ajaragudju) while netByNick keeps
+    the in-game display (Ajara gudju). Without folding, audit false-fires netΔ.
+    """
+    alias: dict[str, str] = {}
+
+    def link(key: str, display: str) -> None:
+        k = str(key or "").strip()
+        d = str(display or "").strip()
+        if not k or not d or k == d:
+            return
+        # Prefer a stable non-empty display; first seen wins (match order).
+        alias.setdefault(k, d)
+
+    for e in events:
+        link(str(e.get("killerKey") or ""), str(e.get("killer") or ""))
+        link(str(e.get("victimKey") or ""), str(e.get("victim") or ""))
+        # vehicle victim is asset BP_* — ignore as display
+    return alias
+
+
+def _recompute_nets(events: list[dict]) -> dict[str, float]:
+    """Signed RP folded into netByNick display space.
+
+    Accrue on killerKey/victimKey when present (Steam-first inside the match),
+    then remap keys → display nick so totals compare 1:1 with netByNick.
     """
     acc: dict[str, float] = {}
 
@@ -135,7 +158,18 @@ def _recompute_nets(events: list[dict]) -> dict[str, float]:
                 add(v, -abs(vd))
         elif kind == "revive":
             add(k, +abs(dlt))
-    return acc
+
+    alias = _event_key_to_display(events)
+    if not alias:
+        return acc
+    folded: dict[str, float] = {}
+    for key, val in acc.items():
+        display = alias.get(key, key)
+        # Never fold vehicle asset ids into a player bucket.
+        if str(display).startswith("BP_"):
+            display = key
+        folded[display] = folded.get(display, 0.0) + val
+    return folded
 
 
 def audit_match(
