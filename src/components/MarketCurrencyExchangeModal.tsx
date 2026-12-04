@@ -130,7 +130,7 @@ export function MarketCurrencyExchangeModal({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [rate, setRate] = useState(40);
-  const [baseRate, setBaseRate] = useState(40);
+  const [baseRate, setBaseRate] = useState(100);
   const [taxRate, setTaxRate] = useState(0.05);
   const [bbcSupply, setBbcSupply] = useState(0);
   const [bdSupply, setBdSupply] = useState(0);
@@ -165,7 +165,7 @@ export function MarketCurrencyExchangeModal({
         return;
       }
       setRate(Number(data.rate) || 40);
-      setBaseRate(Number(data.baseRate) || 40);
+      setBaseRate(Number(data.baseRate) || 100);
       setTaxRate(Number(data.taxRate) || 0.05);
       setBbcSupply(Number(data.bbcSupply) || 0);
       setBdSupply(Number(data.bdSupply) || 0);

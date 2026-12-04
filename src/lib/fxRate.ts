@@ -1,7 +1,7 @@
 /**
  * Курс Черничный доллар ($) ↔ BBC.
- * База: при равных массах валют 1 $ = 40 BBC.
- * Дальше rate = 40 × (BBC_supply / BD_supply).
+ * База: при равных массах валют 1 $ = 100 BBC.
+ * Дальше rate = 100 × (BBC_supply / BD_supply).
  * Масса = кэш (кошельки + казны) + касса банка + активы инвентаря
  * (нашивки/фоны/шрифты по цене продажи).
  * Keech не входит в массу (как в экономике маркета).
@@ -26,7 +26,7 @@ import { MARKET_BG_IDS } from "@/lib/marketBgIds";
 import { MARKET_FONT_IDS } from "@/lib/marketFontIds";
 
 /** Паритет масс → столько BBC за 1 $. */
-export const FX_BASE_RATE = 40;
+export const FX_BASE_RATE = 100;
 
 /** Налог с обмена (доля от суммы списания / конвертации). */
 export const FX_TAX_RATE = 0.05;
