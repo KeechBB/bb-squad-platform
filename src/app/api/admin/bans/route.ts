@@ -106,8 +106,8 @@ export async function POST(req: Request) {
         byNick,
         bySteamId,
       });
-      // Squad often stores :0 even for timed bans — stamp our meta into Bans.cfg.
-      await runPanelka(["ban-annotate", steamId], 25000, {
+      // AdminBan часто пишет только EOS или ничего — гарантируем Steam-строку в Bans.cfg.
+      const ensured = (await runPanelka(["ban-ensure", steamId], 30000, {
         until: forever
           ? "forever"
           : endsAt
@@ -117,7 +117,18 @@ export async function POST(req: Request) {
         byNick,
         reason,
         at: new Date().toISOString().slice(0, 19),
-      }).catch(() => null);
+      }).catch(() => null)) as { ok?: boolean; error?: string } | null;
+      if (!ensured?.ok) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error:
+              ensured?.error ||
+              "бан ушёл, но строки в Bans.cfg нет — проверь cfg",
+          },
+          { status: 502 }
+        );
+      }
       const { verifyPanelkaCfgs } = await import("@/lib/panelkaCfgVerify");
       const check = await verifyPanelkaCfgs({
         focusSteamId: steamId,

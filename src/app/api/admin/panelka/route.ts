@@ -605,7 +605,8 @@ export async function POST(req: Request) {
         byNick,
         bySteamId,
       }).catch(() => null);
-      await runPanelka(["ban-annotate", steamId], 25000, {
+      // AdminBan часто пишет только EOS или ничего — гарантируем Steam-строку в Bans.cfg.
+      await runPanelka(["ban-ensure", steamId], 30000, {
         until: forever
           ? "forever"
           : endsAt

@@ -1621,6 +1621,37 @@ def list_bans():
     rows.sort(key=lambda r: int(r.get("lineNo") or 0), reverse=True)
     return {"ok": True, "bans": rows, "count": len(rows)}
 
+def _ban_ttl(until="", duration=""):
+    """Unix end ts for timed ban, or 0 forever. ISO until treated as UTC."""
+    import calendar
+    u = (until or "").strip()
+    d = (duration or "").strip().lower()
+    if u == "forever" or d == "0":
+        return 0
+    if u and re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}", u):
+        try:
+            return int(calendar.timegm(time.strptime(u[:19], "%Y-%m-%dT%H:%M:%S")))
+        except Exception:
+            pass
+    m = re.fullmatch(r"(\d+)([mhd])", d, re.I)
+    if m:
+        n = int(m.group(1))
+        unit = m.group(2).lower()
+        sec = 60 if unit == "m" else 3600 if unit == "h" else 86400
+        return int(time.time()) + n * sec
+    return 0
+
+def _ban_meta_line(until="", duration="", by_nick="", reason="", at=""):
+    by = re.sub(r"\s+", "_", (by_nick or "staff").strip())[:32] or "staff"
+    until_s = (until or "forever").strip()[:32]
+    dur_s = (duration or "0").strip()[:16] or "0"
+    at_s = (at or time.strftime("%Y-%m-%dT%H:%M:%S")).strip()[:32]
+    why = re.sub(r"\s+", " ", (reason or "").strip())[:120]
+    meta = "bb-ban until=%s dur=%s by=%s at=%s" % (until_s, dur_s, by, at_s)
+    if why:
+        meta = "%s | %s" % (meta, why)
+    return meta
+
 def ban_annotate(target_id, until="", duration="", by_nick="", reason="", at=""):
     """Append bb-ban meta into Bans.cfg comment so timed bans survive :0 ttl."""
     target = (target_id or "").strip()
@@ -1631,14 +1662,7 @@ def ban_annotate(target_id, until="", duration="", by_nick="", reason="", at="")
     except Exception as e:
         return {"ok": False, "error": str(e)}
     lines = text.splitlines()
-    by = re.sub(r"\s+", "_", (by_nick or "staff").strip())[:32] or "staff"
-    until_s = (until or "forever").strip()[:32]
-    dur_s = (duration or "0").strip()[:16] or "0"
-    at_s = (at or time.strftime("%Y-%m-%dT%H:%M:%S")).strip()[:32]
-    why = re.sub(r"\s+", " ", (reason or "").strip())[:120]
-    meta = "bb-ban until=%s dur=%s by=%s at=%s" % (until_s, dur_s, by, at_s)
-    if why:
-        meta = "%s | %s" % (meta, why)
+    meta = _ban_meta_line(until, duration, by_nick, reason, at)
     updated = []
     changed = 0
     for line in lines:
@@ -1654,6 +1678,47 @@ def ban_annotate(target_id, until="", duration="", by_nick="", reason="", at="")
         return {"ok": False, "error": "бан не найден для аннотации"}
     _atomic_write(BANS_CFG, "\n".join(updated) + ("\n" if text.endswith("\n") else ""))
     return {"ok": True, "reply": "бан аннотирован", "id": target, "updated": changed}
+
+def ban_ensure(target_id, until="", duration="", by_nick="", reason="", at=""):
+    """Guarantee Steam/EOS id is in Bans.cfg (AdminBan often writes EOS-only or nothing)."""
+    target = (target_id or "").strip()
+    if not target or len(target) < 10:
+        return {"ok": False, "error": "bad id"}
+    try:
+        text = open(BANS_CFG, encoding="utf-8", errors="replace").read()
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+    lines = text.splitlines()
+    meta = _ban_meta_line(until, duration, by_nick, reason, at)
+    ttl = str(_ban_ttl(until, duration))
+    updated = []
+    found = 0
+    for line in lines:
+        raw = line.strip()
+        m = BAN_LINE_RE.search(raw) if raw and not raw.startswith("//") else None
+        if m and m.group("id") == target:
+            updated.append("Banned:%s:%s // %s" % (target, ttl, meta))
+            found += 1
+        else:
+            updated.append(line)
+    created = False
+    if not found:
+        updated.append("Banned:%s:%s // %s" % (target, ttl, meta))
+        created = True
+    body = "\n".join(updated)
+    if text.endswith("\n") or created:
+        body += "\n"
+    _atomic_write(BANS_CFG, body)
+    reload = _vip_reload_pb1()
+    return {
+        "ok": True,
+        "reply": "бан записан в cfg" if created else "бан обновлён в cfg",
+        "id": target,
+        "created": created,
+        "updated": found,
+        "ttl": int(ttl),
+        "reload": reload,
+    }
 
 def ban_remove(target_id):
     target = (target_id or "").strip()
@@ -2122,6 +2187,15 @@ try:
         print(json.dumps(list_bans(), ensure_ascii=False))
     elif op == "ban-annotate":
         print(json.dumps(ban_annotate(
+            str(job.get("id") or job.get("steamId") or ""),
+            str(job.get("until") or ""),
+            str(job.get("duration") or ""),
+            str(job.get("byNick") or ""),
+            str(job.get("reason") or ""),
+            str(job.get("at") or ""),
+        ), ensure_ascii=False))
+    elif op == "ban-ensure":
+        print(json.dumps(ban_ensure(
             str(job.get("id") or job.get("steamId") or ""),
             str(job.get("until") or ""),
             str(job.get("duration") or ""),
@@ -3737,6 +3811,28 @@ def ban_annotate(
     )
 
 
+def ban_ensure(
+    target_id: str,
+    until: str = "",
+    duration: str = "",
+    by_nick: str = "",
+    reason: str = "",
+    at: str = "",
+) -> dict:
+    return ssh_job(
+        {
+            "op": "ban-ensure",
+            "id": target_id,
+            "until": until,
+            "duration": duration,
+            "byNick": by_nick,
+            "reason": reason,
+            "at": at,
+        },
+        timeout=30,
+    )
+
+
 def main() -> int:
     if len(sys.argv) < 2:
         print(json.dumps({"ok": False, "error": "нет команды"}))
@@ -3871,6 +3967,19 @@ def main() -> int:
                 raise SystemExit("bad id")
             extra = _extra_payload()
             result = ban_annotate(
+                target,
+                str(extra.get("until") or ""),
+                str(extra.get("duration") or ""),
+                str(extra.get("byNick") or ""),
+                str(extra.get("reason") or ""),
+                str(extra.get("at") or ""),
+            )
+        elif op == "ban-ensure":
+            target = sys.argv[2] if len(sys.argv) > 2 else ""
+            if len(target) < 10:
+                raise SystemExit("bad id")
+            extra = _extra_payload()
+            result = ban_ensure(
                 target,
                 str(extra.get("until") or ""),
                 str(extra.get("duration") or ""),
