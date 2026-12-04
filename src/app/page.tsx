@@ -79,6 +79,7 @@ export default async function HomePage() {
       select: {
         id: true,
         nick: true,
+        steamId: true,
         unlockedNickPatches: true,
       },
     });
@@ -86,12 +87,14 @@ export default async function HomePage() {
       eventUnlocks = await ensureEventDayNickPatches({
         id: me.id,
         nick: me.nick,
+        steamId: me.steamId,
         unlockedNickPatches: me.unlockedNickPatches || [],
       }).catch(() => me.unlockedNickPatches || []);
     }
   }
   const eventDay = await buildEventDayProgress({
     nick: eventDayLoggedIn ? session?.user?.nick : null,
+    steamId: eventDayLoggedIn ? session?.user?.steamId : null,
     unlockedNickPatches: eventUnlocks,
   });
 

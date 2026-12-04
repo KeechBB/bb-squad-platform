@@ -260,13 +260,15 @@ async function eventDayGrantedToday(
 export async function ensureEventDayNickPatches(user: {
   id: string;
   nick: string | null;
+  steamId?: string | null;
   unlockedNickPatches: string[];
 }): Promise<string[]> {
   const unlocks = [...(user.unlockedNickPatches || [])];
   const nick = String(user.nick || "").trim();
-  if (!nick) return unlocks;
+  const steamId = String(user.steamId || "").trim() || null;
+  if (!nick && !steamId) return unlocks;
 
-  const stats = await loadEventDayPublicStats(nick).catch(() => null);
+  const stats = await loadEventDayPublicStats(nick, steamId).catch(() => null);
   if (!stats) return unlocks;
 
   const { addPatchQty } = await import("@/lib/nickPatchStock");

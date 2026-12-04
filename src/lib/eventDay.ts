@@ -161,15 +161,21 @@ export function isEventDayPoolId(id: string): id is EventDayPoolId {
   return (EVENT_DAY_POOL as readonly string[]).includes(id);
 }
 
-export async function loadEventDayPublicStats(nick: string): Promise<{
+export async function loadEventDayPublicStats(
+  nick: string,
+  steamId?: string | null
+): Promise<{
   day: string;
   kills: number;
   res: number;
 }> {
   const day = mskYmd();
   const clean = String(nick || "").trim();
-  if (!clean) return { day, kills: 0, res: 0 };
-  const key = profileHistoryKey(clean);
+  if (!clean && !String(steamId || "").trim()) {
+    return { day, kills: 0, res: 0 };
+  }
+  // Steam-first: после миграции 03.12 строки публички лежат под s#<steam>.
+  const key = profileHistoryKey(clean || String(steamId || ""), steamId);
   if (!key) return { day, kills: 0, res: 0 };
 
   const rows = await prisma.profileMatchLine.findMany({
@@ -189,6 +195,7 @@ export async function loadEventDayPublicStats(nick: string): Promise<{
 
 export async function buildEventDayProgress(opts: {
   nick: string | null | undefined;
+  steamId?: string | null;
   unlockedNickPatches?: readonly string[];
   now?: Date;
 }): Promise<EventDayProgress> {
@@ -197,8 +204,8 @@ export async function buildEventDayProgress(opts: {
   const live = isEventDayLive(now);
   const unlocks = new Set(opts.unlockedNickPatches || []);
   const stats =
-    live && opts.nick
-      ? await loadEventDayPublicStats(opts.nick)
+    live && (opts.nick || opts.steamId)
+      ? await loadEventDayPublicStats(opts.nick || "", opts.steamId)
       : { day, kills: 0, res: 0 };
   const kills = stats.kills;
   const res = stats.res;
