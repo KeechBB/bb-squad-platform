@@ -256,7 +256,7 @@ export const MARKET_CASES: MarketCaseDef[] = [
   {
     id: "bbc-ny2027",
     name: "Новогодний кейс",
-    blurb: "Новый год 2027 · BBC · джекпоты BBC и $ общие с другими кейсами",
+    blurb: "Новый год 2027 · BBC · джекпот BBC общий с другими кейсами",
     currency: "BBC",
     currencyLabel: "BBC",
     price: 1250,
@@ -664,7 +664,7 @@ export async function buildFactionSadV2LootTable(): Promise<CaseLootEntry[]> {
  * · Common трубы 10% · Интересное (Uncommon) 4% · Rare пистолеты 2% · Immortal 0.5% · Arcana 0.08% (без гаранта)
  * · 3 NY-фона суммарно 15% (по 5%)
  * · мелочь 100/200/500 BBC как у Первого Плода (18/10/7%) + pad остатка
- * · джекпоты BBC и $ (общие котлы) по CASE_JACKPOT_CHANCE_PCT каждый
+ * · джекпот BBC (общий котёл) CASE_JACKPOT_CHANCE_PCT — без долларового
  */
 export async function buildBbcNy2027LootTable(): Promise<CaseLootEntry[]> {
   const entries: CaseLootEntry[] = [];
@@ -713,9 +713,7 @@ export async function buildBbcNy2027LootTable(): Promise<CaseLootEntry[]> {
 
   const jackpotBbc = cashJackpotEntry("BBC");
   jackpotBbc.chancePct = CASE_JACKPOT_CHANCE_PCT;
-  const jackpotBd = cashJackpotEntry("BD");
-  jackpotBd.chancePct = CASE_JACKPOT_CHANCE_PCT;
-  entries.push(jackpotBbc, jackpotBd);
+  entries.push(jackpotBbc);
 
   const sum = entries.reduce((a, e) => a + e.chancePct, 0);
   const pad = entries

@@ -878,15 +878,11 @@ export function MarketCasesPanel({ onBalances, onRefreshCatalog }: Props) {
                 <>
                   <span className="market-case-price">{priceLabel(c)}</span>
                   <span className="market-case-jackpot-live">
-                    {c.id === "bbc-ny2027"
-                      ? jackpots
-                        ? `Джекпот ${jackpots.BBC.toLocaleString("ru-RU")} BBC · ${jackpots.BD.toLocaleString("ru-RU")} $`
-                        : "Джекпот …"
-                      : jackpots
-                        ? c.currency === "BD"
-                          ? `Джекпот ${jackpots.BD.toLocaleString("ru-RU")} $`
-                          : `Джекпот ${jackpots.BBC.toLocaleString("ru-RU")} BBC`
-                        : "Джекпот …"}
+                    {jackpots
+                      ? c.currency === "BD"
+                        ? `Джекпот ${jackpots.BD.toLocaleString("ru-RU")} $`
+                        : `Джекпот ${jackpots.BBC.toLocaleString("ru-RU")} BBC`
+                      : "Джекпот …"}
                   </span>
                   <span className="market-case-hint">
                     {c.currency === "BD"
@@ -1074,11 +1070,9 @@ export function MarketCasesPanel({ onBalances, onRefreshCatalog }: Props) {
                       Джекпот{" "}
                       <strong>
                         {jackpots
-                          ? active.id === "bbc-ny2027"
-                            ? `${jackpots.BBC.toLocaleString("ru-RU")} BBC · ${jackpots.BD.toLocaleString("ru-RU")} $`
-                            : active.currency === "BD"
-                              ? `${jackpots.BD.toLocaleString("ru-RU")} $`
-                              : `${jackpots.BBC.toLocaleString("ru-RU")} BBC`
+                          ? active.currency === "BD"
+                            ? `${jackpots.BD.toLocaleString("ru-RU")} $`
+                            : `${jackpots.BBC.toLocaleString("ru-RU")} BBC`
                           : "…"}
                       </strong>
                     </p>
