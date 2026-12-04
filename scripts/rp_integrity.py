@@ -200,7 +200,13 @@ def audit_match(
         a.ok = True
         return a
 
-    recomputed = _recompute_nets(events)
+    recomputed_raw = _recompute_nets(events)
+    # Case-fold onto netByNick keys (YAKUDZA → Yakudza, Fers → fers).
+    net_by_lower = {str(k).lower(): str(k) for k in net.keys()}
+    recomputed: dict[str, float] = {}
+    for nick, val in recomputed_raw.items():
+        canon = net_by_lower.get(str(nick).lower(), nick)
+        recomputed[canon] = recomputed.get(canon, 0.0) + float(val)
     diffs: list[NickDiff] = []
     for nick, claimed in net.items():
         got = float(recomputed.get(nick, 0.0))
