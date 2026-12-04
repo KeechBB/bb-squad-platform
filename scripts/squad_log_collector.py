@@ -1289,9 +1289,35 @@ class Collector:
             except Exception:
                 pass
 
+    def _lock_pid_alive(self, lock: Path) -> bool | None:
+        """True/False if lock embeds pid=N; None if format has no pid."""
+        try:
+            text = lock.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return None
+        m = re.search(r"\bpid=(\d+)\b", text)
+        if not m:
+            return None
+        try:
+            pid = int(m.group(1))
+        except ValueError:
+            return None
+        try:
+            os.kill(pid, 0)
+            return True
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+
     def _lock_busy(self, lock: Path, ttl: int) -> bool:
         try:
             if not lock.is_file():
+                return False
+            alive = self._lock_pid_alive(lock)
+            if alive is False:
+                # Holder died — don't wait out TTL (cw-tr orphan class).
+                lock.unlink(missing_ok=True)
                 return False
             age = time.time() - lock.stat().st_mtime
             if age > ttl:
@@ -1307,13 +1333,19 @@ class Collector:
     def _public_rp_busy(self) -> bool:
         return self._lock_busy(self._public_rp_lock, self._public_rp_lock_ttl)
 
+    def _write_lock(self, lock: Path, label: str, pid: int | None = None) -> None:
+        pid_bit = f" pid={pid}" if pid and pid > 0 else ""
+        lock.write_text(
+            f"{label}{pid_bit} {datetime.now(timezone.utc).isoformat()}\n",
+            encoding="utf-8",
+        )
+
     def _try_acquire_lock(self, lock: Path, ttl: int, label: str) -> bool:
         if self._lock_busy(lock, ttl):
             return False
         try:
-            lock.write_text(
-                f"{label} {datetime.now(timezone.utc).isoformat()}\n", encoding="utf-8"
-            )
+            # PID filled in by _spawn_low_priority after Popen (child bash/python).
+            self._write_lock(lock, label, pid=None)
             return True
         except Exception:
             return False
@@ -1387,7 +1419,7 @@ class Collector:
                 inner = " ".join(shlex.quote(c) for c in cmd)
                 lock_q = shlex.quote(str(lock))
                 wrapper = f"{inner}; ec=$?; rm -f {lock_q}; exit $ec"
-                subprocess.Popen(
+                proc = subprocess.Popen(
                     [bash, "-c", wrapper],
                     cwd=str(script.parent),
                     stdout=log_f,
@@ -1396,7 +1428,7 @@ class Collector:
                     env=run_env,
                 )
             else:
-                subprocess.Popen(
+                proc = subprocess.Popen(
                     cmd,
                     cwd=str(script.parent),
                     stdout=log_f,
@@ -1404,6 +1436,10 @@ class Collector:
                     start_new_session=True,
                     env=run_env,
                 )
+            try:
+                self._write_lock(lock, lock_label, pid=proc.pid)
+            except Exception:
+                pass
             return True
         except Exception:
             try:

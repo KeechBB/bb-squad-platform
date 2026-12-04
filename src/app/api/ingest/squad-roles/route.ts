@@ -241,15 +241,9 @@ export async function POST(req: Request) {
       accepted += res.count;
       skipped += chunk.length - res.count;
     } catch {
-      // fallback: one-by-one if batch fails for other reasons
-      for (const row of chunk) {
-        try {
-          await prisma.squadRoleEvent.create({ data: row });
-          accepted += 1;
-        } catch {
-          skipped += 1;
-        }
-      }
+      // Do NOT fall back to .create() — duplicates log prisma:error per row
+      // and were spamming ~millions of lines under load.
+      skipped += chunk.length;
     }
   }
 

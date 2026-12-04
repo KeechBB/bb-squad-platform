@@ -1,17 +1,33 @@
 #!/usr/bin/env python3
 """After a training or clan-war pour: refresh accuracy and the growth ladders.
 
-Detached. A second pour while a rebuild is running is picked up by the ladder
-lock's next pass, and by the hourly backstop.
+Detached + single-flight (flock). A second pour while a rebuild is running is a
+no-op; the hourly cron / next pour picks up again.
 """
 from __future__ import annotations
 
 import os
+import shlex
 import subprocess
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+
+
+def _spawn_flock(lock: Path, argv: list[str], *, cwd: str, log_fh) -> None:
+    """Run argv under flock -n; if lock held, exit 0 without starting a twin."""
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    # flock -n FILE -c 'cmd' — Linux util-linux. argv via shlex for safety.
+    inner = " ".join(shlex.quote(a) for a in argv)
+    subprocess.Popen(
+        ["flock", "-n", str(lock), "-c", inner],
+        stdout=log_fh,
+        stderr=subprocess.STDOUT,
+        stdin=subprocess.DEVNULL,
+        start_new_session=True,
+        cwd=cwd,
+    )
 
 
 def kick_growth_and_accuracy(reason: str = "") -> None:
@@ -35,24 +51,31 @@ def kick_growth_and_accuracy(reason: str = "") -> None:
             log_fh.flush()
         except OSError:
             pass
+    started: list[str] = []
     if acc.is_file():
-        subprocess.Popen(
+        _spawn_flock(
+            HERE / "_tmp_accuracy_stats.lock",
             [py, "-u", str(acc), "--since", "2026-10-20"],
-            stdout=log_fh,
-            stderr=subprocess.STDOUT,
-            stdin=subprocess.DEVNULL,
-            start_new_session=True,
             cwd=cwd,
+            log_fh=log_fh,
         )
+        started.append("accuracy")
     if growth.is_file():
-        subprocess.Popen(
+        # rebuild_growth_ladders.py already has an internal lock; flock here
+        # still prevents stampeding multiple interpreters before that lock.
+        _spawn_flock(
+            HERE / "_tmp_growth_ladders.lock",
             [py, "-u", str(growth)],
-            stdout=log_fh,
-            stderr=subprocess.STDOUT,
-            stdin=subprocess.DEVNULL,
-            start_new_session=True,
             cwd=cwd,
+            log_fh=log_fh,
         )
-        print(f"growth+accuracy queued {reason}".strip(), flush=True)
+        started.append("growth")
+        print(
+            f"growth+accuracy queued {reason}".strip()
+            + f" · single-flight={','.join(started)}",
+            flush=True,
+        )
+    elif started:
+        print(f"accuracy queued {reason}".strip() + " · single-flight", flush=True)
     else:
         print("growth queue skip: script missing", flush=True)

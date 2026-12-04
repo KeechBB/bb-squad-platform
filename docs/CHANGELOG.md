@@ -1,3 +1,15 @@
+## v. 1.3.156 — 04.12.2026 · Лаг · warm-cron + ingest spam
+
+Снят минутный `warm-profile-views` (100%+ CPU, Prisma pool timeout). Warm home/public смягчён до */5. Ingest hits/roles: `createMany(skipDuplicates)` без per-row `prisma:error` (в логах было ~2.4M Unique constraint).
+
+Beta v.1.3.156
+
+## v. 1.3.155 — 04.12.2026 · Нагрузка · single-flight джоб
+
+Сняли стадо `build_train_accuracy_stats` / public RP с plaza. `growth_queue` теперь через `flock` (один accuracy + один growth). Heavy-lock пишет `pid=` и снимается, если процесс умер — больше не блокирует sync на 15 минут.
+
+Beta v1.3.155
+
 ## v. 1.3.154 — 04.12.2026 · Ивент дня · только Steam
 
 Ивент дня полностью на Steam: прогресс и выдача резолвят `steamId` (из сессии или User), строки читают `s#7656…` (legacy-ник только как запасной дедуп). Без Steam прогресс не считается.

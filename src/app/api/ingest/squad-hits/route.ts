@@ -76,6 +76,19 @@ export async function POST(req: Request) {
   let accepted = 0;
   let skipped = 0;
   const touchedUsers = new Set<string>();
+  const rows: Array<{
+    userId?: string;
+    steamId: string;
+    eosId: string | null;
+    victimEos: string | null;
+    zone: string | null;
+    bone: string;
+    damage: number | null;
+    weapon: string | null;
+    serverKey: string;
+    hitAt: Date;
+    eventKey: string;
+  }> = [];
 
   for (const raw of events) {
     if (raw.type && raw.type !== "hit") {
@@ -133,26 +146,35 @@ export async function POST(req: Request) {
       weapon: weapon || "",
     });
 
+    rows.push({
+      userId: userId || undefined,
+      steamId,
+      eosId,
+      victimEos,
+      zone,
+      bone,
+      damage,
+      weapon,
+      serverKey,
+      hitAt: at,
+      eventKey,
+    });
+    if (userId) touchedUsers.add(userId);
+  }
+
+  // createMany + skipDuplicates: no per-row prisma:error spam on re-ingest
+  const CHUNK = 400;
+  for (let i = 0; i < rows.length; i += CHUNK) {
+    const chunk = rows.slice(i, i + CHUNK);
     try {
-      await prisma.squadHitEvent.create({
-        data: {
-          userId: userId || undefined,
-          steamId,
-          eosId,
-          victimEos,
-          zone,
-          bone,
-          damage,
-          weapon,
-          serverKey,
-          hitAt: at,
-          eventKey,
-        },
+      const res = await prisma.squadHitEvent.createMany({
+        data: chunk,
+        skipDuplicates: true,
       });
-      accepted += 1;
-      if (userId) touchedUsers.add(userId);
+      accepted += res.count;
+      skipped += chunk.length - res.count;
     } catch {
-      skipped += 1;
+      skipped += chunk.length;
     }
   }
 
