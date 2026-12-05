@@ -4,13 +4,16 @@
  */
 import { prisma } from "@/lib/prisma";
 import {
+  formatRaceWindowLabel,
   raceProgressLedgerWhere,
+  raceMskYmd,
   RACE_EXEMPT_SOURCE_KEYS,
   RACE_PROGRESS_KIND_SET,
   RACE_PLAYER_BUY_KINDS,
   RACE_PLAYER_SALE_KINDS,
   type RaceLedgerSlim,
 } from "@/lib/factionRaceCanon";
+import { ledgerKindLabelRu } from "@/lib/factionDayEconomy";
 
 function lotIdFromAuctionSourceKey(kind: string, sourceKey: string): string | null {
   if (kind === "auction_sale") {
@@ -190,6 +193,209 @@ export async function sumRaceProgress(
 ): Promise<number> {
   const map = await raceProgressByFactionIds([factionId], start, end);
   return map.get(factionId) || 0;
+}
+
+export type RaceProgressLogLine = {
+  id: string;
+  at: string;
+  kind: string;
+  kindLabel: string;
+  amount: number;
+  note: string;
+  /** Учитывается в полоске */
+  inRace: boolean;
+  /** исключение | флип | null */
+  tag: string | null;
+};
+
+export type RaceProgressLog = {
+  factionId: string;
+  name: string;
+  color: string;
+  windowLabel: string;
+  amount: number;
+  plusTotal: number;
+  minusTotal: number;
+  lines: RaceProgressLogLine[];
+};
+
+function flippedSaleIds(
+  entries: RaceLedgerSlim[],
+  auctionPlayerById: Map<string, string>
+): Set<string> {
+  type Acc = { saleIds: string[]; hasBuyOrder: boolean };
+  const byPlayer = new Map<string, Acc>();
+  for (const e of entries) {
+    const playerId = playerKeyForEntry(e, auctionPlayerById);
+    if (!playerId) continue;
+    const key = `${e.factionId}\0${playerId}`;
+    let acc = byPlayer.get(key);
+    if (!acc) {
+      acc = { saleIds: [], hasBuyOrder: false };
+      byPlayer.set(key, acc);
+    }
+    if (RACE_PLAYER_SALE_KINDS.has(e.kind)) acc.saleIds.push(e.id);
+    else if (e.kind === "transfer_out" || e.kind === "auction_bid") {
+      acc.hasBuyOrder = true;
+    }
+  }
+  const out = new Set<string>();
+  for (const acc of byPlayer.values()) {
+    if (acc.hasBuyOrder && acc.saleIds.length) {
+      for (const id of acc.saleIds) out.add(id);
+    }
+  }
+  return out;
+}
+
+function ymdRu(ymd: string): string {
+  const [y, m, d] = ymd.split("-");
+  if (!y || !m || !d) return ymd;
+  return `${d}.${m}`;
+}
+
+/** Детальный лог приходов/уходов гонки за окно (для модалки). */
+export async function listRaceProgressLog(
+  factionId: string,
+  start: Date,
+  end: Date
+): Promise<RaceProgressLog | null> {
+  const faction = await prisma.faction.findUnique({
+    where: { id: factionId },
+    select: { id: true, name: true, slug: true, info: true },
+  });
+  if (!faction) return null;
+
+  const { factionUiColor } = await import("@/lib/factionColors");
+  const { parseFactionInfo } = await import("@/lib/factionInfoDoc");
+  const info = parseFactionInfo(faction.info);
+  const color = factionUiColor(faction.name, faction.slug, info.color);
+
+  const raw = await prisma.factionLedgerEntry.findMany({
+    where: raceProgressLedgerWhere(factionId, start, end),
+    select: {
+      id: true,
+      factionId: true,
+      kind: true,
+      amount: true,
+      userId: true,
+      sourceKey: true,
+      note: true,
+      createdAt: true,
+    },
+    orderBy: { createdAt: "desc" },
+  });
+
+  const slim = raw.map((e) => ({
+    id: e.id,
+    factionId: e.factionId,
+    kind: e.kind,
+    amount: e.amount,
+    userId: e.userId,
+    sourceKey: e.sourceKey,
+    note: e.note,
+  })) as RaceLedgerSlim[];
+
+  const auctionPlayers = await resolveAuctionPlayers(slim);
+  const flipped = flippedSaleIds(slim, auctionPlayers);
+  const amount =
+    (await raceProgressByFactionIds([factionId], start, end)).get(factionId) ||
+    0;
+
+  type Draft = {
+    id: string;
+    at: Date;
+    kind: string;
+    amount: number;
+    note: string;
+    inRace: boolean;
+    tag: string | null;
+  };
+  const drafts: Draft[] = [];
+  const grindByDay = new Map<
+    string,
+    { amount: number; at: Date; count: number }
+  >();
+
+  for (const e of raw) {
+    if (!RACE_PROGRESS_KIND_SET.has(e.kind)) continue;
+
+    const exempt = RACE_EXEMPT_SOURCE_KEYS.has(e.sourceKey);
+    const isFlip = flipped.has(e.id);
+    const inRace = !exempt && !isFlip;
+    const tag = exempt ? "исключение" : isFlip ? "флип" : null;
+
+    if (e.kind === "grind" && inRace) {
+      const ymd = raceMskYmd(e.createdAt);
+      const g = grindByDay.get(ymd);
+      if (g) {
+        g.amount += e.amount;
+        g.count += 1;
+        if (e.createdAt > g.at) g.at = e.createdAt;
+      } else {
+        grindByDay.set(ymd, {
+          amount: e.amount,
+          at: e.createdAt,
+          count: 1,
+        });
+      }
+      continue;
+    }
+
+    drafts.push({
+      id: e.id,
+      at: e.createdAt,
+      kind: e.kind,
+      amount: e.amount,
+      note: e.note || "",
+      inRace,
+      tag,
+    });
+  }
+
+  for (const [ymd, g] of grindByDay) {
+    drafts.push({
+      id: `grind-day:${ymd}`,
+      at: g.at,
+      kind: "grind",
+      amount: g.amount,
+      note: `Гринд TR за ${ymdRu(ymd)} · ${g.count} проводок`,
+      inRace: true,
+      tag: null,
+    });
+  }
+
+  drafts.sort((a, b) => b.at.getTime() - a.at.getTime());
+
+  let plusTotal = 0;
+  let minusTotal = 0;
+  const lines: RaceProgressLogLine[] = drafts.map((d) => {
+    if (d.inRace) {
+      if (d.amount > 0) plusTotal += d.amount;
+      else if (d.amount < 0) minusTotal += d.amount;
+    }
+    return {
+      id: d.id,
+      at: d.at.toISOString(),
+      kind: d.kind,
+      kindLabel: ledgerKindLabelRu(d.kind),
+      amount: d.amount,
+      note: d.note,
+      inRace: d.inRace,
+      tag: d.tag,
+    };
+  });
+
+  return {
+    factionId: faction.id,
+    name: faction.name,
+    color,
+    windowLabel: formatRaceWindowLabel(start, end),
+    amount,
+    plusTotal: Math.round(plusTotal),
+    minusTotal: Math.round(minusTotal),
+    lines,
+  };
 }
 
 /** Прогресс нескольких фракций за окно. */

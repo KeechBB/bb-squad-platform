@@ -884,6 +884,53 @@ export function FactionRaceBoard({ slug, loadKey }: { slug: string; loadKey: num
   });
   const [weekPage, setWeekPage] = useState(0);
   const WEEKS_PER_PAGE = 6;
+  const [logOpen, setLogOpen] = useState<RaceRow | null>(null);
+  const [logLoading, setLogLoading] = useState(false);
+  const [logError, setLogError] = useState("");
+  const [logData, setLogData] = useState<{
+    name: string;
+    color: string;
+    windowLabel: string;
+    amount: number;
+    plusTotal: number;
+    minusTotal: number;
+    lines: {
+      id: string;
+      at: string;
+      kind: string;
+      kindLabel: string;
+      amount: number;
+      note: string;
+      inRace: boolean;
+      tag: string | null;
+    }[];
+  } | null>(null);
+
+  async function openRaceLog(row: RaceRow) {
+    setLogOpen(row);
+    setLogLoading(true);
+    setLogError("");
+    setLogData(null);
+    try {
+      const res = await fetch(
+        `/api/factions/${encodeURIComponent(slug)}/race?logFactionId=${encodeURIComponent(row.factionId)}`,
+        { cache: "no-store" },
+      );
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        log?: NonNullable<typeof logData>;
+      };
+      if (!res.ok || !data.log) {
+        setLogError(data.error || "Не удалось загрузить лог");
+        return;
+      }
+      setLogData(data.log);
+    } catch {
+      setLogError("Сеть недоступна");
+    } finally {
+      setLogLoading(false);
+    }
+  }
 
   const reload = async (signal?: AbortSignal) => {
     setLoading(true);
@@ -1031,13 +1078,15 @@ export function FactionRaceBoard({ slug, loadKey }: { slug: string; loadKey: num
               role="row"
             >
               <div className="faction-race-cell faction-race-name" role="cell">
-                <Link
-                  href={`/factions/${encodeURIComponent(row.slug)}`}
-                  className="faction-race-name-link"
+                <button
+                  type="button"
+                  className="faction-race-name-link faction-race-name-btn"
                   style={{ color: row.color, fontFamily: `"${row.font}", Oxanium, sans-serif` }}
+                  title="Лог гонки: приходы и уходы"
+                  onClick={() => void openRaceLog(row)}
                 >
                   {row.name}
-                </Link>
+                </button>
                 {badge ? <span className="faction-race-badge">{badge}</span> : null}
               </div>
               <div className="faction-race-cell faction-race-bar-cell" role="cell">
@@ -1283,6 +1332,127 @@ export function FactionRaceBoard({ slug, loadKey }: { slug: string; loadKey: num
           </div>
         ) : null}
       </section>
+
+      {logOpen ? (
+        <div
+          className="profile-match-modal"
+          role="presentation"
+          onClick={() => {
+            setLogOpen(null);
+            setLogData(null);
+            setLogError("");
+          }}
+        >
+          <div className="profile-match-modal-backdrop" />
+          <div
+            className="profile-match-modal-panel faction-race-log-modal"
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <header className="profile-match-modal-head">
+              <div>
+                <h3 style={{ color: logOpen.color }}>
+                  Лог гонки · {logOpen.name}
+                </h3>
+                <p className="muted">
+                  {(logData?.windowLabel || label) +
+                    ` · в полоске ${fmtBd(logData?.amount ?? logOpen.amount)}`}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="profile-match-modal-close"
+                onClick={() => {
+                  setLogOpen(null);
+                  setLogData(null);
+                  setLogError("");
+                }}
+              >
+                ×
+              </button>
+            </header>
+            <div className="profile-match-modal-body">
+              {logLoading ? <p className="muted">Гружу проводки…</p> : null}
+              {logError ? <p className="error">{logError}</p> : null}
+              {logData ? (
+                <>
+                  <div className="faction-race-log-sum">
+                    <span className="faction-race-log-plus">
+                      +{fmtBd(logData.plusTotal)}
+                    </span>
+                    <span className="faction-race-log-minus">
+                      {fmtBd(logData.minusTotal)}
+                    </span>
+                    <span className="muted">
+                      итог {fmtBd(logData.amount)}
+                    </span>
+                  </div>
+                  {logData.lines.length === 0 ? (
+                    <p className="muted">За окно пока нет проводок гонки.</p>
+                  ) : (
+                    <div className="xfer-table-wrap faction-race-log-wrap">
+                      <table className="xfer-table faction-race-log-table">
+                        <thead>
+                          <tr>
+                            <th>Когда</th>
+                            <th>Тип</th>
+                            <th>Сумма</th>
+                            <th>Комментарий</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {logData.lines.map((line) => {
+                            const when = new Date(line.at).toLocaleString(
+                              "ru-RU",
+                              {
+                                timeZone: "Europe/Moscow",
+                                day: "2-digit",
+                                month: "2-digit",
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              },
+                            );
+                            const amt =
+                              (line.amount > 0 ? "+" : "") + fmtBd(line.amount);
+                            return (
+                              <tr
+                                key={line.id}
+                                className={
+                                  !line.inRace
+                                    ? "faction-race-log-out"
+                                    : line.amount < 0
+                                      ? "faction-race-log-neg"
+                                      : "faction-race-log-pos"
+                                }
+                              >
+                                <td className="muted">{when}</td>
+                                <td>
+                                  {line.kindLabel}
+                                  {line.tag ? (
+                                    <mark className="faction-guide-hi">
+                                      {" "}
+                                      · {line.tag}
+                                    </mark>
+                                  ) : null}
+                                </td>
+                                <td>
+                                  <strong>{amt}</strong>
+                                </td>
+                                <td className="muted">{line.note || "—"}</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {lowOnlineModal ? (
         <div

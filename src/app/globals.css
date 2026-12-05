@@ -25753,6 +25753,57 @@ body:has(.faction-page) .site-footer {
 .faction-race-name-link:hover {
   text-decoration: underline;
 }
+.faction-race-name-btn {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+}
+.faction-race-log-modal {
+  width: min(920px, 96vw);
+  max-height: min(88vh, 860px);
+}
+.faction-race-log-modal .profile-match-modal-body {
+  overflow: auto;
+  max-height: min(72vh, 720px);
+}
+.faction-race-log-sum {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+  align-items: baseline;
+  margin: 0 0 12px;
+  font-weight: 700;
+}
+.faction-race-log-plus {
+  color: #86efac;
+}
+.faction-race-log-minus {
+  color: #fca5a5;
+}
+.faction-race-log-wrap {
+  max-height: min(58vh, 560px);
+}
+.faction-race-log-table td:nth-child(3) {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.faction-race-log-pos td:nth-child(3) {
+  color: #86efac;
+}
+.faction-race-log-neg td:nth-child(3) {
+  color: #fca5a5;
+}
+.faction-race-log-out {
+  opacity: 0.55;
+}
+.faction-race-log-out td:nth-child(3) {
+  text-decoration: line-through;
+}
 .faction-race-bar {
   --race-color: #c084fc;
   position: relative;

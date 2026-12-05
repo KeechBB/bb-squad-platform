@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 
 type Ctx = { params: Promise<{ slug: string }> };
 
-export async function GET(_req: Request, ctx: Ctx) {
+export async function GET(req: Request, ctx: Ctx) {
   const session = await getServerSession(authOptions);
   const { slug } = await ctx.params;
   const loaded = await loadFactionView(
@@ -24,6 +24,27 @@ export async function GET(_req: Request, ctx: Ctx) {
   if (loaded.error || !loaded.view) {
     return NextResponse.json({ error: "Нет доступа" }, { status: 404 });
   }
+
+  const logFactionId = new URL(req.url).searchParams.get("logFactionId");
+  if (logFactionId) {
+    const { raceWindowAt, raceWindowByIndex } = await import(
+      "@/lib/factionRaceCanon"
+    );
+    const { listRaceProgressLog } = await import("@/lib/factionRaceProgress");
+    const { listRacingFactions } = await import("@/lib/factionRaceEngine");
+    const racing = await listRacingFactions();
+    if (!racing.some((f) => f.id === logFactionId)) {
+      return NextResponse.json({ error: "Фракция вне гонки" }, { status: 404 });
+    }
+    let bounds = raceWindowAt(new Date());
+    if (!bounds) bounds = raceWindowByIndex(0);
+    const log = await listRaceProgressLog(logFactionId, bounds.start, bounds.end);
+    if (!log) {
+      return NextResponse.json({ error: "Нет данных" }, { status: 404 });
+    }
+    return NextResponse.json({ log });
+  }
+
   const board = await factionRaceBoard(loaded.view.clanId);
   const penalty = await loadRacePenaltyForFaction(loaded.view.id);
   return NextResponse.json({
