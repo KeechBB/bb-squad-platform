@@ -5,6 +5,7 @@
 import { prisma } from "@/lib/prisma";
 import {
   raceProgressLedgerWhere,
+  RACE_EXEMPT_SOURCE_KEYS,
   RACE_PROGRESS_KIND_SET,
   RACE_PLAYER_BUY_KINDS,
   RACE_PLAYER_SALE_KINDS,
@@ -146,6 +147,7 @@ export function netRaceProgressByFaction(
   const flip = new Map<string, FlipAcc>();
 
   for (const e of entries) {
+    if (RACE_EXEMPT_SOURCE_KEYS.has(e.sourceKey)) continue;
     if (RACE_PROGRESS_KIND_SET.has(e.kind)) {
       sumBy.set(e.factionId, (sumBy.get(e.factionId) || 0) + e.amount);
     }

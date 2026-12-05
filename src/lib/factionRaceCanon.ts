@@ -62,6 +62,15 @@ export const RACE_PROGRESS_KINDS = [
 export const RACE_PROGRESS_KIND_SET = new Set<string>(RACE_PROGRESS_KINDS);
 
 /**
+ * Разовое исключение (окно 2026-12-05): вывод 1 000 000 B$ Табора
+ * (два раза по 500k себе) не вычитаем из гонки.
+ */
+export const RACE_EXEMPT_SOURCE_KEYS = new Set<string>([
+  "member_gift:cmw3nbk2d003xrm2csjfkqpis:cmv30odqk003axgd8vxul3034:cmv30odqk003axgd8vxul3034:500000:1796429256951",
+  "member_gift:cmw3nbk2d003xrm2csjfkqpis:cmv30odqk003axgd8vxul3034:cmv30odqk003axgd8vxul3034:500000:1796434454027",
+]);
+
+/**
  * Покупки игрока — не в сумме гонки, но нужны чтобы поймать флип
  * (продажа → покупка того же → убрать продажу из прогресса).
  */
