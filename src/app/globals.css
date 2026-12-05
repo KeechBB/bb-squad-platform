@@ -25767,6 +25767,19 @@ body:has(.faction-page) .site-footer {
   width: min(920px, 96vw);
   max-height: min(88vh, 860px);
 }
+.faction-race-log-head {
+  align-items: flex-start;
+  gap: 12px;
+}
+.faction-race-log-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.faction-race-log-help {
+  margin: 0 0 14px;
+}
 .faction-race-log-modal .profile-match-modal-body {
   overflow: auto;
   max-height: min(72vh, 720px);

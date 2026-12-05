@@ -828,6 +828,23 @@ function raceStatusRu(row: RaceRow): string {
   return "";
 }
 
+/** Подсказка лога гонки — в духе FAQ «Гонка фракций». */
+const RACE_LOG_HELP = {
+  plus: [
+    "В полоску идут: гринд TR, продажи игроков (трансфер/аукцион), продажи на маркете",
+    "Пассив базы, % по вкладу из казны, выигрыши и возвраты ночных ставок с казны",
+    "Зелёные суммы в логе — плюс к прогрессу за текущее окно",
+  ],
+  minus: [
+    "Вычитают только: переводы с казны (вывод себе / подарок бойцу), зарплаты",
+    "Ночные ставки с казны — минус при ставке; если проиграли, минус остаётся; выигрыш/возврат возвращают в прогресс",
+    "Не минусуют покупки, ставки аукциона, апгрейд базы, комиссии и прочие траты",
+    "Взносы личное→казна в плюс не идут; продали и купили того же — продажа уходит из гонки",
+    "Срок: неделя с 00:00 МСК; закрытие после последней тренировки недели (обычно суббота) или авто в 01:00 МСК",
+    "Зачёркнутые строки с меткой «исключение» в итог полоски не входят",
+  ],
+};
+
 type RacePenalty = {
   active: boolean;
   resultId: string;
@@ -885,6 +902,7 @@ export function FactionRaceBoard({ slug, loadKey }: { slug: string; loadKey: num
   const [weekPage, setWeekPage] = useState(0);
   const WEEKS_PER_PAGE = 6;
   const [logOpen, setLogOpen] = useState<RaceRow | null>(null);
+  const [logHelpOpen, setLogHelpOpen] = useState(false);
   const [logLoading, setLogLoading] = useState(false);
   const [logError, setLogError] = useState("");
   const [logData, setLogData] = useState<{
@@ -908,6 +926,7 @@ export function FactionRaceBoard({ slug, loadKey }: { slug: string; loadKey: num
 
   async function openRaceLog(row: RaceRow) {
     setLogOpen(row);
+    setLogHelpOpen(false);
     setLogLoading(true);
     setLogError("");
     setLogData(null);
@@ -1339,6 +1358,7 @@ export function FactionRaceBoard({ slug, loadKey }: { slug: string; loadKey: num
           role="presentation"
           onClick={() => {
             setLogOpen(null);
+            setLogHelpOpen(false);
             setLogData(null);
             setLogError("");
           }}
@@ -1350,7 +1370,7 @@ export function FactionRaceBoard({ slug, loadKey }: { slug: string; loadKey: num
             aria-modal="true"
             onClick={(e) => e.stopPropagation()}
           >
-            <header className="profile-match-modal-head">
+            <header className="profile-match-modal-head faction-race-log-head">
               <div>
                 <h3 style={{ color: logOpen.color }}>
                   Лог гонки · {logOpen.name}
@@ -1360,19 +1380,51 @@ export function FactionRaceBoard({ slug, loadKey }: { slug: string; loadKey: num
                     ` · в полоске ${fmtBd(logData?.amount ?? logOpen.amount)}`}
                 </p>
               </div>
-              <button
-                type="button"
-                className="profile-match-modal-close"
-                onClick={() => {
-                  setLogOpen(null);
-                  setLogData(null);
-                  setLogError("");
-                }}
-              >
-                ×
-              </button>
+              <div className="faction-race-log-head-actions">
+                <button
+                  type="button"
+                  className="market-bank-help-btn"
+                  aria-label="Что идёт в гонку и что вычитается"
+                  title="Что в полоске / что вычитается / сроки"
+                  onClick={() => setLogHelpOpen((v) => !v)}
+                >
+                  ?
+                </button>
+                <button
+                  type="button"
+                  className="profile-match-modal-close"
+                  onClick={() => {
+                    setLogOpen(null);
+                    setLogHelpOpen(false);
+                    setLogData(null);
+                    setLogError("");
+                  }}
+                >
+                  ×
+                </button>
+              </div>
             </header>
             <div className="profile-match-modal-body">
+              {logHelpOpen ? (
+                <div className="market-bank-help faction-race-log-help">
+                  <div className="market-bank-help-col is-plus">
+                    <h4>+</h4>
+                    <ul>
+                      {RACE_LOG_HELP.plus.map((t) => (
+                        <li key={t}>{t}</li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div className="market-bank-help-col is-minus">
+                    <h4>−</h4>
+                    <ul>
+                      {RACE_LOG_HELP.minus.map((t) => (
+                        <li key={t}>{t}</li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              ) : null}
               {logLoading ? <p className="muted">Гружу проводки…</p> : null}
               {logError ? <p className="error">{logError}</p> : null}
               {logData ? (
