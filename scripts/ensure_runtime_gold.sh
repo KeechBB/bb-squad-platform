@@ -37,7 +37,7 @@ for f in app.js app-month.js tfs-fit.js; do
   fi
 done
 
-# Public RP — disk is canon; never leave empty if gold has bytes
+# Public RP — disk is canon; never leave empty / thinner-than-gold wipe
 mkdir -p "$ROOT/data/public" "$CACHE/data/public"
 for f in rp-ledger.json rp-ladder.json match-history.json; do
   live="$ROOT/data/public/$f"
@@ -46,6 +46,22 @@ for f in rp-ledger.json rp-ladder.json match-history.json; do
   if [[ ! -f "$live" ]] || [[ ! -s "$live" ]]; then
     cp -a "$bak" "$live"
     echo "  restored data/public/$f"
+  elif [[ "$f" == "rp-ladder.json" ]]; then
+    # Bambozy-class wipe: live shrank vs gold → restore both ladder+ledger from gold
+    live_n=$(python3 -c "import json; d=json.load(open('$live')); print(len(d.get('players') or {}))" 2>/dev/null || echo 0)
+    gold_n=$(python3 -c "import json; d=json.load(open('$bak')); print(len(d.get('players') or {}))" 2>/dev/null || echo 0)
+    live_m=$(python3 -c "import json; d=json.load(open('$live')); print(len(d.get('matches') or []))" 2>/dev/null || echo 0)
+    gold_m=$(python3 -c "import json; d=json.load(open('$bak')); print(len(d.get('matches') or []))" 2>/dev/null || echo 0)
+    if [[ "${gold_n:-0}" -ge 10000 && ( "${live_n:-0}" -lt $((gold_n * 85 / 100)) || "${live_m:-0}" -lt $((gold_m * 85 / 100)) ) ]]; then
+      stamp=$(date -u +%Y%m%dT%H%M%SZ)
+      safe="$ROOT/data/public/_bak_pre_gold_heal_${stamp}"
+      mkdir -p "$safe"
+      cp -a "$live" "$safe/rp-ladder.json" 2>/dev/null || true
+      [[ -f "$ROOT/data/public/rp-ledger.json" ]] && cp -a "$ROOT/data/public/rp-ledger.json" "$safe/" || true
+      cp -a "$bak" "$live"
+      [[ -f "$GOLD/public/rp-ledger.json" ]] && cp -a "$GOLD/public/rp-ledger.json" "$ROOT/data/public/rp-ledger.json"
+      echo "  restored thinner public RP from gold live_players=$live_n gold=$gold_n live_matches=$live_m gold_matches=$gold_m → $safe"
+    fi
   fi
   # Always mirror disk → kv-cache (never the other way)
   if [[ -f "$live" ]]; then

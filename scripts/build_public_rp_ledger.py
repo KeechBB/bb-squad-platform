@@ -942,7 +942,8 @@ def main() -> None:
 
     # Always snapshot the live ledger before a destructive full rebuild.
     # --full keeps only matches discoverable in the current log window and
-    # would otherwise wipe older history (e.g. Moisha 9932 → 7092).
+    # would otherwise wipe older history (e.g. Moisha 9932 → 7092,
+    # Bambozy 7933 wiped Dec 2026 when ledger shrank 1271→199).
     if force_full and OUT_PRIMARY.is_file():
         from datetime import datetime as _dt
         import shutil
@@ -952,9 +953,27 @@ def main() -> None:
         bak_dir.mkdir(parents=True, exist_ok=True)
         shutil.copy2(OUT_PRIMARY, bak_dir / "rp-ledger.json")
         slim = OUT_PRIMARY.parent / "rp-ladder.json"
+        live_match_n = 0
+        live_player_n = 0
         if slim.is_file():
             shutil.copy2(slim, bak_dir / "rp-ladder.json")
+            try:
+                slim_doc = json.loads(slim.read_text(encoding="utf-8"))
+                live_match_n = len(slim_doc.get("matches") or [])
+                live_player_n = len(slim_doc.get("players") or {})
+            except Exception:
+                pass
         print(f"backup before --full → {bak_dir}", flush=True)
+        # Hard stop: refuse --full that would shrink history unless forced.
+        allow_shrink = (os.environ.get("BB_PUBLIC_RP_FULL_FORCE") or "").strip().lower() in (
+            "1",
+            "true",
+            "yes",
+        )
+        if not allow_shrink and live_match_n >= 400:
+            # discover runs below; re-check after discover via guard flag
+            os.environ["_BB_PUBLIC_RP_FULL_GUARD_MATCHES"] = str(live_match_n)
+            os.environ["_BB_PUBLIC_RP_FULL_GUARD_PLAYERS"] = str(live_player_n)
 
     aliases = load_alias_keys()
     log_paths = resolve_log_paths(local_only=args.local_only)
@@ -986,6 +1005,23 @@ def main() -> None:
             f"{PUBLIC_RP_EPOCH} in available logs"
         )
         return
+
+    # Abort --full that would shrink the scored history (Bambozy wipe class).
+    if force_full:
+        allow_shrink = (os.environ.get("BB_PUBLIC_RP_FULL_FORCE") or "").strip().lower() in (
+            "1",
+            "true",
+            "yes",
+        )
+        guard_m = int(os.environ.get("_BB_PUBLIC_RP_FULL_GUARD_MATCHES") or "0")
+        if not allow_shrink and guard_m > 0 and len(matches) < int(guard_m * 0.85):
+            print(
+                f"ABORT --full: discovered {len(matches)} matches would shrink "
+                f"live history ({guard_m}). Use BB_PUBLIC_RP_FULL_FORCE=1 only "
+                f"if you really mean it.",
+                flush=True,
+            )
+            return
 
     existing = None if force_full else _load_existing_ledger()
 
