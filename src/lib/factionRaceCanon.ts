@@ -31,6 +31,7 @@ export const RACE_FACTION_NAMES = ["Орда", "Улей", "Сброд", "Ста
  *
  * Исключения (не в фильтре):
  * - officer_deposit — переводы/взносы на счёт фракции в гонку не идут;
+ * - base_upgrade — апгрейд базы не вычитает из гонки;
  * - admin_adjust — ручные правки;
  * - bank_deposit — вклад из казны не вычитаем (бабки остаются в гонке);
  * - bank_deposit_return — возврат тела вклада (без двойного плюса).
@@ -57,7 +58,6 @@ export const RACE_PROGRESS_KINDS = [
   "market_buy",
   "market_sell_refund",
   "base_vault",
-  "base_upgrade",
   "night_bet",
   "night_bet_win",
   "night_bet_refund",
