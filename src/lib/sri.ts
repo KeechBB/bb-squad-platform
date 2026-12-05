@@ -429,11 +429,14 @@ export async function assignFreeAgent(opts: {
     };
   }
 
-  // Пауза СРИ: рекрут → аукцион; остальное не раздаём.
+  // Пауза СРИ: рекрут и выход с резерва без фракции → аукцион; остальное не раздаём.
   if (SRI_PAUSED) {
-    if (opts.reason === "recruit") {
+    if (opts.reason === "recruit" || opts.reason === "reserve_exit") {
       const { openRecruitAuction } = await import("@/lib/factionAuction");
-      const auc = await openRecruitAuction({ userId: user.id, reason: "recruit" });
+      const auc = await openRecruitAuction({
+        userId: user.id,
+        reason: opts.reason,
+      });
       if (auc.ok) {
         return {
           ok: true,
