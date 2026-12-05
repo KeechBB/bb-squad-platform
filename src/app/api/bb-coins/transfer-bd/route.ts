@@ -80,14 +80,21 @@ export async function POST(req: Request) {
       select: { nick: true, steamName: true, steamId: true },
     });
     const actorLabel = personLabel(actor || user);
+    const feeNote =
+      res.feeBd > 0
+        ? ` (комиссия ${res.feePct}% = ${res.feeBd.toLocaleString("ru-RU")} ${BD_MARK} → банк)`
+        : "";
     await writeActionLog({
       category: "faction",
       action: "bd_deposit",
-      message: `${actorLabel} внёс ${res.amount.toLocaleString("ru-RU")} ${BD_MARK} в казну с личного`,
+      message: `${actorLabel} внёс ${res.amount.toLocaleString("ru-RU")} ${BD_MARK} в казну с личного${feeNote}`,
       actorId: user.id,
       actorNick: actorLabel,
       meta: {
         amount: res.amount,
+        feeBd: res.feeBd,
+        feePct: res.feePct,
+        totalDebit: res.totalDebit,
         personalBdBalance: res.personalBdBalance,
         factionBalance: res.factionBalance,
       },
@@ -96,6 +103,9 @@ export async function POST(req: Request) {
       ok: true,
       toTreasury: true,
       amount: res.amount,
+      feeBd: res.feeBd,
+      feePct: res.feePct,
+      totalDebit: res.totalDebit,
       personalBdBalance: res.personalBdBalance,
       factionBalance: res.factionBalance,
     });

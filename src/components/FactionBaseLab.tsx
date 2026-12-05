@@ -404,7 +404,7 @@ export function FactionBaseLab({
               <td>
                 <strong>{s.transferFeePct}%</strong>
               </td>
-              <td>Узел связи (база 5%)</td>
+              <td>Узел связи (база 20%)</td>
             </tr>
             <tr>
               <td>Скидка кейсов</td>

@@ -1918,7 +1918,8 @@ export function MarketBankPanel() {
                       <p className="market-bank-fees-kicker">Касса · доходы</p>
                       <h4>Комиссии и налог обмена</h4>
                       <p>
-                        Переводы $: 5%/10% → касса. Обмен валюты: налог 5% →
+                        Переводы $: 20%/10%/10% (своя/чужая/казна) → касса.
+                        Обмен валюты: налог 5% →
                         касса банка (BBC или $).
                       </p>
                       <div className="market-bank-fees-stats">

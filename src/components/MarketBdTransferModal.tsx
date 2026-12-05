@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   BD_TRANSFER_FEE_CROSS_PCT,
   BD_TRANSFER_FEE_SAME_PCT,
+  BD_TRANSFER_FEE_TREASURY_PCT,
   bdTransferFeeAmount,
   bdTransferFeePct,
   type BdTransferTarget,
@@ -113,14 +114,14 @@ export function MarketBdTransferModal({
     selected && myFactionId && selected.factionId === myFactionId
   );
   const feePct = toTreasury
-    ? 0
+    ? BD_TRANSFER_FEE_TREASURY_PCT
     : selected
       ? sameFaction
         ? sameFeePct
         : bdTransferFeePct(false)
       : 0;
-  const feeBd = toTreasury ? 0 : bdTransferFeeAmount(amount, feePct);
-  const totalDebit = toTreasury ? amount : amount + feeBd;
+  const feeBd = bdTransferFeeAmount(amount, feePct);
+  const totalDebit = amount + feeBd;
   const hasTargets = canDepositTreasury || targets.length > 0;
 
   async function submit() {
@@ -135,9 +136,7 @@ export function MarketBdTransferModal({
     }
     if (typeof personalBdBalance === "number" && totalDebit > personalBdBalance) {
       setLocalErr(
-        toTreasury
-          ? "Не хватает на личном балансе"
-          : `Не хватает: нужно ${totalDebit.toLocaleString("ru-RU")} $ (сумма + комиссия)`
+        `Не хватает: нужно ${totalDebit.toLocaleString("ru-RU")} $ (сумма + комиссия)`
       );
       return;
     }
@@ -165,9 +164,9 @@ export function MarketBdTransferModal({
           {canDepositTreasury ? " или в казну (глава / зам)" : ""}.
           <br />
           Комиссия в банк:{" "}
-          <strong>{BD_TRANSFER_FEE_SAME_PCT}%</strong> в своей фракции ·{" "}
-          <strong>{BD_TRANSFER_FEE_CROSS_PCT}%</strong> в чужую. Взнос в казну —
-          без комиссии.
+          <strong>{BD_TRANSFER_FEE_SAME_PCT}%</strong> между игроками своей
+          фракции · <strong>{BD_TRANSFER_FEE_CROSS_PCT}%</strong> в чужую ·{" "}
+          <strong>{BD_TRANSFER_FEE_TREASURY_PCT}%</strong> взнос в казну.
           <br />
           У тебя:{" "}
           <strong>
@@ -208,7 +207,8 @@ export function MarketBdTransferModal({
                 {canDepositTreasury ? (
                   <option value={BD_TRANSFER_TREASURY}>
                     Казна фракции
-                    {factionName ? ` · ${factionName}` : ""} · без комиссии
+                    {factionName ? ` · ${factionName}` : ""} ·{" "}
+                    {BD_TRANSFER_FEE_TREASURY_PCT}%
                   </option>
                 ) : null}
                 {!toTreasury && !selected && !canDepositTreasury ? (
@@ -241,11 +241,15 @@ export function MarketBdTransferModal({
                 onChange={(e) => setAmountStr(e.target.value)}
               />
             </label>
-            {!toTreasury && selected && amount > 0 ? (
+            {(toTreasury || selected) && amount > 0 ? (
               <p className="market-bd-transfer-fee">
-                {sameFaction ? "Своя фракция" : "Чужая фракция"} · комиссия{" "}
-                {feePct}% = <strong>{feeBd.toLocaleString("ru-RU")} $</strong> →
-                банк
+                {toTreasury
+                  ? "Взнос в казну"
+                  : sameFaction
+                    ? "Своя фракция"
+                    : "Чужая фракция"}{" "}
+                · комиссия {feePct}% ={" "}
+                <strong>{feeBd.toLocaleString("ru-RU")} $</strong> → банк
                 <br />
                 С тебя:{" "}
                 <strong>{totalDebit.toLocaleString("ru-RU")} $</strong> (

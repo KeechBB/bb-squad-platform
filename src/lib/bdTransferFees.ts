@@ -1,6 +1,8 @@
-/** Комиссия перевода личного B$: своя фракция / чужая → банк. */
-export const BD_TRANSFER_FEE_SAME_PCT = 5;
+/** Комиссия перевода личного B$ → банк. */
+export const BD_TRANSFER_FEE_SAME_PCT = 20;
 export const BD_TRANSFER_FEE_CROSS_PCT = 10;
+/** Взнос личного $ в казну своей фракции → банк. */
+export const BD_TRANSFER_FEE_TREASURY_PCT = 10;
 
 export type BdTransferTarget = {
   userId: string;

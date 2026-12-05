@@ -7,6 +7,7 @@ import { SITE_CREATOR_STEAM_ID } from "@/lib/profileBg";
 import { BD_MARK } from "@/lib/blueberryDollar";
 import { invalidateFxSupplyCache } from "@/lib/fxRate";
 import {
+  BD_TRANSFER_FEE_TREASURY_PCT,
   bdTransferFeeAmount,
   bdTransferFeePct,
   type BdTransferTarget,
@@ -16,6 +17,7 @@ export type { BdTransferTarget };
 export {
   BD_TRANSFER_FEE_SAME_PCT,
   BD_TRANSFER_FEE_CROSS_PCT,
+  BD_TRANSFER_FEE_TREASURY_PCT,
   bdTransferFeeAmount,
   bdTransferFeePct,
 } from "@/lib/bdTransferFees";
@@ -479,6 +481,7 @@ export async function giftFactionBdToMember(opts: {
 
 /**
  * Глава/зам: личный B$ → казна своей фракции.
+ * Комиссия BD_TRANSFER_FEE_TREASURY_PCT% → касса банка.
  */
 export async function depositPersonalBdToTreasury(opts: {
   actorUserId: string;
@@ -490,6 +493,9 @@ export async function depositPersonalBdToTreasury(opts: {
       personalBdBalance: number;
       factionBalance: number;
       amount: number;
+      feeBd: number;
+      feePct: number;
+      totalDebit: number;
     }
   | { ok: false; error: string }
 > {
@@ -500,6 +506,9 @@ export async function depositPersonalBdToTreasury(opts: {
   if (!ctx) return { ok: false, error: "no_faction" };
   if (!ctx.canSpend) return { ok: false, error: "forbidden_seat" };
 
+  const feePct = BD_TRANSFER_FEE_TREASURY_PCT;
+  const feeBd = bdTransferFeeAmount(amount, feePct);
+  const totalDebit = amount + feeBd;
   const sourceKey = `officer_deposit:${ctx.factionId}:${opts.actorUserId}:${amount}:${Date.now()}`;
 
   try {
@@ -507,9 +516,9 @@ export async function depositPersonalBdToTreasury(opts: {
       const updated = await tx.user.updateMany({
         where: {
           id: opts.actorUserId,
-          blueberryBalance: { gte: amount },
+          blueberryBalance: { gte: totalDebit },
         },
-        data: { blueberryBalance: { decrement: amount } },
+        data: { blueberryBalance: { decrement: totalDebit } },
       });
       if (updated.count !== 1) throw new Error("insufficient_personal");
       const sender = await tx.user.findUnique({
@@ -522,6 +531,13 @@ export async function depositPersonalBdToTreasury(opts: {
         data: { blueberryBalance: { increment: amount } },
         select: { blueberryBalance: true },
       });
+      if (feeBd > 0) {
+        await tx.bankPool.upsert({
+          where: { id: "global" },
+          create: { id: "global", bbCoins: 0, blueberryBalance: feeBd },
+          update: { blueberryBalance: { increment: feeBd } },
+        });
+      }
       const note = `Взнос ${amount.toLocaleString("ru-RU")} ${BD_MARK} в казну с личного`;
       await tx.factionLedgerEntry.create({
         data: {
@@ -543,12 +559,49 @@ export async function depositPersonalBdToTreasury(opts: {
           note,
         },
       });
+      if (feeBd > 0) {
+        await tx.personalBdTx.create({
+          data: {
+            userId: opts.actorUserId,
+            delta: -feeBd,
+            balanceAfter: nextPersonal,
+            kind: "transfer_fee",
+            ref: `tfee:treasury:${sourceKey}`,
+            note: `Комиссия за взнос в казну ${feePct}% → банк (${feeBd.toLocaleString("ru-RU")} $)`,
+          },
+        });
+      }
       return {
         personalBdBalance: nextPersonal,
         factionBalance: Math.max(0, f.blueberryBalance || 0),
       };
     });
-    return { ok: true, ...result, amount };
+    if (feeBd > 0) {
+      invalidateFxSupplyCache();
+      try {
+        const { writeActionLog, personLabel } = await import("@/lib/actionLog");
+        const actor = await prisma.user.findUnique({
+          where: { id: opts.actorUserId },
+          select: { nick: true, steamName: true, steamId: true },
+        });
+        await writeActionLog({
+          category: "bank",
+          action: "transfer_fee",
+          message: `${personLabel(actor)} · комиссия ${feePct}% за взнос ${amount.toLocaleString("ru-RU")} $ в казну: +${feeBd.toLocaleString("ru-RU")} $ в кассу банка`,
+          actorId: opts.actorUserId,
+          actorNick: personLabel(actor),
+          meta: {
+            feeBd,
+            feePct,
+            amount,
+            toTreasury: true,
+          },
+        });
+      } catch {
+        /* лог не блокирует взнос */
+      }
+    }
+    return { ok: true, ...result, amount, feeBd, feePct, totalDebit };
   } catch (e) {
     const msg = e instanceof Error ? e.message : "";
     if (msg === "insufficient_personal") {
@@ -596,9 +649,9 @@ export async function listAllFactionTransferTargets(opts?: {
 
 /**
  * Перевод личного B$ любому игроку во фракции.
- * Комиссия → банк: 5% внутри своей фракции, 10% в чужую.
+ * Комиссия → банк: 20% внутри своей фракции, 10% в чужую.
  * Сумма — сколько получит адресат; с отправителя списывается сумма + комиссия.
- * Казна фракции не участвует (взнос в казну — отдельно).
+ * Казна фракции не участвует (взнос в казну — отдельно, 10% в банк).
  */
 export async function transferPersonalBd(opts: {
   actorUserId: string;

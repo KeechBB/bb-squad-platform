@@ -51,7 +51,7 @@ export const FACTION_BASE_MODULES: FactionBaseModuleDef[] = [
     x: 22,
     y: 50,
     effectAt: (l) =>
-      `Комиссия перевода для членов: ${Math.max(0, 5 - l)}% (было 5%)`,
+      `Комиссия перевода для членов: ${Math.max(0, 20 - l)}% (база 20%)`,
     costTo: (l) => [0, 300_000, 700_000, 1_400_000, 2_800_000, 5_500_000][l] || 0,
   },
   {
@@ -444,7 +444,7 @@ export function boostsFromLevels(
     levels: { ...levels },
     grindMult: 1 + grindBonusPct / 100,
     grindBonusPct,
-    transferSameFeePct: Math.max(0, 5 - wire),
+    transferSameFeePct: Math.max(0, 20 - wire),
     caseDiscountPct: stash * 5,
     vaultDaily: vault * 50_000,
     raceGraceExtraHours,
