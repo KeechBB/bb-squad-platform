@@ -24,15 +24,69 @@ export const RACE_PENALTY_MIN_TRAIN_DAYS_WEEK = 2;
 export const RACE_FACTION_NAMES = ["Орда", "Улей", "Сброд", "Стая", "Табор"] as const;
 
 /**
- * Что идёт в прогресс гонки: гринд плюс ночные ставки.
- * Ставка (night_bet, −) вычитается из гонки; выигрыш/возврат (night_bet_win / refund, +) добавляется.
- * Легион вне гонки — его проводки сюда не попадают через listRacingFactions.
+ * Что идёт в прогресс гонки (сумма amount со знаком):
+ * + гринд, взносы в казну, продажи игроков/маркета/аукциона, пассив базы,
+ *   выигрыши/возвраты ставок, % по вкладу из казны;
+ * − любые выводы из казны (ЗП, подарки, покупки, апгрейды, ставки…).
+ *
+ * Исключения (не в фильтре):
+ * - admin_adjust — ручные правки;
+ * - bank_deposit — вклад из казны не вычитаем (бабки остаются в гонке);
+ * - bank_deposit_return — возврат тела вклада (без двойного плюса).
+ *
+ * Флип одного игрока (продажа → покупка) вычитается отдельно в
+ * `netRaceProgressByFaction` / `factionRaceProgress.ts`.
+ * Легион вне гонки — через listRacingFactions.
  */
 export const RACE_PROGRESS_BET_KINDS = [
   "night_bet",
   "night_bet_win",
   "night_bet_refund",
 ] as const;
+
+/** Проводки, которые считаем в полоске гонки (со своим знаком amount). */
+export const RACE_PROGRESS_KINDS = [
+  "grind",
+  "officer_deposit",
+  "transfer_in",
+  "transfer_out",
+  "auction_sale",
+  "auction_bid",
+  "auction_refund",
+  "market_sell",
+  "market_buy",
+  "market_sell_refund",
+  "base_vault",
+  "base_upgrade",
+  "night_bet",
+  "night_bet_win",
+  "night_bet_refund",
+  "officer_withdraw",
+  "member_gift",
+  "salary_out",
+  "listing_fee",
+  "contract_fee",
+  "bank_deposit_interest",
+] as const;
+
+/** Продажа игрока — плюс в казну / гонку. */
+export const RACE_PLAYER_SALE_KINDS = new Set(["transfer_in", "auction_sale"]);
+/** Покупка игрока / ставки по лоту — минус (refund — плюс, неттит ставку). */
+export const RACE_PLAYER_BUY_KINDS = new Set([
+  "transfer_out",
+  "auction_bid",
+  "auction_refund",
+]);
+
+export type RaceLedgerSlim = {
+  id: string;
+  factionId: string;
+  kind: string;
+  amount: number;
+  userId: string | null;
+  sourceKey: string;
+  note: string | null;
+};
 
 /** Фильтр ledger для суммы прогресса гонки за окно. */
 export function raceProgressLedgerWhere(
@@ -43,10 +97,7 @@ export function raceProgressLedgerWhere(
   return {
     factionId,
     createdAt: { gte: start, lt: end },
-    OR: [
-      { kind: "grind", amount: { gt: 0 } },
-      { kind: { in: [...RACE_PROGRESS_BET_KINDS] } },
-    ],
+    kind: { in: [...RACE_PROGRESS_KINDS] },
   };
 }
 

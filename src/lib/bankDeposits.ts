@@ -383,6 +383,7 @@ export async function openBankDeposit(opts: {
       sourceKey: `bank-deposit:${opts.userId}:${Date.now()}`,
       note: `Вклад банка «${preset.title}» (−${amount.toLocaleString("ru-RU")} ${BD_MARK})`,
       userId: opts.userId,
+      kind: "bank_deposit",
     });
     if (!deb.ok) {
       return {
@@ -481,12 +482,16 @@ async function payoutFromBankToHolder(opts: {
     return { ok: true };
   }
   if (opts.payFrom === "treasury" && opts.factionId) {
+    const kind = opts.bdSourceKey.startsWith("bank-deposit-interest:")
+      ? "bank_deposit_interest"
+      : "bank_deposit_return";
     const cred = await creditFactionBd({
       factionId: opts.factionId,
       amount,
       sourceKey: opts.bdSourceKey,
       note: opts.note,
       userId: opts.userId,
+      kind,
     });
     if (!cred.ok) {
       await creditBank(opts.currency, amount);

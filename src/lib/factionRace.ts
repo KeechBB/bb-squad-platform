@@ -8,10 +8,10 @@ import {
   RACE_EPOCH_START,
   RACE_PENALTY_MIN_TRAIN_DAYS_WEEK,
   formatRaceWindowLabel,
-  raceProgressLedgerWhere,
   raceWindowAt,
   raceWindowByIndex,
 } from "@/lib/factionRaceCanon";
+import { raceProgressByFactionIds } from "@/lib/factionRaceProgress";
 import {
   eligibleForceCandidates,
   listRacingFactions,
@@ -190,14 +190,10 @@ export async function factionRaceBoard(clanId: string): Promise<FactionRaceBoard
       });
 
   const ids = factions.map((f) => f.id);
-  const [grind, states, results] = await Promise.all([
+  const [amountBy, states, results] = await Promise.all([
     ids.length === 0
-      ? Promise.resolve([])
-      : prisma.factionLedgerEntry.groupBy({
-          by: ["factionId"],
-          where: raceProgressLedgerWhere({ in: ids }, bounds.start, bounds.end),
-          _sum: { amount: true },
-        }),
+      ? Promise.resolve(new Map<string, number>())
+      : raceProgressByFactionIds(ids, bounds.start, bounds.end),
     ids.length === 0
       ? Promise.resolve([])
       : prisma.factionRaceState.findMany({ where: { factionId: { in: ids } } }),
@@ -207,8 +203,6 @@ export async function factionRaceBoard(clanId: string): Promise<FactionRaceBoard
           where: { windowId: bounds.id, factionId: { in: ids } },
         }),
   ]);
-
-  const amountBy = new Map(grind.map((g) => [g.factionId, Math.max(0, g._sum.amount || 0)]));
   const goalBy = new Map(states.map((s) => [s.factionId, s.goal]));
   const resultBy = new Map(results.map((r) => [r.factionId, r]));
 

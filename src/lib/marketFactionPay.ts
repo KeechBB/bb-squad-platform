@@ -140,9 +140,12 @@ export async function debitFactionBd(opts: {
   userId: string;
   note: string;
   sourceKey: string;
+  /** По умолчанию market_buy; вклад из казны — bank_deposit. */
+  kind?: string;
 }): Promise<{ ok: true; balance: number } | { ok: false; error: string }> {
   const amount = Math.trunc(opts.amount);
   if (amount < 1) return { ok: false, error: "zero" };
+  const kind = opts.kind || "market_buy";
   try {
     const balance = await prisma.$transaction(async (tx) => {
       const exists = await tx.factionLedgerEntry.findUnique({
@@ -164,7 +167,7 @@ export async function debitFactionBd(opts: {
         data: {
           factionId: opts.factionId,
           amount: -amount,
-          kind: "market_buy",
+          kind,
           sourceKey: opts.sourceKey,
           note: opts.note,
           userId: opts.userId,
@@ -190,9 +193,12 @@ export async function creditFactionBd(opts: {
   userId: string;
   note: string;
   sourceKey: string;
+  /** По умолчанию market_sell; возврат/%% вклада — bank_deposit_*. */
+  kind?: string;
 }): Promise<{ ok: true; balance: number } | { ok: false; error: string }> {
   const amount = Math.trunc(opts.amount);
   if (amount < 1) return { ok: false, error: "zero" };
+  const kind = opts.kind || "market_sell";
   try {
     const balance = await prisma.$transaction(async (tx) => {
       const exists = await tx.factionLedgerEntry.findUnique({
@@ -214,7 +220,7 @@ export async function creditFactionBd(opts: {
         data: {
           factionId: opts.factionId,
           amount,
-          kind: "market_sell",
+          kind,
           sourceKey: opts.sourceKey,
           note: opts.note,
           userId: opts.userId,

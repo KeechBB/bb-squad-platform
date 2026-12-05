@@ -75,13 +75,19 @@ export function ledgerKindLabelRu(kind: string): string {
   if (kind === "night_bet") return "Ставка на ночь";
   if (kind === "night_bet_win") return "Выигрыш ночной ставки";
   if (kind === "night_bet_refund") return "Возврат ночной ставки";
-  if (kind === "auction_bid") return "Ставка на аукционе рекрута";
+  if (kind === "auction_bid") return "Ставка на аукционе";
   if (kind === "auction_refund") return "Возврат ставки аукциона";
+  if (kind === "auction_sale") return "Продажа с аукциона";
   if (kind === "market_buy") return "Покупка на маркете";
   if (kind === "market_sell") return "Продажа на маркете";
   if (kind === "officer_deposit") return "Взнос в казну";
   if (kind === "member_gift") return "Подарок участнику";
   if (kind === "officer_withdraw") return "Вывод из казны себе";
+  if (kind === "base_vault") return "Пассив базы";
+  if (kind === "base_upgrade") return "Апгрейд базы";
+  if (kind === "bank_deposit") return "Вклад банка из казны";
+  if (kind === "bank_deposit_return") return "Возврат тела вклада в казну";
+  if (kind === "bank_deposit_interest") return "Проценты вклада в казну";
   return kind;
 }
 

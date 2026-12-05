@@ -5,7 +5,6 @@ import { isActiveReserve } from "@/lib/validation";
 import {
   RACE_BASE_GOAL,
   RACE_GOAL_RESET_AFTER_WINDOW,
-  raceProgressLedgerWhere,
   RACE_FACTION_NAMES,
   RACE_GRACE_MS,
   formatRaceWindowLabel,
@@ -16,6 +15,7 @@ import {
   raceWindowByIndex,
   type RaceWindowBounds,
 } from "@/lib/factionRaceCanon";
+import { sumRaceProgress } from "@/lib/factionRaceProgress";
 import {
   day1Body,
   exemptBody,
@@ -56,11 +56,7 @@ async function ensureRaceStates(factionIds: string[]) {
 }
 
 async function grindSum(factionId: string, start: Date, end: Date): Promise<number> {
-  const agg = await prisma.factionLedgerEntry.aggregate({
-    where: raceProgressLedgerWhere(factionId, start, end),
-    _sum: { amount: true },
-  });
-  return Math.max(0, agg._sum.amount || 0);
+  return sumRaceProgress(factionId, start, end);
 }
 
 async function memberUserIds(factionId: string): Promise<string[]> {
