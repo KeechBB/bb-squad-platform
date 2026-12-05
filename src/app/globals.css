@@ -33690,6 +33690,176 @@ body.cwf-open {
 .profile-match-tab-analytics {
   margin-left: auto;
 }
+
+/* Training match · Steam hours balance */
+.profile-match-modal-body .train-balance {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding-right: 4px;
+}
+.train-balance-head {
+  margin: 0;
+  color: #e2e8f0;
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+.train-balance-note {
+  margin: 0;
+  color: #94a3b8;
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+.train-balance-teams {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+@media (max-width: 720px) {
+  .train-balance-teams {
+    grid-template-columns: 1fr;
+  }
+}
+.train-balance-card {
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  border-radius: 14px;
+  padding: 14px 16px 12px;
+  background: rgba(15, 23, 42, 0.42);
+}
+.train-balance-card.is-a {
+  border-color: rgba(56, 189, 248, 0.28);
+}
+.train-balance-card.is-b {
+  border-color: rgba(251, 146, 60, 0.28);
+}
+.train-balance-faction {
+  margin: 0 0 4px;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+.train-balance-card.is-a .train-balance-faction {
+  color: #7dd3fc;
+}
+.train-balance-card.is-b .train-balance-faction {
+  color: #fdba74;
+}
+.train-balance-sum {
+  margin: 0;
+  font-size: 1.85rem;
+  font-weight: 800;
+  color: #f8fafc;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+.train-balance-meta {
+  margin: 6px 0 10px;
+  color: #94a3b8;
+  font-size: 0.75rem;
+}
+.train-balance-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.9);
+  overflow: hidden;
+}
+.train-balance-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+}
+.train-balance-card.is-a .train-balance-bar > span {
+  background: #38bdf8;
+}
+.train-balance-card.is-b .train-balance-bar > span {
+  background: #fb923c;
+}
+.train-balance-delta {
+  margin: 0;
+  text-align: center;
+  color: #cbd5e1;
+  font-size: 0.82rem;
+}
+.train-balance-delta b {
+  color: #f8fafc;
+}
+.train-balance-section {
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 12px;
+  padding: 12px 14px;
+  background: rgba(15, 23, 42, 0.28);
+}
+.train-balance-section h3 {
+  margin: 0 0 10px;
+  font-size: 0.86rem;
+  color: #e2e8f0;
+}
+.train-balance-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+@media (max-width: 720px) {
+  .train-balance-cols {
+    grid-template-columns: 1fr;
+  }
+}
+.train-balance-sq {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.train-balance-sq-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 10px;
+  align-items: baseline;
+}
+.train-balance-sq-name {
+  font-size: 0.8rem;
+  color: #e2e8f0;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.train-balance-sq-hrs {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #f8fafc;
+  font-variant-numeric: tabular-nums;
+}
+.train-balance-sq-meta {
+  grid-column: 1 / -1;
+  font-size: 0.7rem;
+  color: #94a3b8;
+}
+.train-balance-sq-bar {
+  grid-column: 1 / -1;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.9);
+  overflow: hidden;
+}
+.train-balance-sq-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+}
+.train-balance-sq-bar.is-a > span {
+  background: #38bdf8;
+}
+.train-balance-sq-bar.is-b > span {
+  background: #fb923c;
+}
+.train-balance-empty {
+  margin: 0;
+  color: #94a3b8;
+  font-size: 0.8rem;
+}
+
 .cw-analytics-sum {
   margin: 0 0 10px;
   color: #e2e8f0;

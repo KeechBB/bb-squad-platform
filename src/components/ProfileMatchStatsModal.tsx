@@ -84,6 +84,33 @@ type MvpBlock = {
   antiDeath: string[];
 };
 
+type BalanceSquad = {
+  id?: string | number;
+  name?: string | null;
+  sl?: string | null;
+  players?: number;
+  hoursKnown?: number;
+  hoursServer?: number;
+  hoursSum?: number;
+};
+
+type BalanceSide = {
+  faction?: string;
+  players?: number;
+  hoursKnown?: number;
+  hoursServer?: number;
+  hoursSum?: number;
+  avgHours?: number | null;
+  squads?: BalanceSquad[];
+};
+
+type TrainBalance = {
+  note?: string;
+  generatedAt?: string;
+  teamA?: BalanceSide | null;
+  teamB?: BalanceSide | null;
+};
+
 type LoadedPlayers = {
   total: PlayerRow[];
   bbTotal: PlayerRow[];
@@ -106,6 +133,8 @@ type LoadedPlayers = {
   };
   training: boolean;
   hasOpp: boolean;
+  /** Steam/server hours balance (тренировки с 05.12). */
+  balance?: TrainBalance | null;
   /** Тег хоста из данных матча (календарь/players.clan) — NKLV, BB, … */
   hostTag?: string;
   /** Тег соперника из данных матча */
@@ -132,8 +161,24 @@ type TabKey =
   | "oppR2"
   | "teamA"
   | "teamB"
+  | "balance"
   | "rpDetail"
   | "analytics";
+
+function fmtSteamHours(v: unknown): string {
+  if (v == null || Number.isNaN(Number(v))) return "—";
+  const n = Number(v);
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}k ч`;
+  if (n >= 100) return `${Math.round(n)} ч`;
+  return `${n.toFixed(1)} ч`;
+}
+
+function parseTrainBalance(raw: unknown): TrainBalance | null {
+  if (!raw || typeof raw !== "object") return null;
+  const bal = raw as TrainBalance;
+  if (!bal.teamA || !bal.teamB) return null;
+  return bal;
+}
 
 function flipTickets(t?: string | null): string {
   if (!t || t === "—") return "—";
@@ -468,6 +513,7 @@ export function ProfileMatchStatsModal({ open, onClose }: Props) {
             },
             training: true,
             hasOpp: false,
+            balance: parseTrainBalance(json.balance),
           });
           setLoading(false);
         })
@@ -525,6 +571,7 @@ export function ProfileMatchStatsModal({ open, onClose }: Props) {
             },
             training: true,
             hasOpp: false,
+            balance: parseTrainBalance(json.balance),
           });
         } else {
           const r1 = enrich(json.r1 || []);
@@ -614,8 +661,11 @@ export function ProfileMatchStatsModal({ open, onClose }: Props) {
   /** Если вкладка пустая (нет R2 и т.п.) — уводим на Итого, не на R1. */
   useEffect(() => {
     if (!data || data.training) return;
-    if (tab === "analytics" || tab === "rpDetail") return;
-    const len: Record<Exclude<TabKey, "analytics" | "rpDetail">, number> = {
+    if (tab === "analytics" || tab === "rpDetail" || tab === "balance") return;
+    const len: Record<
+      Exclude<TabKey, "analytics" | "rpDetail" | "balance">,
+      number
+    > = {
       total: data.total.length,
       bbTotal: data.bbTotal.length,
       r1: data.r1.length,
@@ -797,6 +847,9 @@ export function ProfileMatchStatsModal({ open, onClose }: Props) {
   const tabs: { key: TabKey; label: string; group?: "bb" | "opp" }[] =
     data?.training
       ? [
+          ...(data.balance?.teamA && data.balance?.teamB
+            ? [{ key: "balance" as const, label: "Баланс" }]
+            : []),
           { key: "total", label: "Все" },
           {
             key: "teamA",
@@ -1041,6 +1094,182 @@ export function ProfileMatchStatsModal({ open, onClose }: Props) {
             ) : (
               <p className="muted">Нет данных.</p>
             )
+          ) : tab === "balance" ? (
+            (() => {
+              const bal = data?.balance;
+              const a = bal?.teamA;
+              const b = bal?.teamB;
+              if (!a || !b) {
+                return (
+                  <p className="muted">
+                    Баланс часов для этой катки ещё не собран.
+                  </p>
+                );
+              }
+              const aShort = abbreviateFaction(
+                a.faction ||
+                  (open.kind === "train" || open.kind === "public"
+                    ? open.factionA
+                    : "A")
+              );
+              const bShort = abbreviateFaction(
+                b.faction ||
+                  (open.kind === "train" || open.kind === "public"
+                    ? open.factionB
+                    : "B")
+              );
+              const maxTeam = Math.max(a.hoursSum || 0, b.hoursSum || 0, 1);
+              const delta = Math.abs((a.hoursSum || 0) - (b.hoursSum || 0));
+              const lead =
+                (a.hoursSum || 0) === (b.hoursSum || 0)
+                  ? "равны"
+                  : (a.hoursSum || 0) > (b.hoursSum || 0)
+                    ? aShort
+                    : bShort;
+              const squadList = (
+                side: BalanceSide,
+                sideClass: "is-a" | "is-b"
+              ) => {
+                const ordered = (side.squads || [])
+                  .filter(
+                    (s) => String(s.id) !== "0" && (s.players || 0) > 0
+                  )
+                  .slice()
+                  .sort(
+                    (x, y) => (y.hoursSum || 0) - (x.hoursSum || 0)
+                  );
+                const maxSq = Math.max(
+                  ...ordered.map((s) => s.hoursSum || 0),
+                  1
+                );
+                if (!ordered.length) {
+                  return (
+                    <p className="train-balance-empty">
+                      Отряды по логу не размечены.
+                    </p>
+                  );
+                }
+                return (
+                  <div className="train-balance-sq">
+                    {ordered.map((s) => {
+                      const pct = Math.round(
+                        ((s.hoursSum || 0) / maxSq) * 100
+                      );
+                      const name =
+                        String(s.id) === "0"
+                          ? "Без отряда"
+                          : s.name || `Отряд ${s.id}`;
+                      const unknown = Math.max(
+                        0,
+                        (s.players || 0) - (s.hoursKnown || 0)
+                      );
+                      const viaServer = Number(s.hoursServer) || 0;
+                      return (
+                        <div
+                          key={`${sideClass}-${s.id}-${name}`}
+                          className="train-balance-sq-row"
+                        >
+                          <div className="train-balance-sq-name">{name}</div>
+                          <div className="train-balance-sq-hrs">
+                            {fmtSteamHours(s.hoursSum)}
+                          </div>
+                          <div className="train-balance-sq-meta">
+                            {s.sl ? `SL ${s.sl} · ` : ""}
+                            {s.players || 0} игр. · известно {s.hoursKnown || 0}
+                            {viaServer ? ` · с серверов ${viaServer}` : ""}
+                            {unknown ? ` · нет данных ${unknown}` : ""}
+                          </div>
+                          <div
+                            className={`train-balance-sq-bar ${sideClass}`}
+                          >
+                            <span style={{ width: `${pct}%` }} />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              };
+              const card = (
+                side: BalanceSide,
+                sideClass: "is-a" | "is-b",
+                short: string
+              ) => {
+                const unknown = Math.max(
+                  0,
+                  (side.players || 0) - (side.hoursKnown || 0)
+                );
+                const viaServer = Number(side.hoursServer) || 0;
+                const pct = Math.round(
+                  ((side.hoursSum || 0) / maxTeam) * 100
+                );
+                return (
+                  <div className={`train-balance-card ${sideClass}`}>
+                    <p className="train-balance-faction">
+                      {short} · {side.faction || "—"}
+                    </p>
+                    <p className="train-balance-sum">
+                      {fmtSteamHours(side.hoursSum)}
+                    </p>
+                    <p className="train-balance-meta">
+                      {side.players || 0} игроков · известно{" "}
+                      {side.hoursKnown || 0}
+                      {viaServer ? ` · с серверов ${viaServer}` : ""}
+                      {unknown ? ` · нет данных ${unknown}` : ""}
+                      {side.avgHours != null
+                        ? ` · ср. ${fmtSteamHours(side.avgHours)}`
+                        : ""}
+                    </p>
+                    <div className="train-balance-bar">
+                      <span style={{ width: `${pct}%` }} />
+                    </div>
+                  </div>
+                );
+              };
+              return (
+                <div className="train-balance">
+                  <p className="train-balance-head">
+                    Баланс · часы Squad в Steam
+                  </p>
+                  <p className="train-balance-note">
+                    {bal?.note ||
+                      "Lifetime Squad hours (Steam). Приватный профиль → часы на наших серверах."}
+                    {bal?.generatedAt ? ` · ${bal.generatedAt}` : ""}
+                  </p>
+                  <div className="train-balance-teams">
+                    {card(a, "is-a", aShort)}
+                    {card(b, "is-b", bShort)}
+                  </div>
+                  <p className="train-balance-delta">
+                    Δ <b>{fmtSteamHours(delta)}</b> · перевес у{" "}
+                    <b>{lead}</b>
+                  </p>
+                  <div className="train-balance-section">
+                    <h3>По отрядам</h3>
+                    <div className="train-balance-cols">
+                      <div>
+                        <p
+                          className="train-balance-faction"
+                          style={{ marginBottom: 8 }}
+                        >
+                          {aShort}
+                        </p>
+                        {squadList(a, "is-a")}
+                      </div>
+                      <div>
+                        <p
+                          className="train-balance-faction"
+                          style={{ marginBottom: 8 }}
+                        >
+                          {bShort}
+                        </p>
+                        {squadList(b, "is-b")}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()
           ) : tab === "rpDetail" ? (
             rpLoading ? (
               <p className="muted">Загружаю детальный разбор…</p>
