@@ -180,7 +180,7 @@ export const PROFILE_PATCH_OPTIONS = [
     id: "ny2027-arcana-m110-aurora",
     file: "ny2027-arcana-m110-aurora-v3.png",
     label: "M110 «Северное сияние»",
-    tip: "M110 SASS «Северное сияние» · Arcana · Новогодний кейс / площадка",
+    tip: "M110 SASS «Северное сияние» · Arcana · только из Новогоднего кейса · продажа на площадке",
     gate: "creator" as const,
   },
   {

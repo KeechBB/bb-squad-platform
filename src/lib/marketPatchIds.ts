@@ -66,6 +66,8 @@ export const MARKET_SELL_ONLY_PATCH_IDS = new Set<string>([
   "creator-immortal-malyuk-sunflower",
   "creator-immortal-malyuk-hex-tryzub",
   "creator-immortal-ak74m-ember-hex",
+  /** Arcana NY: только кейс → продать; купить с площадки нельзя. */
+  "ny2027-arcana-m110-aurora",
 ]);
 
 export function isMarketPatchId(id: string): id is MarketPatchId {

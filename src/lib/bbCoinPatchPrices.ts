@@ -76,7 +76,7 @@ export const PATCH_MARKET_SOURCE: Record<MarketPatchId, string> = {
   "creator-immortal-malyuk-sunflower": "Кейс Жатва · v2 · Rare 2%",
   "creator-immortal-malyuk-hex-tryzub": "Кейс Жатва · v2 · Rare 2%",
   "creator-immortal-ak74m-ember-hex": "Кейс Жатва · v2 · Rare 2%",
-  "ny2027-arcana-m110-aurora": "Новогодний кейс · Arcana",
+  "ny2027-arcana-m110-aurora": "Новогодний кейс · Arcana · только дроп (купить нельзя)",
   "ny2027-immortal-m4-midnight-crown": "Новогодний кейс · Immortal",
   "ny2027-immortal-m249-snowfall": "Новогодний кейс · Immortal",
   "ny2027-rare-g36-frost": "Новогодний кейс · Интересное",
