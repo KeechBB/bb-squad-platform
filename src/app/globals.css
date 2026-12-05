@@ -25779,11 +25779,13 @@ body:has(.faction-page) .site-footer {
   margin: 0 0 12px;
   font-weight: 700;
 }
-.faction-race-log-plus {
-  color: #86efac;
+.faction-race-log-plus,
+.faction-race-log-modal .faction-race-log-amt--plus {
+  color: #22c55e !important;
 }
-.faction-race-log-minus {
-  color: #fca5a5;
+.faction-race-log-minus,
+.faction-race-log-modal .faction-race-log-amt--minus {
+  color: #ef4444 !important;
 }
 .faction-race-log-wrap {
   max-height: min(58vh, 560px);
@@ -25792,16 +25794,10 @@ body:has(.faction-page) .site-footer {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-.faction-race-log-pos td:nth-child(3) {
-  color: #86efac;
-}
-.faction-race-log-neg td:nth-child(3) {
-  color: #fca5a5;
-}
 .faction-race-log-out {
   opacity: 0.55;
 }
-.faction-race-log-out td:nth-child(3) {
+.faction-race-log-out td:nth-child(3) strong {
   text-decoration: line-through;
 }
 .faction-race-bar {

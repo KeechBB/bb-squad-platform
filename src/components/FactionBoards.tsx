@@ -1415,15 +1415,17 @@ export function FactionRaceBoard({ slug, loadKey }: { slug: string; loadKey: num
                             );
                             const amt =
                               (line.amount > 0 ? "+" : "") + fmtBd(line.amount);
+                            const amtTone =
+                              line.amount < 0
+                                ? "faction-race-log-amt--minus"
+                                : line.amount > 0
+                                  ? "faction-race-log-amt--plus"
+                                  : "";
                             return (
                               <tr
                                 key={line.id}
                                 className={
-                                  !line.inRace
-                                    ? "faction-race-log-out"
-                                    : line.amount < 0
-                                      ? "faction-race-log-neg"
-                                      : "faction-race-log-pos"
+                                  !line.inRace ? "faction-race-log-out" : undefined
                                 }
                               >
                                 <td className="muted">{when}</td>
@@ -1437,7 +1439,7 @@ export function FactionRaceBoard({ slug, loadKey }: { slug: string; loadKey: num
                                   ) : null}
                                 </td>
                                 <td>
-                                  <strong>{amt}</strong>
+                                  <strong className={amtTone}>{amt}</strong>
                                 </td>
                                 <td className="muted">{line.note || "—"}</td>
                               </tr>
