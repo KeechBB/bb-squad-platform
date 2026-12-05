@@ -1,3 +1,9 @@
+## v. 1.3.157 — 05.12.2026 · Кейсы · Жатва: джекпоты $ и BBC
+
+В Жатве Черники v1/v2 в луте оба джекпота (общий котёл $ и общий BBC). На карточке кейса показываются обе суммы.
+
+Beta v1.3.157
+
 ## v. 1.3.156 — 04.12.2026 · Лаг · warm-cron + ingest spam
 
 Снят минутный `warm-profile-views` (100%+ CPU, Prisma pool timeout). Warm home/public смягчён до */5. Ingest hits/roles: `createMany(skipDuplicates)` без per-row `prisma:error` (в логах было ~2.4M Unique constraint).

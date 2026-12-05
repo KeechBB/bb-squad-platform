@@ -880,7 +880,7 @@ export function MarketCasesPanel({ onBalances, onRefreshCatalog }: Props) {
                   <span className="market-case-jackpot-live">
                     {jackpots
                       ? c.currency === "BD"
-                        ? `Джекпот ${jackpots.BD.toLocaleString("ru-RU")} $`
+                        ? `Джекпот ${jackpots.BD.toLocaleString("ru-RU")} $ · ${jackpots.BBC.toLocaleString("ru-RU")} BBC`
                         : `Джекпот ${jackpots.BBC.toLocaleString("ru-RU")} BBC`
                       : "Джекпот …"}
                   </span>
@@ -1071,7 +1071,7 @@ export function MarketCasesPanel({ onBalances, onRefreshCatalog }: Props) {
                       <strong>
                         {jackpots
                           ? active.currency === "BD"
-                            ? `${jackpots.BD.toLocaleString("ru-RU")} $`
+                            ? `${jackpots.BD.toLocaleString("ru-RU")} $ · ${jackpots.BBC.toLocaleString("ru-RU")} BBC`
                             : `${jackpots.BBC.toLocaleString("ru-RU")} BBC`
                           : "…"}
                       </strong>

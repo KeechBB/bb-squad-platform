@@ -2,7 +2,7 @@
  * Кейсы площадки: Жатва Черники v1/v2 (B$) и Первый Плод (BBC).
  * v1 / Первый Плод: дороже цена → ниже шанс (∝ 1/цене).
  * v2: фиксированные Rare 2% / Immortal QBZ 0.5% + мелочь 500–3000 $.
- * Джекпот BD общий для Жатвы v1 и v2 (один котёл CaseJackpotPool.BD).
+ * Жатва: в луте оба джекпота ($ и BBC); котлы общие CaseJackpotPool.BD / .BBC.
  */
 import { addBgQty } from "@/lib/profileBgStock";
 import { addPatchQty } from "@/lib/nickPatchStock";
@@ -229,7 +229,7 @@ export const MARKET_CASES: MarketCaseDef[] = [
   {
     id: "faction-sad",
     name: "Жатва Черники · v1",
-    blurb: "Серия I · фракционный ящик за Черничный доллар (казна)",
+    blurb: "Серия I · казна $ · джекпоты $ и BBC",
     currency: "BD",
     currencyLabel: `${BD_NAME} (${BD_MARK})`,
     price: 5000,
@@ -238,7 +238,7 @@ export const MARKET_CASES: MarketCaseDef[] = [
   {
     id: "faction-sad-v2",
     name: "Жатва Черники · v2",
-    blurb: "Серия II · снежный ящик · общий джекпот с v1",
+    blurb: "Серия II · снежный ящик · джекпоты $ и BBC (общие котлы)",
     currency: "BD",
     currencyLabel: `${BD_NAME} (${BD_MARK})`,
     price: 5000,
@@ -534,49 +534,42 @@ function cashJackpotEntry(currency: MarketCurrency): CaseLootEntry {
 }
 
 /**
- * Джекпот валюты — в общий ценовой пул (200k / 1M → самый низкий шанс).
+ * Джекпот(ы) — в общий ценовой пул, затем фикс CASE_JACKPOT_CHANCE_PCT на каждый.
+ * Жатва (BD): оба котла — $ и BBC. BBC-кейсы: только BBC.
  * Эксклюзивы и шрифты уже в loadCasePool.
  */
 export function injectCaseSpecials(
   entries: CaseLootEntry[],
   currency: MarketCurrency
 ): CaseLootEntry[] {
-  const jackpot = cashJackpotEntry(currency);
-  const without = entries.filter((e) => e.itemId !== jackpot.itemId);
+  const jackpots =
+    currency === "BD"
+      ? [cashJackpotEntry("BD"), cashJackpotEntry("BBC")]
+      : [cashJackpotEntry(currency)];
+  const jpIds = new Set(
+    jackpots.map((j) => j.itemId).filter((id): id is string => Boolean(id))
+  );
+  const without = entries.filter((e) => !jpIds.has(e.itemId || ""));
   const fillers = without.filter(
     (e) => e.kind === "currency" && isCaseFillerCash(e.itemId)
   );
   const priced = without.filter(
     (e) => !(e.kind === "currency" && isCaseFillerCash(e.itemId))
   );
-  const pool = [...priced, jackpot];
   const fillerPct = fillers.reduce((a, e) => a + e.chancePct, 0);
   const itemsShare = Math.max(0.01, 100 - fillerPct);
-  const weights = pool.map((p) => 1 / Math.max(1, p.price));
+  const weights = priced.map((p) => 1 / Math.max(1, p.price));
   const wSum = weights.reduce((a, b) => a + b, 0) || 1;
-  for (let i = 0; i < pool.length; i++) {
-    pool[i].chancePct =
+  for (let i = 0; i < priced.length; i++) {
+    priced[i].chancePct =
       Math.round(((itemsShare * weights[i]) / wSum) * 100) / 100;
   }
-  const next = [...fillers, ...pool];
-  // Жёстко фиксируем джекпот (CASE_JACKPOT_CHANCE_PCT), остальное пропорционально сжимаем.
-  const jpRow = next.find((e) => e.itemId === jackpot.itemId);
-  if (jpRow) {
-    const others = next.filter((e) => e !== jpRow);
-    const otherSum = others.reduce((a, e) => a + e.chancePct, 0) || 1;
-    const targetOthers = Math.max(0.01, 100 - CASE_JACKPOT_CHANCE_PCT);
-    for (const e of others) {
-      e.chancePct =
-        Math.round(((e.chancePct * targetOthers) / otherSum) * 100) / 100;
-    }
-    jpRow.chancePct = CASE_JACKPOT_CHANCE_PCT;
-  }
-  const sum = next.reduce((a, e) => a + e.chancePct, 0);
-  const pad = fillers.slice().sort((a, b) => b.chancePct - a.chancePct)[0];
-  if (pad && Math.abs(sum - 100) > 0.05) {
-    pad.chancePct = Math.round((pad.chancePct + (100 - sum)) * 100) / 100;
-  }
-  return next.sort((a, b) => b.chancePct - a.chancePct);
+  const next = [
+    ...fillers,
+    ...priced,
+    ...jackpots.map((j) => ({ ...j, chancePct: 0 })),
+  ];
+  return pinJackpotChances(next);
 }
 
 async function v2PatchLootEntry(
@@ -619,7 +612,7 @@ async function v2PatchLootEntry(
 }
 
 /**
- * Жатва v2: Rare по 2%, Immortal QBZ по 0.5%, джекпот CASE_JACKPOT_CHANCE_PCT (общий BD с v1),
+ * Жатва v2: Rare по 2%, Immortal QBZ по 0.5%, оба джекпота ($ и BBC) по CASE_JACKPOT_CHANCE_PCT,
  * остаток — 500/1000/2000/3000 $ в долях 40/30/20/10.
  * Цены продажи = живые с торговой площадки (resolveListingPrice).
  */
@@ -636,11 +629,11 @@ export async function buildFactionSadV2LootTable(): Promise<CaseLootEntry[]> {
     );
   }
   const weaponsPct = entries.reduce((a, e) => a + e.chancePct, 0);
-  const jackpot = cashJackpotEntry("BD");
-  jackpot.chancePct = CASE_JACKPOT_CHANCE_PCT;
+  const jackpotBd = cashJackpotEntry("BD");
+  const jackpotBbc = cashJackpotEntry("BBC");
   const cashShare = Math.max(
     0.01,
-    100 - weaponsPct - CASE_JACKPOT_CHANCE_PCT
+    100 - weaponsPct - CASE_JACKPOT_CHANCE_PCT * 2
   );
   const weightSum =
     CASE_FILLER_BD_V2.reduce((a, f) => a + f.weight, 0) || 1;
@@ -648,15 +641,8 @@ export async function buildFactionSadV2LootTable(): Promise<CaseLootEntry[]> {
     const pct = Math.round(((cashShare * f.weight) / weightSum) * 100) / 100;
     entries.push(fillerCashEntry("BD", f.id, f.amount, pct));
   }
-  entries.push(jackpot);
-  const sum = entries.reduce((a, e) => a + e.chancePct, 0);
-  const pad = entries
-    .filter((e) => e.kind === "currency" && isCaseFillerCash(e.itemId))
-    .sort((a, b) => b.chancePct - a.chancePct)[0];
-  if (pad && Math.abs(sum - 100) > 0.05) {
-    pad.chancePct = Math.round((pad.chancePct + (100 - sum)) * 100) / 100;
-  }
-  return entries.sort((a, b) => b.chancePct - a.chancePct);
+  entries.push(jackpotBd, jackpotBbc);
+  return pinJackpotChances(entries);
 }
 
 /**
