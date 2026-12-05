@@ -51,8 +51,8 @@ export const CASE_BOOST_KIND_PRICE: Record<
   Record<BoostPricedCaseId, number>
 > = {
   red: {
-    "bbc-urozhay": 7_500,
-    "bbc-ny2027": 12_500,
+    "bbc-urozhay": 15_000,
+    "bbc-ny2027": 25_000,
     "faction-sad": 20_000,
     "faction-sad-v2": 20_000,
   },

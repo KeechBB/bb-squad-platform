@@ -250,7 +250,7 @@ export const MARKET_CASES: MarketCaseDef[] = [
     blurb: "Серия I · общий ящик Сада за BB Coins",
     currency: "BBC",
     currencyLabel: "BBC",
-    price: 750,
+    price: 1500,
     image: "/market-cases/case-bbc-urozhay.jpg",
   },
   {
@@ -259,7 +259,7 @@ export const MARKET_CASES: MarketCaseDef[] = [
     blurb: "Новый год 2027 · BBC · джекпот BBC общий с другими кейсами",
     currency: "BBC",
     currencyLabel: "BBC",
-    price: 1250,
+    price: 2500,
     image: "/market-cases/case-bbc-ny2027.jpg?v=full2",
   },
 ];

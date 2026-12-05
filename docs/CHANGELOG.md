@@ -4,6 +4,12 @@
 
 Beta v1.3.157
 
+## v. 1.3.157 — 05.12.2026 · Кейсы BBC · цена ×2
+
+Кейсы за BBC подорожали вдвое: Первый Плод 750→1500, Новогодний 1250→2500. Красная кнопка тоже ×2 (15 000 / 25 000 BBC).
+
+Beta v.1.3.157
+
 ## v. 1.3.156 — 04.12.2026 · Лаг · warm-cron + ingest spam
 
 Снят минутный `warm-profile-views` (100%+ CPU, Prisma pool timeout). Warm home/public смягчён до */5. Ingest hits/roles: `createMany(skipDuplicates)` без per-row `prisma:error` (в логах было ~2.4M Unique constraint).
