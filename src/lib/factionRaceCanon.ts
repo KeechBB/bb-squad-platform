@@ -24,21 +24,18 @@ export const RACE_PENALTY_MIN_TRAIN_DAYS_WEEK = 2;
 export const RACE_FACTION_NAMES = ["Орда", "Улей", "Сброд", "Стая", "Табор"] as const;
 
 /**
- * Что идёт в прогресс гонки (сумма amount со знаком):
+ * Прогресс гонки (сумма amount со знаком):
  * + гринд, продажи игроков/маркета/аукциона, пассив базы,
- *   выигрыши/возвраты ставок, % по вкладу из казны;
- * − любые выводы из казны (ЗП, подарки, покупки, апгрейды, ставки…).
+ *   выигрыши/возвраты ночных ставок, % по вкладу из казны;
+ * − только: переводы с баланса фракции (вывод/подарок),
+ *   ночные ставки (проигрыш остаётся минусом; выигрыш/возврат возвращают),
+ *   зарплаты игроков.
  *
- * Исключения (не в фильтре):
- * - officer_deposit — переводы/взносы на счёт фракции в гонку не идут;
- * - base_upgrade — апгрейд базы не вычитает из гонки;
- * - admin_adjust — ручные правки;
- * - bank_deposit — вклад из казны не вычитаем (бабки остаются в гонке);
- * - bank_deposit_return — возврат тела вклада (без двойного плюса).
+ * Всё остальное (покупки игроков/маркета, аукцион-ставки, апгрейды,
+ * взносы на счёт, комиссии…) гонку не двигает минусом.
  *
- * Флип одного игрока (продажа → покупка) вычитается отдельно в
- * `netRaceProgressByFaction` / `factionRaceProgress.ts`.
- * Легион вне гонки — через listRacingFactions.
+ * Флип одного игрока (продажа → покупка) — продажа уходит из гонки
+ * (`factionRaceProgress.ts`). Легион вне гонки — listRacingFactions.
  */
 export const RACE_PROGRESS_BET_KINDS = [
   "night_bet",
@@ -46,17 +43,12 @@ export const RACE_PROGRESS_BET_KINDS = [
   "night_bet_refund",
 ] as const;
 
-/** Проводки, которые считаем в полоске гонки (со своим знаком amount). */
+/** Что реально суммируем в полоске (со знаком amount). */
 export const RACE_PROGRESS_KINDS = [
   "grind",
   "transfer_in",
-  "transfer_out",
   "auction_sale",
-  "auction_bid",
-  "auction_refund",
   "market_sell",
-  "market_buy",
-  "market_sell_refund",
   "base_vault",
   "night_bet",
   "night_bet_win",
@@ -64,14 +56,24 @@ export const RACE_PROGRESS_KINDS = [
   "officer_withdraw",
   "member_gift",
   "salary_out",
-  "listing_fee",
-  "contract_fee",
   "bank_deposit_interest",
+] as const;
+
+export const RACE_PROGRESS_KIND_SET = new Set<string>(RACE_PROGRESS_KINDS);
+
+/**
+ * Покупки игрока — не в сумме гонки, но нужны чтобы поймать флип
+ * (продажа → покупка того же → убрать продажу из прогресса).
+ */
+export const RACE_FLIP_EXTRA_KINDS = [
+  "transfer_out",
+  "auction_bid",
+  "auction_refund",
 ] as const;
 
 /** Продажа игрока — плюс в казну / гонку. */
 export const RACE_PLAYER_SALE_KINDS = new Set(["transfer_in", "auction_sale"]);
-/** Покупка игрока / ставки по лоту — минус (refund — плюс, неттит ставку). */
+/** Покупка игрока / ставки по лоту — для детекта флипа. */
 export const RACE_PLAYER_BUY_KINDS = new Set([
   "transfer_out",
   "auction_bid",
@@ -88,7 +90,7 @@ export type RaceLedgerSlim = {
   note: string | null;
 };
 
-/** Фильтр ledger для суммы прогресса гонки за окно. */
+/** Фильтр ledger: прогресс + extra для флипа. */
 export function raceProgressLedgerWhere(
   factionId: string | { in: string[] },
   start: Date,
@@ -97,7 +99,7 @@ export function raceProgressLedgerWhere(
   return {
     factionId,
     createdAt: { gte: start, lt: end },
-    kind: { in: [...RACE_PROGRESS_KINDS] },
+    kind: { in: [...RACE_PROGRESS_KINDS, ...RACE_FLIP_EXTRA_KINDS] },
   };
 }
 

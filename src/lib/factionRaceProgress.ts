@@ -5,6 +5,7 @@
 import { prisma } from "@/lib/prisma";
 import {
   raceProgressLedgerWhere,
+  RACE_PROGRESS_KIND_SET,
   RACE_PLAYER_BUY_KINDS,
   RACE_PLAYER_SALE_KINDS,
   type RaceLedgerSlim,
@@ -130,8 +131,8 @@ function playerKeyForEntry(
 }
 
 /**
- * Сумма прогресса по фракциям: все релевантные проводки,
- * минус полный флип (продажа + покупка одного игрока в окне).
+ * Сумма прогресса: только RACE_PROGRESS_KINDS;
+ * флип (продажа → покупка того же) убирает сумму продаж из гонки.
  */
 export function netRaceProgressByFaction(
   entries: RaceLedgerSlim[],
@@ -140,26 +141,26 @@ export function netRaceProgressByFaction(
   const sumBy = new Map<string, number>();
   type FlipAcc = {
     sales: number;
-    buys: number;
     hasBuyOrder: boolean;
   };
   const flip = new Map<string, FlipAcc>();
 
   for (const e of entries) {
-    sumBy.set(e.factionId, (sumBy.get(e.factionId) || 0) + e.amount);
+    if (RACE_PROGRESS_KIND_SET.has(e.kind)) {
+      sumBy.set(e.factionId, (sumBy.get(e.factionId) || 0) + e.amount);
+    }
 
     const playerId = playerKeyForEntry(e, auctionPlayerById);
     if (!playerId) continue;
     const key = `${e.factionId}\0${playerId}`;
     let acc = flip.get(key);
     if (!acc) {
-      acc = { sales: 0, buys: 0, hasBuyOrder: false };
+      acc = { sales: 0, hasBuyOrder: false };
       flip.set(key, acc);
     }
     if (RACE_PLAYER_SALE_KINDS.has(e.kind)) {
       acc.sales += e.amount;
     } else if (RACE_PLAYER_BUY_KINDS.has(e.kind)) {
-      acc.buys += e.amount;
       if (e.kind === "transfer_out" || e.kind === "auction_bid") {
         acc.hasBuyOrder = true;
       }
@@ -167,11 +168,10 @@ export function netRaceProgressByFaction(
   }
 
   for (const [key, acc] of flip) {
-    // Продали и потом купили того же — обе стороны уходят из гонки.
+    // Продали и купили того же — продажа уходит из гонки (покупка и так не в сумме).
     if (!(acc.sales > 0 && acc.hasBuyOrder)) continue;
     const factionId = key.split("\0")[0]!;
-    const remove = acc.sales + acc.buys;
-    sumBy.set(factionId, (sumBy.get(factionId) || 0) - remove);
+    sumBy.set(factionId, (sumBy.get(factionId) || 0) - acc.sales);
   }
 
   for (const [fid, v] of sumBy) {
