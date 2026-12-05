@@ -1,13 +1,6 @@
 "use client";
 
-import { Mountains_of_Christmas } from "next/font/google";
 import { BP_NY_SCHEDULE } from "@/lib/battlePassSchedule";
-
-const nyFestiveFont = Mountains_of_Christmas({
-  weight: ["400", "700"],
-  subsets: ["latin"],
-  display: "swap",
-});
 
 const SNOWFLAKES = Array.from({ length: 18 }, (_, i) => i);
 
@@ -19,7 +12,7 @@ export function Season3NySoonBanner({
 }) {
   return (
     <section
-      className={`bp-ny-soon ${nyFestiveFont.className}${className ? ` ${className}` : ""}`}
+      className={`bp-ny-soon${className ? ` ${className}` : ""}`}
       aria-label="Анонс Season 3 Happy New Year"
     >
       <div className="bp-ny-soon-garland" aria-hidden>

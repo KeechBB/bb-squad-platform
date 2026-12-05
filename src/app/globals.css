@@ -33014,6 +33014,7 @@ body:has(.faction-mgmt-denied-page) .site-footer {
 
 .bp-ny-soon-title {
   margin: 2px 0 0;
+  font-family: "Segoe Print", "Comic Sans MS", "Segoe UI", cursive, sans-serif;
   font-size: clamp(1.85rem, 4.2vw, 3rem);
   font-weight: 700;
   line-height: 1.05;
