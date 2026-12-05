@@ -245,8 +245,10 @@ export async function GET(req: Request) {
         }
       }
       const { panelkaTeamkillsForCard } = await import("@/lib/panelkaTeamkills");
+      const { getActiveBanForSteam } = await import("@/lib/panelkaVipBan");
       const key = url.searchParams.get("key") || "";
       const teamkills = panelkaTeamkillsForCard(steamId, key || null);
+      const activeBan = await getActiveBanForSteam(steamId).catch(() => null);
       return NextResponse.json({
         ok: true,
         profile,
@@ -258,6 +260,7 @@ export async function GET(req: Request) {
         chat: [],
         teamkills,
         punishments: [],
+        activeBan,
       });
     }
     // Slow: chat / punishments from server logs (RCON). Teamkills — disk cache.

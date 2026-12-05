@@ -184,6 +184,16 @@ type PunishmentRow = {
   source?: string;
 };
 
+type ActiveBanInfo = {
+  reason: string;
+  byNick: string | null;
+  duration: string | null;
+  forever: boolean;
+  endsAt: string | null;
+  termLabel: string;
+  bannedAt: string | null;
+};
+
 type ModAction = "team" | "kick" | "ban" | "unsquad" | "warn" | "camera" | null;
 
 type ServerMod = {
@@ -1593,6 +1603,7 @@ export function PlayerModModal({
   const [chat, setChat] = useState<ChatLine[]>([]);
   const [teamkills, setTeamkills] = useState<TeamKillRow[]>([]);
   const [punishments, setPunishments] = useState<PunishmentRow[]>([]);
+  const [activeBan, setActiveBan] = useState<ActiveBanInfo | null>(null);
   const [loadError, setLoadError] = useState("");
   const [loading, setLoading] = useState(true);
   const [historyLoading, setHistoryLoading] = useState(true);
@@ -1668,6 +1679,7 @@ export function PlayerModModal({
             notes?: PlayerMemoRow[];
             labels?: PlayerMemoRow[];
             teamkills?: TeamKillRow[];
+            activeBan?: ActiveBanInfo | null;
             error?: string;
           } | null;
           if (!res.ok || !data?.ok) {
@@ -1680,6 +1692,7 @@ export function PlayerModModal({
             if (data?.notes) setNotes(data.notes);
             if (data?.labels) setLabels(data.labels);
             if (data?.teamkills?.length) setTeamkills(data.teamkills);
+            if (data?.activeBan !== undefined) setActiveBan(data.activeBan);
             return;
           }
           setProfile(data.profile || null);
@@ -1687,6 +1700,7 @@ export function PlayerModModal({
           setNickHistory(data.nickHistory || []);
           setNotes(data.notes || []);
           setLabels(data.labels || []);
+          setActiveBan(data.activeBan || null);
           // Тимкилы с диска — сразу, без ожидания RCON history.
           if (data.teamkills) setTeamkills(data.teamkills);
         })
@@ -1771,6 +1785,7 @@ export function PlayerModModal({
     setChat([]);
     setTeamkills([]);
     setPunishments([]);
+    setActiveBan(null);
     setPb1Stats(null);
     setVisitHover(null);
     setNoteDraft("");
@@ -2003,6 +2018,22 @@ export function PlayerModModal({
             Закрыть
           </button>
         </header>
+
+        {activeBan ? (
+          <div className="panelka-ban-banner" role="status">
+            <p className="panelka-ban-banner-title">В БАНЕ</p>
+            <p className="panelka-ban-banner-reason">
+              {activeBan.reason || "причина не указана"}
+            </p>
+            <p className="panelka-ban-banner-meta">
+              {activeBan.termLabel}
+              {activeBan.byNick ? ` · выдал ${activeBan.byNick}` : ""}
+              {activeBan.duration && !activeBan.forever
+                ? ` · ${activeBan.duration}`
+                : ""}
+            </p>
+          </div>
+        ) : null}
 
         <div className="panelka-mod-profile">
           {loading && !pb1Stats ? (

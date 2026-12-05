@@ -878,6 +878,23 @@ export async function listServerBans(): Promise<BanRow[]> {
   });
 
   // Staff bans that never landed in Bans.cfg (RCON flake) — still show in table.
+  // Skip if штаб already wrote an unban audit after that ban stamp.
+  const unbanAudits = await prisma.panelkaBanAudit.findMany({
+    where: { action: "unban" },
+    orderBy: { createdAt: "desc" },
+    take: 3000,
+    select: { steamId: true, targetId: true, createdAt: true },
+  });
+  const unbanAfter = new Map<string, number>();
+  for (const u of unbanAudits) {
+    const ms = u.createdAt.getTime();
+    for (const key of [u.steamId, u.targetId]) {
+      if (!key || !STEAM_RE.test(key)) continue;
+      const prev = unbanAfter.get(key);
+      if (prev == null || ms > prev) unbanAfter.set(key, ms);
+    }
+  }
+
   const presentSteam = new Set(
     rows.map((r) => r.steamId).filter((s) => STEAM_RE.test(s))
   );
@@ -886,6 +903,9 @@ export async function listServerBans(): Promise<BanRow[]> {
     if (usedStaff.has(staffKey(h))) continue;
     const age = h.bannedAt ? Date.now() - Date.parse(h.bannedAt) : Infinity;
     if (!Number.isFinite(age) || age > 7 * 86_400_000) continue;
+    const banMs = h.bannedAt ? Date.parse(h.bannedAt) : 0;
+    const clearedAt = unbanAfter.get(h.steamId);
+    if (clearedAt != null && clearedAt >= banMs) continue;
     presentSteam.add(h.steamId);
     rows.push({
       id: h.steamId,
@@ -991,4 +1011,66 @@ export async function recordBanAudit(opts: {
       bySteamId: opts.bySteamId || null,
     },
   });
+}
+
+export type ActiveBanInfo = {
+  reason: string;
+  byNick: string | null;
+  duration: string | null;
+  forever: boolean;
+  endsAt: string | null;
+  termLabel: string;
+  bannedAt: string | null;
+};
+
+/**
+ * Active ban for player card — PanelkaBanAudit only (fast).
+ * Panel-issued bans always write audit; do not call bans-list here.
+ */
+export async function getActiveBanForSteam(
+  steamId: string
+): Promise<ActiveBanInfo | null> {
+  if (!STEAM_RE.test(steamId)) return null;
+  const now = Date.now();
+
+  const audits = await prisma.panelkaBanAudit.findMany({
+    where: {
+      OR: [{ steamId }, { targetId: steamId }],
+    },
+    orderBy: { createdAt: "desc" },
+    take: 40,
+  });
+  const latestBan = audits.find((r) => r.action === "ban");
+  if (!latestBan) return null;
+  const cleared = audits.find(
+    (r) =>
+      r.action === "unban" &&
+      r.createdAt.getTime() >= latestBan.createdAt.getTime()
+  );
+  if (cleared) return null;
+
+  const forever = Boolean(latestBan.forever);
+  const endsAtIso = latestBan.endsAt ? latestBan.endsAt.toISOString() : null;
+  const active =
+    forever ||
+    (latestBan.endsAt != null
+      ? latestBan.endsAt.getTime() > now
+      : Boolean(latestBan.duration));
+  if (!active) return null;
+
+  const reason = clean(latestBan.reason || "", 200);
+  return {
+    reason,
+    byNick: latestBan.byNick || null,
+    duration: latestBan.duration || null,
+    forever,
+    endsAt: endsAtIso,
+    termLabel: banTermLabel({
+      forever,
+      endsAt: endsAtIso,
+      duration: latestBan.duration || null,
+      comment: reason,
+    }),
+    bannedAt: latestBan.createdAt.toISOString(),
+  };
 }
