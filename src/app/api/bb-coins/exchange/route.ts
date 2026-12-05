@@ -7,10 +7,16 @@ import {
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: Request) {
   const gate = await requireMarketUser();
   if ("error" in gate) return gate.error;
-  const payload = await getFxExchangePayload(gate.user.id, gate.user.steamId);
+  const url = new URL(req.url);
+  const from = url.searchParams.get("from");
+  const to = url.searchParams.get("to");
+  const payload = await getFxExchangePayload(gate.user.id, gate.user.steamId, {
+    from,
+    to,
+  });
   return NextResponse.json({ ok: true, ...payload });
 }
 

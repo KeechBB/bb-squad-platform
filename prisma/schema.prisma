@@ -1870,6 +1870,19 @@ model FxRateSnapshot {
   @@index([createdAt])
 }
 
+/// Живой курс в коридоре 40–160: тянется к сжатому якорю масс, лимит хода за сутки.
+model FxRateState {
+  id          String   @id @default("global")
+  /// Текущий курс обменника (BBC за 1 $)
+  liveRate    Float
+  /// Якорь после сжатия в коридор
+  rawTarget   Float    @default(0)
+  /// День МСК, на который зафиксирован dayOpenRate
+  dayYmd      String
+  dayOpenRate Float
+  updatedAt   DateTime @updatedAt
+}
+
 /// Налог 5% с обменов валюты (отдельный счёт, не в массе курса).
 model FxTaxPool {
   id               String   @id @default("global")

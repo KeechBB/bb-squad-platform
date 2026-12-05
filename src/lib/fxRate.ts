@@ -1,11 +1,10 @@
 /**
  * Курс Черничный доллар ($) ↔ BBC.
- * База: при равных массах валют 1 $ = 20 BBC.
- * Дальше rate = 20 × (BBC_supply / BD_supply).
- * Масса = кэш (кошельки + казны) + касса банка + активы инвентаря
- * (нашивки/фоны/шрифты по цене продажи).
- * Keech не входит в массу (как в экономике маркета).
- * Налог 5% с обмена → касса банка (BankPool). FxTaxPool — счётчик для Keech.
+ * Сырой якорь масс: raw = 20 × (BBC_supply / BD_supply) при базе 20.
+ * Показ/обмен — живой курс в коридоре 40…160: сырой якорь сжимается к потолку,
+ * live тянется к цели, сутки ±FX_DAILY_MAX_MOVE, сделки чуть подталкивают.
+ * Масса = кэш + касса банка + активы инвентаря. Keech не в массе.
+ * Налог 5% с обмена → касса банка (BankPool).
  */
 import { prisma } from "@/lib/prisma";
 import { SITE_CREATOR_STEAM_ID } from "@/lib/profileBg";
@@ -25,8 +24,22 @@ import { MARKET_PATCH_IDS } from "@/lib/marketPatchIds";
 import { MARKET_BG_IDS } from "@/lib/marketBgIds";
 import { MARKET_FONT_IDS } from "@/lib/marketFontIds";
 
-/** Паритет масс → столько BBC за 1 $. */
+/** Паритет масс → сырой якорь до сжатия. */
 export const FX_BASE_RATE = 20;
+
+/** Коридор живого курса (BBC за 1 $). */
+export const FX_RATE_FLOOR = 40;
+export const FX_RATE_CEIL = 160;
+/** Мягкость сжатия сырого якоря к потолку (больше = дольше до потолка). */
+export const FX_BAND_SOFTNESS = 5;
+/** Доля разрыва к якорю, закрываемая за 1 час. */
+export const FX_PULL_PER_HOUR = 0.12;
+/** Макс. ход живого курса за календарные сутки (МСК), в BBC. */
+export const FX_DAILY_MAX_MOVE = 8;
+/** Объём обмена в BBC на ~1 пункт курса. */
+export const FX_NUDGE_BBC_PER_POINT = 50_000;
+/** Потолок толчка за одну сделку. */
+export const FX_NUDGE_MAX_PER_TRADE = 1.5;
 
 /** Налог с обмена (доля от суммы списания / конвертации). */
 export const FX_TAX_RATE = 0.05;
@@ -37,6 +50,7 @@ export const FX_SNAPSHOT_MIN_MS = 60 * 60 * 1000;
 /** Кэш массы — опрос обменника каждые ~4с не должен бить БД впустую. */
 const SUPPLY_CACHE_MS = 15_000;
 let supplyCache: { at: number; value: FxMoneySupply } | null = null;
+let snapshotBandMigrated = false;
 
 export type FxMoneySupply = {
   bbcSupply: number;
@@ -48,8 +62,12 @@ export type FxMoneySupply = {
   bdBank: number;
   bbcAssets: number;
   bdAssets: number;
-  /** BBC за 1 $ */
+  /** Живой курс обменника: BBC за 1 $ */
   rate: number;
+  /** Сырой якорь масс до сжатия */
+  rawRate: number;
+  /** Цель после сжатия в коридор */
+  targetRate: number;
 };
 
 export type FxHistoryPoint = {
@@ -63,19 +81,149 @@ function excludeKeech() {
   return { steamId: { not: SITE_CREATOR_STEAM_ID } } as const;
 }
 
-export function computeFxRate(bbcSupply: number, bdSupply: number): number {
+function roundFx(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+function clampFx(n: number, lo: number, hi: number): number {
+  return Math.min(hi, Math.max(lo, n));
+}
+
+function todayYmdMsk(d = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Moscow",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(d);
+}
+
+/** Сырой якорь масс (может быть >> 160). */
+export function computeRawFxRate(bbcSupply: number, bdSupply: number): number {
   const bbc = Math.max(0, Math.trunc(bbcSupply));
   const bd = Math.max(0, Math.trunc(bdSupply));
   if (bd <= 0) {
-    // нет долларов в обороте — курс «дорогой»
     return Math.max(FX_BASE_RATE, bbc > 0 ? FX_BASE_RATE * 10 : FX_BASE_RATE);
   }
   if (bbc <= 0) {
-    // нет BBC — доллар дешёвый относительно базы, но не ниже разумного пола
     return Math.max(1, FX_BASE_RATE * 0.1);
   }
-  const raw = FX_BASE_RATE * (bbc / bd);
-  return Math.round(raw * 100) / 100;
+  return roundFx(FX_BASE_RATE * (bbc / bd));
+}
+
+/**
+ * Сжатие сырого якоря в коридор 40…160.
+ * При паритете (~20) → около пола; при огромном перекосе BBC → асимптота к 160.
+ */
+export function compressFxTarget(raw: number): number {
+  const r = Math.max(0.01, Number(raw) || FX_BASE_RATE);
+  if (r <= FX_BASE_RATE) {
+    return FX_RATE_FLOOR;
+  }
+  const pressure = (r - FX_BASE_RATE) / FX_BASE_RATE;
+  const t = 1 - 1 / (1 + pressure / FX_BAND_SOFTNESS);
+  return roundFx(FX_RATE_FLOOR + (FX_RATE_CEIL - FX_RATE_FLOOR) * t);
+}
+
+/** @deprecated используйте computeRawFxRate + compressFxTarget / syncLiveFxRate */
+export function computeFxRate(bbcSupply: number, bdSupply: number): number {
+  return compressFxTarget(computeRawFxRate(bbcSupply, bdSupply));
+}
+
+export async function syncLiveFxRate(opts: {
+  target: number;
+  /** Подпись толчка сделки: + дороже $, − дешевле $ */
+  nudge?: number;
+}): Promise<{ liveRate: number; target: number; dayOpenRate: number }> {
+  const target = clampFx(
+    roundFx(opts.target),
+    FX_RATE_FLOOR,
+    FX_RATE_CEIL
+  );
+  const ymd = todayYmdMsk();
+  const nudge = Number(opts.nudge) || 0;
+
+  let state = await prisma.fxRateState.findUnique({ where: { id: "global" } });
+  if (!state) {
+    state = await prisma.fxRateState.create({
+      data: {
+        id: "global",
+        liveRate: target,
+        rawTarget: target,
+        dayYmd: ymd,
+        dayOpenRate: target,
+      },
+    });
+    return { liveRate: state.liveRate, target, dayOpenRate: state.dayOpenRate };
+  }
+
+  let live = Number(state.liveRate) || target;
+  let dayOpen = Number(state.dayOpenRate) || live;
+  let dayYmd = state.dayYmd || ymd;
+  if (dayYmd !== ymd) {
+    dayYmd = ymd;
+    dayOpen = live;
+  }
+
+  const hours = Math.max(
+    0,
+    (Date.now() - new Date(state.updatedAt).getTime()) / 3_600_000
+  );
+  if (hours > 0.002) {
+    const gap = target - live;
+    live += gap * Math.min(1, hours * FX_PULL_PER_HOUR);
+  }
+  if (nudge) {
+    live += clampFx(nudge, -FX_NUDGE_MAX_PER_TRADE, FX_NUDGE_MAX_PER_TRADE);
+  }
+
+  live = clampFx(live, FX_RATE_FLOOR, FX_RATE_CEIL);
+  const dayLo = Math.max(FX_RATE_FLOOR, dayOpen - FX_DAILY_MAX_MOVE);
+  const dayHi = Math.min(FX_RATE_CEIL, dayOpen + FX_DAILY_MAX_MOVE);
+  live = clampFx(roundFx(live), dayLo, dayHi);
+
+  const updated = await prisma.fxRateState.update({
+    where: { id: "global" },
+    data: {
+      liveRate: live,
+      rawTarget: target,
+      dayYmd,
+      dayOpenRate: roundFx(dayOpen),
+    },
+  });
+  return {
+    liveRate: updated.liveRate,
+    target,
+    dayOpenRate: updated.dayOpenRate,
+  };
+}
+
+function tradeNudgeBbcVolume(bbcVolume: number, direction: "bbc_to_bd" | "bd_to_bbc"): number {
+  const vol = Math.max(0, bbcVolume);
+  const pts = vol / FX_NUDGE_BBC_PER_POINT;
+  const signed = direction === "bbc_to_bd" ? pts : -pts;
+  return clampFx(signed, -FX_NUDGE_MAX_PER_TRADE, FX_NUDGE_MAX_PER_TRADE);
+}
+
+/** Разово сжать старые снимки > потолка в коридор (график без «космоса»). */
+async function migrateFxSnapshotsIntoBandOnce(): Promise<void> {
+  if (snapshotBandMigrated) return;
+  snapshotBandMigrated = true;
+  try {
+    const fat = await prisma.fxRateSnapshot.findMany({
+      where: { rate: { gt: FX_RATE_CEIL } },
+      select: { id: true, rate: true },
+      take: 5000,
+    });
+    for (const row of fat) {
+      await prisma.fxRateSnapshot.update({
+        where: { id: row.id },
+        data: { rate: compressFxTarget(row.rate) },
+      });
+    }
+  } catch {
+    snapshotBandMigrated = false;
+  }
 }
 
 /** Оценка инвентаря по цене продажи на центробанк (без Keech). */
@@ -151,11 +299,12 @@ async function inventoryAssetValue(): Promise<{ bbc: number; bd: number }> {
 }
 
 export async function readMoneySupply(
-  opts?: { force?: boolean }
+  opts?: { force?: boolean; nudge?: number }
 ): Promise<FxMoneySupply> {
   const now = Date.now();
   if (
     !opts?.force &&
+    !opts?.nudge &&
     supplyCache &&
     now - supplyCache.at < SUPPLY_CACHE_MS
   ) {
@@ -186,6 +335,12 @@ export async function readMoneySupply(
   const bdAssets = Math.max(0, assets.bd);
   const bbcSupply = bbcCash + bbcBank + bbcAssets;
   const bdSupply = bdCash + bdBank + bdAssets;
+  const rawRate = computeRawFxRate(bbcSupply, bdSupply);
+  const targetRate = compressFxTarget(rawRate);
+  const live = await syncLiveFxRate({
+    target: targetRate,
+    nudge: opts?.nudge,
+  });
   const value: FxMoneySupply = {
     bbcSupply,
     bdSupply,
@@ -195,7 +350,9 @@ export async function readMoneySupply(
     bdBank,
     bbcAssets,
     bdAssets,
-    rate: computeFxRate(bbcSupply, bdSupply),
+    rate: live.liveRate,
+    rawRate,
+    targetRate,
   };
   supplyCache = { at: now, value };
   return value;
@@ -205,9 +362,13 @@ export function invalidateFxSupplyCache() {
   supplyCache = null;
 }
 
-export async function ensureFxSnapshot(force = false): Promise<FxMoneySupply> {
+export async function ensureFxSnapshot(
+  force = false,
+  opts?: { nudge?: number }
+): Promise<FxMoneySupply> {
+  await migrateFxSnapshotsIntoBandOnce();
   if (force) invalidateFxSupplyCache();
-  const supply = await readMoneySupply({ force });
+  const supply = await readMoneySupply({ force, nudge: opts?.nudge });
   const last = await prisma.fxRateSnapshot.findFirst({
     orderBy: { createdAt: "desc" },
     select: { createdAt: true, rate: true },
@@ -229,11 +390,22 @@ export async function ensureFxSnapshot(force = false): Promise<FxMoneySupply> {
 }
 
 export async function listFxHistory(
-  limit = 96
+  opts?: { limit?: number; from?: string | null; to?: string | null }
 ): Promise<FxHistoryPoint[]> {
   await ensureFxSnapshot(false);
-  const take = Math.max(2, Math.min(400, limit));
+  const take = Math.max(2, Math.min(800, opts?.limit ?? 120));
+  const fromRaw = String(opts?.from || "").trim();
+  const toRaw = String(opts?.to || "").trim();
+  const createdAt: { gte?: Date; lte?: Date } = {};
+  if (/^\d{4}-\d{2}-\d{2}$/.test(fromRaw)) {
+    createdAt.gte = new Date(`${fromRaw}T00:00:00+03:00`);
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(toRaw)) {
+    createdAt.lte = new Date(`${toRaw}T23:59:59.999+03:00`);
+  }
+  const hasRange = Boolean(createdAt.gte || createdAt.lte);
   const newest = await prisma.fxRateSnapshot.findMany({
+    where: hasRange ? { createdAt } : undefined,
     orderBy: { createdAt: "desc" },
     take,
     select: {
@@ -244,7 +416,6 @@ export async function listFxHistory(
     },
   });
   const rows = newest.slice().reverse();
-  // если точек мало — добиваем текущим
   if (rows.length < 2) {
     const now = await readMoneySupply();
     const seedAt = new Date(Date.now() - 24 * 60 * 60 * 1000);
@@ -493,7 +664,9 @@ export async function exchangeCurrency(opts: {
       return { ok: false, error: "credit_bd" };
     }
     const taxPool = await creditFxTax({ bbc: taxBbc });
-    const after = await ensureFxSnapshot(true);
+    const after = await ensureFxSnapshot(true, {
+      nudge: tradeNudgeBbcVolume(exchangeBbc, "bbc_to_bd"),
+    });
     const actor = await prisma.user.findUnique({
       where: { id: opts.userId },
       select: { nick: true, steamName: true, steamId: true },
@@ -582,7 +755,9 @@ export async function exchangeCurrency(opts: {
     return { ok: false, error: "credit_bbc" };
   }
   const taxPool = await creditFxTax({ bd: taxBd });
-  const after = await ensureFxSnapshot(true);
+  const after = await ensureFxSnapshot(true, {
+    nudge: tradeNudgeBbcVolume(gotBbc + taxBd * supply.rate, "bd_to_bbc"),
+  });
   const actor = await prisma.user.findUnique({
     where: { id: opts.userId },
     select: { nick: true, steamName: true, steamId: true },
@@ -641,17 +816,26 @@ export async function exchangeCurrency(opts: {
   };
 }
 
-export async function getFxExchangePayload(userId: string, steamId?: string | null) {
+export async function getFxExchangePayload(
+  userId: string,
+  steamId?: string | null,
+  opts?: { from?: string | null; to?: string | null }
+) {
   const showTax = isBuiltinSuperAdmin(steamId);
   const [supply, history, bbcBalance, bdBalance, taxPool] = await Promise.all([
     ensureFxSnapshot(false),
-    listFxHistory(120),
+    listFxHistory({ limit: 240, from: opts?.from, to: opts?.to }),
     getBbCoinBalance(userId),
     getPersonalBdBalance(userId),
     showTax ? readFxTaxPool() : Promise.resolve(null),
   ]);
   return {
     rate: supply.rate,
+    rawRate: supply.rawRate,
+    targetRate: supply.targetRate,
+    rateFloor: FX_RATE_FLOOR,
+    rateCeil: FX_RATE_CEIL,
+    dailyMaxMove: FX_DAILY_MAX_MOVE,
     baseRate: FX_BASE_RATE,
     taxRate: FX_TAX_RATE,
     bbcSupply: supply.bbcSupply,
