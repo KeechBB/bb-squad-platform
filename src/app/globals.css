@@ -28427,6 +28427,21 @@ body:has(.faction-page) .site-footer {
   overflow: auto;
   text-align: left;
 }
+.market-fx-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  margin: 0 0 8px;
+}
+.market-fx-modal-head .market-wip-title {
+  margin: 0;
+  text-align: left;
+}
+.market-fx-help {
+  margin: 0 0 12px;
+}
 .market-fx-rate-head {
   display: grid;
   gap: 4px;

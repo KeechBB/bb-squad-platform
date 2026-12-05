@@ -26,6 +26,23 @@ function formatRate(n: number): string {
   });
 }
 
+const FX_HELP = {
+  plus: [
+    "Меняешь личные BBC ↔ $ в любой момент на площадке",
+    "Живой курс в коридоре 40–160 — не улетает в космос от массы BBC",
+    "Цель и сырой якорь масс видны под курсом — понятно, куда тянет рынок",
+    "График с датой/курсом по наведению и фильтр интервала (календарь, 7д / 30д)",
+    "Налог 5% идёт в кассу банка площадки",
+  ],
+  minus: [
+    "Налог 5% всегда сверху или из суммы — учитывай в котировке",
+    "За сутки курс сдвигается не больше ±8 — резкого «халявного» скачка не будет",
+    "Сырой якорь масс может быть 500+, но обмен идёт по живому курсу в коридоре",
+    "Крупный обмен чуть двигает курс против тебя на следующих сделках",
+    "Это не рубль и не ЦБ — только внутренняя экономика BB",
+  ],
+};
+
 function ymdMsk(d = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: "Europe/Moscow",
@@ -372,6 +389,7 @@ export function MarketCurrencyExchangeModal({
     "bbc_to_bd"
   );
   const [amountStr, setAmountStr] = useState("100");
+  const [helpOpen, setHelpOpen] = useState(false);
 
   const applyPayload = useCallback((data: Record<string, unknown>) => {
     setRate(Number(data.rate) || 40);
@@ -578,9 +596,41 @@ export function MarketCurrencyExchangeModal({
         aria-labelledby="market-fx-title"
         onClick={(e) => e.stopPropagation()}
       >
-        <p id="market-fx-title" className="market-wip-title">
-          Обмен валюты
-        </p>
+        <div className="market-fx-modal-head">
+          <p id="market-fx-title" className="market-wip-title">
+            Обмен валюты
+          </p>
+          <button
+            type="button"
+            className="market-bank-help-btn"
+            aria-label="Плюсы и минусы обмена валюты"
+            title="Плюсы и минусы"
+            onClick={() => setHelpOpen((v) => !v)}
+          >
+            ?
+          </button>
+        </div>
+
+        {helpOpen ? (
+          <div className="market-bank-help market-fx-help">
+            <div className="market-bank-help-col is-plus">
+              <h4>+</h4>
+              <ul>
+                {FX_HELP.plus.map((t) => (
+                  <li key={t}>{t}</li>
+                ))}
+              </ul>
+            </div>
+            <div className="market-bank-help-col is-minus">
+              <h4>−</h4>
+              <ul>
+                {FX_HELP.minus.map((t) => (
+                  <li key={t}>{t}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        ) : null}
 
         {loading ? (
           <p className="market-bd-buy-text muted">Загрузка курса…</p>
