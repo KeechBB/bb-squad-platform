@@ -26359,6 +26359,19 @@ body:has(.faction-page) .site-footer {
   background: rgba(8, 6, 4, 0.72);
   backdrop-filter: blur(4px);
 }
+.market-bank-rule-modal {
+  z-index: 120;
+}
+.market-bank-rule-dialog {
+  width: min(440px, 92vw);
+  text-align: center;
+}
+.market-bank-rule-body {
+  margin: 0;
+  line-height: 1.45;
+  color: #e8dcc0;
+  max-width: 36ch;
+}
 .market-wip-dialog {
   width: min(420px, 100%);
   padding: 28px 24px 22px;

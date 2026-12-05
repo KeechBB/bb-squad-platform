@@ -25,6 +25,86 @@ export const BANK_MISS_AUCTION_AFTER = 3;
 export const BANK_PAGE_SIZE = 10;
 /** Закрытые заявки/кредиты в истории: 7 дней, потом удаляются. */
 export const BANK_HISTORY_KEEP_DAYS = 7;
+/** Два кредита сразу — только если сумма всех открытых + нового < этого порога. */
+export const BANK_CREDIT_MULTI_SUM_LIMIT = 1_000_000;
+/** Свыше этой суммы нужна кредитная история (≥30 дней без просрочек). */
+export const BANK_CREDIT_HISTORY_AMOUNT = 5_000_000;
+/** Сколько дней пользоваться кредитом без просрочек, чтобы открыть сумму > 5 млн. */
+export const BANK_CREDIT_HISTORY_MIN_DAYS = 30;
+/** Жёсткий потолок своей суммы / пакета (с историей). */
+export const BANK_CREDIT_ABS_MAX = 10_000_000;
+
+const OPEN_CREDIT_STATUSES = ["pending", "offered", "active"] as const;
+
+export type BankCreditLimitError =
+  | "multi_max"
+  | "multi_large"
+  | "need_history"
+  | "amount";
+
+/** Кредитная история: любой кредит ≥30 дней без просрочек (active или paid). */
+export async function hasBankCreditHistory(userId: string): Promise<boolean> {
+  const rows = await prisma.bankCredit.findMany({
+    where: {
+      userId,
+      status: { in: ["active", "paid"] },
+      missedTotal: 0,
+      startedAt: { not: null },
+    },
+    select: {
+      status: true,
+      days: true,
+      startedAt: true,
+      updatedAt: true,
+      missedStreak: true,
+    },
+  });
+  const now = Date.now();
+  const minMs = BANK_CREDIT_HISTORY_MIN_DAYS * 24 * 3600 * 1000;
+  for (const r of rows) {
+    if (r.status === "active" && r.missedStreak > 0) continue;
+    const start = r.startedAt!.getTime();
+    const end = r.status === "paid" ? r.updatedAt.getTime() : now;
+    const livedMs = Math.max(0, end - start);
+    if (livedMs >= minMs) return true;
+    if (r.status === "paid" && r.days >= BANK_CREDIT_HISTORY_MIN_DAYS) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Лимиты параллельных кредитов и сумм >5 млн.
+ * openRows — уже открытые (pending/offered/active), без текущей заявки.
+ */
+export function evaluateCreditLimits(opts: {
+  amount: number;
+  openRows: Array<{ amount: number }>;
+  hasHistory: boolean;
+}): { ok: true } | { ok: false; error: BankCreditLimitError } {
+  const amount = Math.trunc(opts.amount);
+  if (amount < 1) return { ok: false, error: "amount" };
+  if (amount > BANK_CREDIT_ABS_MAX) return { ok: false, error: "amount" };
+  if (amount > BANK_CREDIT_HISTORY_AMOUNT && !opts.hasHistory) {
+    return { ok: false, error: "need_history" };
+  }
+  const open = opts.openRows;
+  if (open.length >= 2) return { ok: false, error: "multi_max" };
+  if (open.length >= 1) {
+    const existingSum = open.reduce((s, r) => s + Math.max(0, r.amount), 0);
+    const total = existingSum + amount;
+    // Второй кредит только если все суммы вместе строго меньше 1 млн.
+    if (
+      amount >= BANK_CREDIT_MULTI_SUM_LIMIT ||
+      existingSum >= BANK_CREDIT_MULTI_SUM_LIMIT ||
+      total >= BANK_CREDIT_MULTI_SUM_LIMIT
+    ) {
+      return { ok: false, error: "multi_large" };
+    }
+  }
+  return { ok: true };
+}
 
 function namesMatchBanker(names: Array<string | null | undefined>): boolean {
   return names.some(
@@ -307,16 +387,20 @@ export async function applyForCredit(opts: {
   if (amount < 1 || days < 1 || days > 365) {
     return { ok: false as const, error: "amount" };
   }
-  if (isCustom && amount > 5_000_000) {
-    return { ok: false as const, error: "amount" };
-  }
-  const open = await prisma.bankCredit.findFirst({
+  const openRows = await prisma.bankCredit.findMany({
     where: {
       userId: opts.userId,
-      status: { in: ["pending", "offered"] },
+      status: { in: [...OPEN_CREDIT_STATUSES] },
     },
+    select: { amount: true, status: true },
   });
-  if (open) return { ok: false as const, error: "pending" };
+  const hasHistory = await hasBankCreditHistory(opts.userId);
+  const limits = evaluateCreditLimits({
+    amount,
+    openRows,
+    hasHistory,
+  });
+  if (!limits.ok) return { ok: false as const, error: limits.error };
   const rule = byId || null;
   const ratePct = isCustom ? 0 : rule ? rule.percent : 0;
   const q = quoteCredit({ amount, days, ratePct });
@@ -467,6 +551,22 @@ async function activateApprovedCredit(opts: {
   notifyTitle: string;
 }) {
   const { row } = opts;
+  const otherOpen = await prisma.bankCredit.findMany({
+    where: {
+      userId: row.userId,
+      id: { not: row.id },
+      status: { in: [...OPEN_CREDIT_STATUSES] },
+    },
+    select: { amount: true },
+  });
+  const hasHistory = await hasBankCreditHistory(row.userId);
+  const limits = evaluateCreditLimits({
+    amount: row.amount,
+    openRows: otherOpen,
+    hasHistory,
+  });
+  if (!limits.ok) return { ok: false as const, error: limits.error };
+
   const out = await debitBank(row.currency as BankCurrency, row.amount);
   if (!out.ok) return out;
 
@@ -1033,10 +1133,18 @@ export async function purgeStaleBankHistory(now = new Date()) {
   const cutoff = new Date(
     now.getTime() - BANK_HISTORY_KEEP_DAYS * 24 * 3600 * 1000
   );
+  // paid ≥30 дней без просрочек — якорь кредитной истории, не трогаем.
   const credits = await prisma.bankCredit.deleteMany({
     where: {
       status: { in: ["rejected", "paid", "defaulted"] },
       updatedAt: { lt: cutoff },
+      NOT: {
+        AND: [
+          { status: "paid" },
+          { missedTotal: 0 },
+          { days: { gte: BANK_CREDIT_HISTORY_MIN_DAYS } },
+        ],
+      },
     },
   });
   const { purgeStaleDepositHistory } = await import("@/lib/bankDeposits");
@@ -1314,6 +1422,8 @@ export async function getBankPayload(opts: {
     listDepositLedger({ take: 150 }),
   ]);
 
+  const hasCreditHistory = await hasBankCreditHistory(opts.userId);
+
   return {
     pool: { bbc: pool.bbCoins, bd: pool.blueberryBalance },
     isBanker: banker,
@@ -1332,6 +1442,13 @@ export async function getBankPayload(opts: {
     borrowers,
     history: history.map((r) => mapRow(r)),
     historyKeepDays: BANK_HISTORY_KEEP_DAYS,
+    creditPolicy: {
+      multiSumLimit: BANK_CREDIT_MULTI_SUM_LIMIT,
+      historyAmount: BANK_CREDIT_HISTORY_AMOUNT,
+      historyMinDays: BANK_CREDIT_HISTORY_MIN_DAYS,
+      absMax: BANK_CREDIT_ABS_MAX,
+      hasHistory: hasCreditHistory,
+    },
     page,
     pageSize: take,
     total: historyTotal,

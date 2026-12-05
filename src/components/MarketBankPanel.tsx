@@ -127,6 +127,11 @@ function presetTitle(key: string) {
   return key;
 }
 
+const CREDIT_MULTI_SUM_LIMIT = 1_000_000;
+const CREDIT_HISTORY_AMOUNT = 5_000_000;
+const CREDIT_HISTORY_MIN_DAYS = 30;
+const CREDIT_ABS_MAX = 10_000_000;
+
 const CREDIT_HELP = {
   plus: [
     "Быстрые BBC или $ без ожидания зарплаты",
@@ -137,11 +142,33 @@ const CREDIT_HELP = {
   ],
   minus: [
     "Ежедневный платёж в 01:00 МСК (тело + % за весь срок)",
-    "Пока есть заявка или оффер — вторую подать нельзя",
+    "Два кредита сразу — только если сумма всех < 1 млн; от 1 млн — только один",
+    "Свыше 5 млн — нужна история: любой кредит ≥30 дней без просрочек",
     "Пропуски с казны → аукцион MEMBER фракции",
     "Пропуск $ у бойца → банкир может поставить «на счётчик» (ЗП → долг)",
     "% считается за весь срок, не «в день»",
   ],
+};
+
+const CREDIT_RULE_MODALS: Record<
+  "multi_large" | "multi_max" | "need_history",
+  { title: string; body: string }
+> = {
+  multi_large: {
+    title: "Два кредита и лимит 1 млн",
+    body:
+      "Нельзя держать два кредита, если сумма больше 1 млн. Два кредита сразу — только когда вместе они меньше 1 млн. Кредит от 1 млн — только один открытый.",
+  },
+  multi_max: {
+    title: "Уже два кредита",
+    body:
+      "Одновременно можно иметь максимум два кредита, и только если их сумма меньше 1 млн. Сначала погаси или дождись решения по текущим.",
+  },
+  need_history: {
+    title: "Нужна кредитная история",
+    body:
+      "Сумму больше 5 млн можно взять только после кредитной истории в банке: попользуйся любым кредитом больше 30 дней без просрочек. Потом лимит откроется.",
+  },
 };
 
 const DEPOSIT_HELP = {
@@ -207,6 +234,16 @@ export function MarketBankPanel() {
   const [rejectComment, setRejectComment] = useState("");
   const [offerPctById, setOfferPctById] = useState<Record<string, string>>({});
   const [reason, setReason] = useState<string | null>(null);
+  const [ruleBlock, setRuleBlock] = useState<
+    null | "multi_large" | "multi_max" | "need_history"
+  >(null);
+  const [creditPolicy, setCreditPolicy] = useState({
+    multiSumLimit: CREDIT_MULTI_SUM_LIMIT,
+    historyAmount: CREDIT_HISTORY_AMOUNT,
+    historyMinDays: CREDIT_HISTORY_MIN_DAYS,
+    absMax: CREDIT_ABS_MAX,
+    hasHistory: false,
+  });
   const [xferDir, setXferDir] = useState<"to_bank" | "from_bank">("to_bank");
   const [xferCur, setXferCur] = useState<Currency>("BBC");
   const [xferAmt, setXferAmt] = useState("");
@@ -274,6 +311,22 @@ export function MarketBankPanel() {
       setDepositLedger(
         Array.isArray(data.depositLedger) ? data.depositLedger : []
       );
+      const pol = data.creditPolicy as
+        | {
+            multiSumLimit?: number;
+            historyAmount?: number;
+            historyMinDays?: number;
+            absMax?: number;
+            hasHistory?: boolean;
+          }
+        | undefined;
+      setCreditPolicy({
+        multiSumLimit: Number(pol?.multiSumLimit) || CREDIT_MULTI_SUM_LIMIT,
+        historyAmount: Number(pol?.historyAmount) || CREDIT_HISTORY_AMOUNT,
+        historyMinDays: Number(pol?.historyMinDays) || CREDIT_HISTORY_MIN_DAYS,
+        absMax: Number(pol?.absMax) || CREDIT_ABS_MAX,
+        hasHistory: Boolean(pol?.hasHistory),
+      });
     } catch {
       setErr("Сеть недоступна");
     } finally {
@@ -392,6 +445,14 @@ export function MarketBankPanel() {
       const data = await res.json();
       if (!res.ok || !data.ok) {
         const e = String(data.error || "");
+        if (
+          e === "multi_large" ||
+          e === "multi_max" ||
+          e === "need_history"
+        ) {
+          setRuleBlock(e);
+          return false;
+        }
         setErr(
           e === "pending"
             ? "У тебя уже есть заявка или оффер на рассмотрении"
@@ -418,7 +479,7 @@ export function MarketBankPanel() {
                                 : e === "preset"
                                   ? "Выбери пресет вклада"
                                   : e === "amount"
-                                    ? "Сумма вне диапазона пресета"
+                                    ? "Сумма вне диапазона или выше лимита"
                                     : e === "treasury_low"
                                       ? "В казне фракции не хватает $"
                                       : e === "treasury_bbc"
@@ -1131,6 +1192,35 @@ export function MarketBankPanel() {
         </div>
       ) : null}
 
+      {ruleBlock ? (
+        <div
+          className="market-wip-modal market-bank-rule-modal"
+          onClick={() => setRuleBlock(null)}
+        >
+          <div
+            className="market-wip-dialog market-bank-rule-dialog"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="bank-rule-title"
+          >
+            <p className="market-wip-title" id="bank-rule-title">
+              {CREDIT_RULE_MODALS[ruleBlock].title}
+            </p>
+            <p className="market-bd-buy-text market-bank-rule-body">
+              {CREDIT_RULE_MODALS[ruleBlock].body}
+            </p>
+            <button
+              type="button"
+              className="btn primary"
+              onClick={() => setRuleBlock(null)}
+            >
+              Понятно
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       {modal === "credit" ? (
         <div className="market-wip-modal" onClick={() => setModal(null)}>
           <div
@@ -1331,6 +1421,41 @@ export function MarketBankPanel() {
                   days < 1
                 }
                 onClick={async () => {
+                  const openMine = mine.filter((c) =>
+                    ["pending", "offered", "active"].includes(c.status)
+                  );
+                  const existingSum = openMine.reduce(
+                    (s, c) => s + Math.max(0, c.amount),
+                    0
+                  );
+                  if (openMine.length >= 2) {
+                    setRuleBlock("multi_max");
+                    return;
+                  }
+                  if (openMine.length >= 1) {
+                    const total = existingSum + amount;
+                    if (
+                      amount >= creditPolicy.multiSumLimit ||
+                      existingSum >= creditPolicy.multiSumLimit ||
+                      total >= creditPolicy.multiSumLimit
+                    ) {
+                      setRuleBlock("multi_large");
+                      return;
+                    }
+                  }
+                  if (
+                    amount > creditPolicy.historyAmount &&
+                    !creditPolicy.hasHistory
+                  ) {
+                    setRuleBlock("need_history");
+                    return;
+                  }
+                  if (amount > creditPolicy.absMax) {
+                    setErr(
+                      `Максимум ${money(creditPolicy.absMax)} за один кредит`
+                    );
+                    return;
+                  }
                   const ok = await post({
                     action: "apply",
                     currency: activeCurrency,
