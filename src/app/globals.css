@@ -28421,9 +28421,9 @@ body:has(.faction-page) .site-footer {
   gap: 8px;
 }
 .market-fx-dialog {
-  max-width: 960px;
-  width: min(960px, 96vw);
-  max-height: min(94vh, 980px);
+  max-width: 980px;
+  width: min(980px, 96vw);
+  max-height: min(96vh, 1100px);
   overflow: auto;
   text-align: left;
 }
@@ -28445,8 +28445,8 @@ body:has(.faction-page) .site-footer {
 }
 .market-fx-chart-block {
   display: grid;
-  gap: 8px;
-  margin: 0 0 14px;
+  gap: 10px;
+  margin: 0 0 16px;
 }
 .market-fx-chart-toolbar {
   display: flex;
@@ -28454,6 +28454,8 @@ body:has(.faction-page) .site-footer {
   align-items: center;
   justify-content: space-between;
   gap: 8px 12px;
+  position: relative;
+  z-index: 2;
 }
 .market-fx-chart-title {
   font-size: 0.85rem;
@@ -28501,10 +28503,11 @@ body:has(.faction-page) .site-footer {
 .market-fx-chart-wrap {
   position: relative;
   width: 100%;
+  min-height: 320px;
   background: rgba(8, 15, 28, 0.65);
   border: 1px solid rgba(125, 211, 252, 0.18);
   border-radius: 12px;
-  overflow: hidden;
+  overflow: visible;
   touch-action: pan-y;
 }
 .market-fx-chart {
@@ -28512,13 +28515,13 @@ body:has(.faction-page) .site-footer {
   height: auto;
   display: block;
   margin: 0;
-  min-height: 240px;
+  min-height: 320px;
 }
 .market-fx-chart-tip {
   position: absolute;
   transform: translate(-50%, -110%);
   pointer-events: none;
-  z-index: 2;
+  z-index: 3;
   display: grid;
   gap: 2px;
   min-width: 140px;

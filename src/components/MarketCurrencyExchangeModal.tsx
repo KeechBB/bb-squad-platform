@@ -88,7 +88,7 @@ function FxRateChart({
       const r = el.getBoundingClientRect();
       setSize({
         w: Math.max(320, Math.floor(r.width)),
-        h: Math.max(240, Math.min(360, Math.floor(r.width * 0.36))),
+        h: Math.max(320, Math.min(420, Math.floor(r.width * 0.48))),
       });
     };
     apply();
@@ -99,13 +99,17 @@ function FxRateChart({
 
   const w = size.w;
   const h = size.h;
-  const pad = { t: 18, r: 16, b: 36, l: 52 };
+  const pad = { t: 28, r: 16, b: 40, l: 52 };
   const pts = history.length
     ? history
     : [{ at: new Date().toISOString(), rate: 40, bbcSupply: 0, bdSupply: 0 }];
   const rates = pts.map((p) => p.rate);
-  const minR = Math.min(...rates);
-  const maxR = Math.max(...rates);
+  const minRaw = Math.min(...rates);
+  const maxRaw = Math.max(...rates);
+  // Запас сверху/снизу, чтобы линия и точка не прилипали к краю.
+  const padR = Math.max(1.5, (maxRaw - minRaw) * 0.12, maxRaw * 0.02);
+  const minR = minRaw - padR;
+  const maxR = maxRaw + padR;
   const span = Math.max(0.01, maxR - minR);
   const innerW = w - pad.l - pad.r;
   const innerH = h - pad.t - pad.b;
