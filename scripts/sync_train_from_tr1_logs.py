@@ -1348,7 +1348,28 @@ def _write_players_doc(mid: str, players_doc: dict) -> Path:
         raise RuntimeError(f"players write invalid: {path}")
     # Одинаковые ники (angel) → Steam + клан-тег на табло, не одна склеенная строка.
     _heal_angel_scoreboard(mid)
+    # Тренировки: всегда блок balance (Steam Squad hours) в players JSON.
+    _enrich_train_steam_balance(path, mid)
     return path
+
+
+def _enrich_train_steam_balance(path: Path, mid: str) -> None:
+    """Пишет balance + steamHours. Ошибка Steam не ломает sync катки."""
+    try:
+        import match_steam_balance as MSB  # noqa: WPS433
+
+        key = MSB.load_steam_key()
+        if not key:
+            print(f"balance skip {mid}: no STEAM_API_KEY", flush=True)
+            return
+        info = MSB.enrich_doc(path, key)
+        print(
+            f"balance OK {mid}: A={info.get('a')} B={info.get('b')} "
+            f"known={info.get('aKnown')}/{info.get('bKnown')}",
+            flush=True,
+        )
+    except Exception as e:
+        print(f"balance skip {mid}: {e}", flush=True)
 
 
 def rebuild_players_doc_from_log(
