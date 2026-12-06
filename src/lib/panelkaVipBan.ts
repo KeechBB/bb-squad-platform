@@ -491,6 +491,12 @@ export async function syncMissingVipsToCfg(): Promise<number> {
   return n;
 }
 
+/**
+ * Выдача / перевыдача VIP без дырки в cfg и без урезания оплаченного срока:
+ * — активный грант обновляется на месте (не revoke→create);
+ * — forever сохраняется; иначе endsAt = max(старый, новый);
+ * — startsAt не сдвигается вперёд у уже активного.
+ */
 export async function grantPublicVip(opts: {
   steamId: string;
   nick?: string;
@@ -506,62 +512,95 @@ export async function grantPublicVip(opts: {
   if (!opts.forever && (!opts.endsAt || opts.endsAt.getTime() <= opts.startsAt.getTime())) {
     return { ok: false, error: "дата «до» должна быть позже «от»" };
   }
-  const until = opts.forever
-    ? "forever"
-    : opts.endsAt!.toISOString().slice(0, 10);
-  const granted = opts.startsAt.toISOString().slice(0, 19);
-  // DB only after Admins.cfg really has QueuePriority for this Steam
+
+  const existing = await prisma.panelkaVipGrant.findFirst({
+    where: { steamId: opts.steamId, active: true },
+    orderBy: { createdAt: "desc" },
+  });
+
+  const forever = Boolean(opts.forever || existing?.forever);
+  let startsAt = opts.startsAt;
+  let endsAt: Date | null = forever ? null : opts.endsAt;
+  if (existing) {
+    if (existing.startsAt.getTime() < startsAt.getTime()) {
+      startsAt = existing.startsAt;
+    }
+    if (!forever) {
+      const prevEnd = existing.endsAt?.getTime() ?? 0;
+      const nextEnd = endsAt?.getTime() ?? 0;
+      if (prevEnd > nextEnd) {
+        endsAt = existing.endsAt;
+      }
+    }
+  }
+
+  if (!forever && (!endsAt || endsAt.getTime() <= Date.now())) {
+    return { ok: false, error: "дата «до» должна быть в будущем" };
+  }
+
+  const byNick = clean(opts.byNick, 32) || "штаб";
+  const nick = clean(opts.nick || existing?.nick || "", 48) || null;
+  const note =
+    clean(opts.note || "", 200) ||
+    clean(existing?.note || "", 200) ||
+    null;
+  const until = forever ? "forever" : endsAt!.toISOString().slice(0, 10);
+  const granted = startsAt.toISOString().slice(0, 19);
+
+  // Сначала cfg — VIP не пропадает ни на секунду при перевыдаче
   const written = await writeVipToAdminsCfg({
     steamId: opts.steamId,
-    byNick: clean(opts.byNick, 32) || "штаб",
+    byNick,
     until,
     granted,
-    note: clean(opts.note || "", 120),
+    note: clean(note || "", 120),
   });
   if (!written.ok) return written;
 
-  // deactivate previous active grants for same steam
-  await prisma.panelkaVipGrant.updateMany({
-    where: { steamId: opts.steamId, active: true },
-    data: {
-      active: false,
-      revokedAt: new Date(),
-      revokedByNick: opts.byNick,
-    },
-  });
-  await prisma.panelkaVipGrant.create({
-    data: {
-      steamId: opts.steamId,
-      nick: clean(opts.nick || "", 48) || null,
-      startsAt: opts.startsAt,
-      endsAt: opts.forever ? null : opts.endsAt,
-      forever: opts.forever,
-      byNick: clean(opts.byNick, 32) || "штаб",
-      bySteamId: opts.bySteamId || null,
-      byUserId: opts.byUserId || null,
-      note: clean(opts.note || "", 200) || null,
-      active: true,
-    },
-  });
-  // Post-grant cfg health check (VIP line + recent bans/cameras spot)
+  if (existing) {
+    await prisma.panelkaVipGrant.update({
+      where: { id: existing.id },
+      data: {
+        nick,
+        startsAt,
+        endsAt: forever ? null : endsAt,
+        forever,
+        byNick,
+        bySteamId: opts.bySteamId || existing.bySteamId,
+        byUserId: opts.byUserId || existing.byUserId,
+        note,
+        active: true,
+        revokedAt: null,
+        revokedByNick: null,
+      },
+    });
+  } else {
+    await prisma.panelkaVipGrant.create({
+      data: {
+        steamId: opts.steamId,
+        nick,
+        startsAt,
+        endsAt: forever ? null : endsAt,
+        forever,
+        byNick,
+        bySteamId: opts.bySteamId || null,
+        byUserId: opts.byUserId || null,
+        note,
+        active: true,
+      },
+    });
+  }
+
+  // Проверка cfg — мягкая: VIP уже в Admins.cfg / БД, ошибка verify не должна
+  // заставлять штаб жать «снять» / выдавать заново и рвать оплаченный срок.
   try {
     const { verifyPanelkaCfgs } = await import("@/lib/panelkaCfgVerify");
     const check = await verifyPanelkaCfgs({ focusSteamId: opts.steamId, kind: "vip" });
     if (!check.ok) {
-      console.error("[panelka] VIP cfg verify failed", check);
-      return {
-        ok: false,
-        error:
-          check.error ||
-          "VIP записан, но проверка cfg не прошла — смотри Admins.cfg",
-      };
+      console.error("[panelka] VIP cfg verify soft-fail (grant kept)", check);
     }
   } catch (err) {
-    console.error("[panelka] VIP cfg verify error", err);
-    return {
-      ok: false,
-      error: "VIP записан, но скрипт проверки cfg упал",
-    };
+    console.error("[panelka] VIP cfg verify error (grant kept)", err);
   }
   return { ok: true };
 }
