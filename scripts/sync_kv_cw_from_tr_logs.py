@@ -28,6 +28,7 @@ from sync_train_from_tr1_logs import (  # noqa: E402
     agg_players,
     bump_cache_bust,
     load_aliases,
+    prepare_angel_split_roster,
     _load_collector_env,
     layer_mode,
     _map_stem,
@@ -347,9 +348,16 @@ def load_cw_slots() -> list[dict]:
             data = json.loads(path.read_text(encoding="utf-8"))
         except Exception:
             continue
-        month = str(data.get("month") or path.stem)
+        # Canon: "2026-11". Also accept {year:2026, month:12} (Dec 2026 booking form).
+        month_raw = data.get("month") if data.get("month") is not None else path.stem
         try:
-            y, mo = map(int, month.split("-")[:2])
+            if isinstance(month_raw, int):
+                y = int(data.get("year") or str(path.stem).split("-")[0])
+                mo = int(month_raw)
+                month = f"{y:04d}-{mo:02d}"
+            else:
+                month = str(month_raw).strip()
+                y, mo = map(int, month.split("-")[:2])
         except Exception:
             continue
         for m in data.get("matches") or []:
@@ -825,7 +833,20 @@ def process_slot(
         wounds = R.wounds_in_window(idx, m["start"], m["end"], steam, aliases)
         revives = R.revives_in_window(idx, m["start"], m["end"])
         disp = {R.canon_key(n, aliases): n for n in steam.values()}
-        team_a, team_b = agg_players(dies, wounds, revives, teams, disp)
+        # Два angel (BB / 〔 A 〕) — иначе оба выпадают без team или склеиваются.
+        prepare_angel_split_roster(
+            idx=idx,
+            dies=dies,
+            wounds=wounds,
+            revives=revives,
+            teams=teams,
+            disp=disp,
+            aliases=aliases,
+            steam_to_nick=steam,
+        )
+        team_a, team_b = agg_players(
+            dies, wounds, revives, teams, disp, aliases=aliases
+        )
 
         start_msk = m["start"].astimezone(R.MSK)
         match_date = start_msk.strftime("%Y-%m-%d")
@@ -870,8 +891,37 @@ def process_slot(
             )
             continue
         rounds.append(m)
+
+        def _public_cw_row(r: dict) -> dict:
+            # Обычным строкам steam не нужен; angel-близнецам — да (развести BB / 〔 A 〕).
+            if r.get("angelSteamSplit") or str(r.get("steamId") or "") in {
+                "76561198941350361",
+                "76561198730638062",
+                "76561198421145708",
+            }:
+                keep = {
+                    k: v
+                    for k, v in r.items()
+                    if k
+                    in (
+                        "nick",
+                        "res",
+                        "nok",
+                        "kills",
+                        "deaths",
+                        "dmg",
+                        "vehicleKills",
+                        "steamId",
+                        "clanTag",
+                        "siteNick",
+                        "angelSteamSplit",
+                    )
+                }
+                return keep
+            return {k: v for k, v in r.items() if k != "steamId"}
+
         # strip steam from public CW json? keep for clan ingest; remove from file later
-        bb_rounds.append([{k: v for k, v in r.items() if k != "steamId"} for r in bb_rows])
+        bb_rounds.append([_public_cw_row(r) for r in bb_rows])
         opp_rounds.append(opp_rows)  # keep steam for API
         if bb_is_team_a:
             bt, ot = int(m.get("score1") or 0), int(m.get("score2") or 0)
