@@ -14257,6 +14257,15 @@ body:has(.home-page) {
   font-weight: 600;
 }
 
+.clan-join-blocked {
+  margin: 0;
+  max-width: 36rem;
+  line-height: 1.45;
+  color: #f87171;
+  font-size: 1rem;
+  font-weight: 650;
+}
+
 .clan-title-list {
   list-style: none;
   margin: 12px 0 0;

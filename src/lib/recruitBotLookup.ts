@@ -45,6 +45,23 @@ export function hasNormalTgUsername(raw: string | null | undefined): boolean {
   return /^[A-Za-z0-9_]+$/.test(u);
 }
 
+/** Анкета одобрена кадровиком в боте (шаг site / subs / done). */
+export function isRecruitBotApproved(dossier: RecruitDossier | null): boolean {
+  if (!dossier) return false;
+  const step = String(dossier.step || "")
+    .trim()
+    .toLowerCase();
+  if (step === "site" || step === "subs" || step === "done") return true;
+  return Boolean(dossier.acceptedAt && String(dossier.acceptedAt).trim());
+}
+
+/** Одобрена ли анкета recruit-bot для этого Steam ID. */
+export function isSteamRecruitBotApproved(steamId: string | null | undefined): boolean {
+  const steam = String(steamId || "").trim();
+  if (!steam) return false;
+  return isRecruitBotApproved(loadRecruitDossierBySteam(steam));
+}
+
 export function loadRecruitDossierBySteam(
   steamId: string
 ): RecruitDossier | null {

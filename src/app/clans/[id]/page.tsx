@@ -24,6 +24,7 @@ import {
 } from "@/lib/titles";
 import { listPendingForClan } from "@/lib/opponentClan";
 import { GuestSteamGate } from "@/components/GuestSteamGate";
+import { isSteamRecruitBotApproved } from "@/lib/recruitBotLookup";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -213,13 +214,17 @@ export default async function ClanPage({ params }: Props) {
   // external-кланы не распускаем с сайта; заявки — через приглашение главы
   const canDisband =
     effectiveRole && !clan.isExternal ? canDeleteClan(effectiveRole) : false;
+  const bbRecruitApproved = isBbClan
+    ? isSteamRecruitBotApproved(session?.user?.steamId)
+    : true;
   const canApply =
     Boolean(session?.user?.steamId) &&
     Boolean(session?.user?.profileComplete) &&
     myRole == null &&
     !platformOwnerAccess &&
     !inOtherClan &&
-    !clan.isExternal;
+    !clan.isExternal &&
+    bbRecruitApproved;
   const showVipCol =
     (await clanAllowsVipGrants(clan.tag)) && canGrantClanVip(effectiveRole);
 
@@ -298,6 +303,7 @@ export default async function ClanPage({ params }: Props) {
         canDisband={canDisband}
         canEditClanProfile={canEditClanProfile}
         canApply={canApply}
+        bbRecruitApproved={bbRecruitApproved}
         inOtherClan={inOtherClan}
         isLoggedIn={Boolean(session?.user?.steamId)}
         profileComplete={Boolean(session?.user?.profileComplete)}

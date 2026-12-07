@@ -113,6 +113,8 @@ type Props = {
   canDisband: boolean;
   canEditClanProfile: boolean;
   canApply: boolean;
+  /** BB: анкета одобрена в recruit-bot (site/subs/done). Для чужих кланов true. */
+  bbRecruitApproved?: boolean;
   inOtherClan: boolean;
   isLoggedIn: boolean;
   profileComplete: boolean;
@@ -158,6 +160,7 @@ export function ClanDetailClient({
   canDisband: initialCanDisband,
   canEditClanProfile = false,
   canApply: initialCanApply,
+  bbRecruitApproved = true,
   inOtherClan,
   isLoggedIn,
   profileComplete,
@@ -169,6 +172,8 @@ export function ClanDetailClient({
 }: Props) {
   const router = useRouter();
   const [tab, setTab] = useState<Tab>(() => readClanTab());
+  const isBbClan =
+    !clan.isExternal && clan.tag.trim().toUpperCase() === "BB";
 
   function goTab(next: Tab) {
     setTab(next);
@@ -637,6 +642,12 @@ export function ClanDetailClient({
   async function applyToClan() {
     setError("");
     setOk("");
+    if (isBbClan && !bbRecruitApproved) {
+      setError(
+        "Подать заявку в BlackBerry можно только после одобрения анкеты в Telegram-боте набора."
+      );
+      return;
+    }
     setLoading(true);
     try {
       const res = await fetch(`/api/clans/${clan.id}/join-requests`, {
@@ -867,6 +878,11 @@ export function ClanDetailClient({
                     Отменить
                   </button>
                 </div>
+              ) : isBbClan && !bbRecruitApproved ? (
+                <p className="clan-join-blocked">
+                  Подать заявку можно только после одобрения анкеты в
+                  Telegram-боте набора BlackBerry.
+                </p>
               ) : canApply ? (
                 <button
                   type="button"
@@ -877,6 +893,8 @@ export function ClanDetailClient({
                   Подать заявку
                 </button>
               ) : null}
+              {error ? <p className="error">{error}</p> : null}
+              {ok ? <p className="ok">{ok}</p> : null}
             </div>
           )}
         </div>

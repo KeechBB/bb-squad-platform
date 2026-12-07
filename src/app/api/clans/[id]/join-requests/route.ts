@@ -8,8 +8,12 @@ import { canReviewClanJoinRequests } from "@/lib/titles";
 import { clanLiveChannel, livePublish, userLiveChannel } from "@/lib/liveBus";
 import { personLabel, writeActionLog } from "@/lib/actionLog";
 import { syncSoloSince } from "@/lib/soloClan";
+import { isSteamRecruitBotApproved } from "@/lib/recruitBotLookup";
 
 export const runtime = "nodejs";
+
+const BB_JOIN_NEED_BOT =
+  "Подать заявку в BlackBerry можно только после одобрения анкеты в Telegram-боте набора.";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -86,21 +90,17 @@ export async function POST(_req: Request, ctx: Ctx) {
   if (!clan) {
     return NextResponse.json({ error: "Клан не найден" }, { status: 404 });
   }
-  if (!clan.isExternal && clan.tag.trim().toUpperCase() === "BB") {
-    return NextResponse.json(
-      {
-        error:
-          "В BlackBerry набор только через Discord (вводный брифинг). Заявки с сайта не принимаем.",
-      },
-      { status: 403 }
-    );
-  }
-
   const me = await prisma.user.findUnique({
     where: { steamId: session.user.steamId },
   });
   if (!me) {
     return NextResponse.json({ error: "Не найден" }, { status: 404 });
+  }
+
+  if (!clan.isExternal && clan.tag.trim().toUpperCase() === "BB") {
+    if (!isSteamRecruitBotApproved(me.steamId)) {
+      return NextResponse.json({ error: BB_JOIN_NEED_BOT }, { status: 403 });
+    }
   }
 
   const alreadyHere = await prisma.clanMember.findUnique({
