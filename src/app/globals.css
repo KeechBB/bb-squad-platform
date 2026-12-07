@@ -34612,7 +34612,7 @@ body.cwf-open {
   }
 }
 
-/* ——— Нора: фреска сада + окно логотипа + состав ——— */
+/* ——— Бездна/Нора: логотип без рамок + менеджмент ——— */
 .faction-page--nora {
   --nora-hero-w: 80%;
 }
@@ -34621,36 +34621,6 @@ body.cwf-open {
   isolation: isolate;
   overflow: hidden;
   border-radius: 14px;
-}
-
-.nora-hero {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: var(--nora-hero-w);
-  z-index: 0;
-  pointer-events: none;
-  overflow: hidden;
-  border-radius: 14px 0 0 14px;
-}
-
-.nora-hero-fresco {
-  position: absolute;
-  inset: 0;
-  background-image: url("/profile-bgs/bezdna-orchard-fresco-4k.jpg");
-  background-size: cover;
-  background-position: center 42%;
-  background-repeat: no-repeat;
-  transform: scale(1.02);
-  filter: saturate(1.08) contrast(1.04);
-}
-
-.nora-hero-fresco::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background:
-    linear-gradient(90deg, rgba(8, 6, 14, 0.18) 0%, transparent 18%, transparent 78%, rgba(8, 6, 14, 0.55) 100%),
-    linear-gradient(180deg, rgba(8, 6, 14, 0.22) 0%, transparent 28%, transparent 72%, rgba(8, 6, 14, 0.35) 100%);
 }
 
 .faction-page--nora .faction-pane {
@@ -34662,13 +34632,22 @@ body.cwf-open {
 }
 
 .faction-page--nora .faction-pane-brand {
-  padding: 10px;
-  background: rgba(10, 8, 18, 0.55);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+  padding: 0;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  outline: none;
+}
+
+.faction-page--nora.is-placing .faction-pane-brand {
+  outline: 1px dashed rgba(167, 139, 250, 0.75);
 }
 
 .faction-page--nora .faction-pane-brand .faction-pane-body {
   overflow: hidden;
+  padding: 0;
 }
 
 .faction-page--nora .nora-logo-pane {
@@ -34678,11 +34657,16 @@ body.cwf-open {
   display: flex;
   align-items: center;
   justify-content: center;
+  background: transparent;
 }
 
 .faction-page--nora .nora-logo-pane .faction-logo--fill {
   mix-blend-mode: normal;
   object-fit: contain;
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0;
+  box-shadow: none;
 }
 
 .faction-page--nora .faction-pane-controls {
@@ -34707,17 +34691,46 @@ body.cwf-open {
   justify-content: center;
   text-align: center;
   margin: 0;
-  min-height: 40px;
+  min-height: 44px;
+}
+
+.faction-page--nora .nora-mgmt-btn.admin-tab.faction-mgmt-tab {
+  border: 1px solid rgba(253, 224, 71, 0.95);
+  color: #fffbeb;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-shadow: 0 0 14px rgba(250, 204, 21, 0.65);
+  background:
+    linear-gradient(
+      120deg,
+      rgba(234, 88, 12, 0.95) 0%,
+      rgba(249, 115, 22, 0.88) 28%,
+      rgba(250, 204, 21, 0.78) 50%,
+      rgba(249, 115, 22, 0.88) 72%,
+      rgba(234, 88, 12, 0.95) 100%
+    );
+  background-size: 220% 100%;
+  box-shadow:
+    0 0 18px rgba(249, 115, 22, 0.55),
+    0 0 36px rgba(250, 204, 21, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  animation: nav-public-glow-flow 4.2s linear infinite;
+}
+
+.faction-page--nora .nora-mgmt-btn.admin-tab.faction-mgmt-tab:hover,
+.faction-page--nora .nora-mgmt-btn.admin-tab.faction-mgmt-tab:focus-visible {
+  color: #fff;
+  border-color: #fef08a;
+  box-shadow:
+    0 0 22px rgba(250, 204, 21, 0.7),
+    0 0 44px rgba(249, 115, 22, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 
 .faction-page--nora .faction-pane-roster {
   background: rgba(8, 6, 14, 0.82);
   border-left: 1px solid rgba(167, 139, 250, 0.35);
   border-radius: 0 14px 14px 0;
-}
-
-.faction-page--nora.is-placing .nora-hero {
-  opacity: 0.85;
 }
 
 @media (max-width: 960px) {
@@ -34729,13 +34742,6 @@ body.cwf-open {
     display: flex;
     flex-direction: column;
     overflow: auto;
-  }
-
-  .nora-hero {
-    position: relative;
-    width: 100%;
-    min-height: 36vh;
-    border-radius: 14px 14px 0 0;
   }
 
   .faction-page--nora .faction-pane {
