@@ -732,6 +732,10 @@ export function FactionPageClient({
         ) : null}
 
         <div className="faction-stage faction-stage--nora" ref={stageRef}>
+          <div className="nora-hero" aria-hidden>
+            <div className="nora-hero-fresco" />
+          </div>
+
           {pane(
             "brand",
             "Логотип",
@@ -797,7 +801,7 @@ export function FactionPageClient({
             </div>
           )}
 
-          {/* Одна и та же сцена для всех: лого + База/Менеджмент + состав. */}
+          {/* Одна и та же сцена для всех: фреска + лого + База/Менеджмент + состав. */}
           {pane("controls", "База / Менеджмент", noraNav)}
 
           {pane(
