@@ -39,7 +39,7 @@ import {
   FactionWeekBoard,
 } from "@/components/FactionBoards";
 import { BdAmount } from "@/components/BdMark";
-import { factionBasePath, factionMgmtBgUrl, factionMgmtPath } from "@/lib/factionMgmtBg";
+import { factionBasePath, factionMgmtPath } from "@/lib/factionMgmtBg";
 const TABS = [
   ["online", "Онлайн"],
   ["growth", "Развитие"],
@@ -543,22 +543,6 @@ export function FactionPageClient({
     [canPlace, persist]
   );
 
-  /** Full-bleed фон Бездны на body (не inset-картинка). */
-  useEffect(() => {
-    if (!isNora) return;
-    const bgUrl = factionMgmtBgUrl(view.slug);
-    if (!bgUrl) return;
-    const body = document.body;
-    const bust = `${bgUrl}?v=cyber1`;
-    body.style.setProperty("--profile-bg-image", `url(${bust})`);
-    body.classList.add("has-profile-bg");
-    body.classList.remove("has-site-profile-bg");
-    return () => {
-      body.style.removeProperty("--profile-bg-image");
-      body.classList.remove("has-profile-bg");
-    };
-  }, [isNora, view.slug]);
-
   /** Старая сетка / штандарт → Nora: логотип + состав. */
   useEffect(() => {
     if (!isNora) return;
@@ -748,6 +732,9 @@ export function FactionPageClient({
         ) : null}
 
         <div className="faction-stage faction-stage--nora" ref={stageRef}>
+          <div className="nora-hero" aria-hidden="true">
+            <div className="nora-hero-fresco" />
+          </div>
           {pane(
             "brand",
             "Логотип",

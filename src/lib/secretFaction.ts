@@ -7,7 +7,7 @@ export const SECRET_FACTION_SLUG = "bezdna";
 /** Legacy slug до переименования. */
 export const SECRET_FACTION_SLUG_LEGACY = "nora";
 export const SECRET_FACTION_LOGO = "/faction-base/bezdna-logo.png";
-export const SECRET_FACTION_BG = "/profile-bgs/bezdna-cyber-arena.jpg";
+export const SECRET_FACTION_BG = "/profile-bgs/bezdna-orchard-portal-grove-4k.jpg";
 /** @deprecated Бездна публична */
 export const SECRET_FACTION_CLASSIFIED = "Информация засекречена";
 /** Исторический сид казны (не доливать). */

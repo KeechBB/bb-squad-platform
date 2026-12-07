@@ -19,8 +19,8 @@ export const PROFILE_BG_OPTIONS = [
   },
   {
     id: "creator-bezdna-fresco",
-    file: "bezdna-cyber-arena.jpg",
-    label: "Бездна · Кибер-арена",
+    file: "bezdna-orchard-portal-grove-4k.jpg",
+    label: "Бездна · Сад у портала",
     gate: "creator",
   },
   {
