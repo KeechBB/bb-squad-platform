@@ -546,6 +546,17 @@ touch /var/log/bb-panelka-cfg-heal.log
 chmod 644 /var/log/bb-panelka-cfg-heal.log
 bash "$ROOT/scripts/heal_panelka_cfgs_cron.sh" >/tmp/bb-panelka-cfg-heal-boot.log 2>&1 || true
 
+echo "==> PB1 watchdog cron (every 1 min: auto-restart + Fatal alert + night update)"
+cat >/etc/cron.d/bb-pb1-watchdog <<EOF
+CRON_TZ=Europe/Moscow
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+* * * * * root flock -n /tmp/bb-pb1-watchdog.lock cd $ROOT/scripts && $ROOT/scripts/.venv-collector/bin/python bb_pb1_watchdog.py >>/var/log/bb-pb1-watchdog.log 2>&1
+EOF
+chmod 644 /etc/cron.d/bb-pb1-watchdog
+touch /var/log/bb-pb1-watchdog.log
+chmod 644 /var/log/bb-pb1-watchdog.log
+
 echo "==> panelka PB1 player-card stats warm cron (every 10 min)"
 chmod +x "$ROOT/scripts/warm_panelka_pb1_stats_cron.sh" || true
 cat >/etc/cron.d/bb-panelka-pb1-stats-warm <<EOF
