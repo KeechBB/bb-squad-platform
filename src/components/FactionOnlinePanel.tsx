@@ -156,12 +156,49 @@ export function FactionOnlinePanel({ slug }: { slug: string }) {
     );
   }
 
+  const factionRows = useMemo(() => {
+    if (factionFilter === "all") return rows;
+    return rows.filter((r) => r.factionId === factionFilter);
+  }, [rows, factionFilter]);
+
+  const factionSummary = useMemo(() => {
+    const n = factionRows.length;
+    const fac =
+      factionFilter === "all"
+        ? null
+        : factions.find((f) => f.id === factionFilter) || null;
+    const label = fac?.name || "Все фракции";
+    const color = fac?.color || "#a78bfa";
+    if (!n) {
+      return {
+        label,
+        color,
+        members: 0,
+        avgTrHours: 0,
+        avgPerDay: 0,
+        avgDays: 0,
+      };
+    }
+    const sumTr = factionRows.reduce((s, r) => s + r.trHours, 0);
+    const sumDays = factionRows.reduce((s, r) => s + r.days, 0);
+    const avgTrHours = sumTr / n;
+    // Ср. ч/день по фракции: суммарные TR-часы / суммарные активные дни
+    // (если никто не ходил — 0).
+    const avgPerDay = sumDays > 0 ? sumTr / sumDays : 0;
+    const avgDays = sumDays / n;
+    return {
+      label,
+      color,
+      members: n,
+      avgTrHours,
+      avgPerDay,
+      avgDays,
+    };
+  }, [factionRows, factionFilter, factions]);
+
   const filtered = useMemo(() => {
     const q = nickFilter.trim().toLowerCase();
-    let list = rows;
-    if (factionFilter !== "all") {
-      list = list.filter((r) => r.factionId === factionFilter);
-    }
+    let list = factionRows;
     if (q) {
       list = list.filter((r) => r.nick.toLowerCase().includes(q));
     }
@@ -188,7 +225,7 @@ export function FactionOnlinePanel({ slug }: { slug: string }) {
       }
     });
     return sorted;
-  }, [rows, nickFilter, factionFilter, sort]);
+  }, [factionRows, nickFilter, sort]);
 
   return (
     <div className="faction-online-panel">
@@ -247,39 +284,73 @@ export function FactionOnlinePanel({ slug }: { slug: string }) {
             </button>
           </div>
 
-          <div
-            className="faction-balances-faction-chips"
-            role="group"
-            aria-label="Быстрый фильтр фракции"
-          >
-            <button
-              type="button"
-              className={`faction-balances-chip${
-                factionFilter === "all" ? " is-on" : ""
-              }`}
-              onClick={() => setFactionFilter("all")}
+          <div className="faction-online-chips-row">
+            <div
+              className="faction-balances-faction-chips"
+              role="group"
+              aria-label="Быстрый фильтр фракции"
             >
-              Все
-            </button>
-            {factions.map((f) => (
               <button
-                key={f.id}
                 type="button"
                 className={`faction-balances-chip${
-                  factionFilter === f.id ? " is-on" : ""
+                  factionFilter === "all" ? " is-on" : ""
                 }`}
-                style={{ ["--fb-accent" as string]: f.color }}
-                onClick={() => setFactionFilter(f.id)}
+                onClick={() => setFactionFilter("all")}
               >
-                <FactionLogo
-                  url={f.logoUrl}
-                  name={f.name}
-                  color={f.color}
-                  size={18}
-                />
-                {f.name}
+                Все
               </button>
-            ))}
+              {factions.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  className={`faction-balances-chip${
+                    factionFilter === f.id ? " is-on" : ""
+                  }`}
+                  style={{ ["--fb-accent" as string]: f.color }}
+                  onClick={() => setFactionFilter(f.id)}
+                >
+                  <FactionLogo
+                    url={f.logoUrl}
+                    name={f.name}
+                    color={f.color}
+                    size={18}
+                  />
+                  {f.name}
+                </button>
+              ))}
+            </div>
+
+            <aside
+              className="faction-online-summary"
+              style={{ ["--fb-accent" as string]: factionSummary.color }}
+              aria-live="polite"
+            >
+              <div className="faction-online-summary-title">
+                <strong style={{ color: factionSummary.color }}>
+                  {factionSummary.label}
+                </strong>
+                <span className="muted">
+                  {factionSummary.members} чел. · 14д
+                </span>
+              </div>
+              <div className="faction-online-summary-grid">
+                <div className="faction-online-summary-item">
+                  <span className="muted">Ср. TR / 14д</span>
+                  <strong>{fmtH(factionSummary.avgTrHours)} ч</strong>
+                </div>
+                <div className="faction-online-summary-item">
+                  <span className="muted">Ср. в день</span>
+                  <strong>{fmtH(factionSummary.avgPerDay)} ч</strong>
+                </div>
+                <div className="faction-online-summary-item">
+                  <span className="muted">Ср. дней на TR</span>
+                  <strong>
+                    {factionSummary.avgDays.toFixed(1).replace(/\.0$/, "")}
+                    <span className="muted"> / 14</span>
+                  </strong>
+                </div>
+              </div>
+            </aside>
           </div>
 
           <p className="muted faction-online-count">
