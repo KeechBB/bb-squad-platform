@@ -34648,12 +34648,13 @@ body:has(.faction-page--nora) .shell {
 .nora-hero-fresco {
   position: absolute;
   inset: 0;
-  background-image: url("/profile-bgs/bezdna-orchard-portal-grove-4k.jpg?v=orch1");
+  background-image: url("/profile-bgs/bezdna-orchard-portal-grove-5k.jpg?v=esrgan1");
   background-size: cover;
   background-position: left center;
   background-repeat: no-repeat;
-  transform: scale(1.02);
-  filter: saturate(1.1) contrast(1.05);
+  transform: scale(1.01);
+  filter: saturate(1.08) contrast(1.04);
+  image-rendering: auto;
 }
 
 .nora-hero-fresco::after {

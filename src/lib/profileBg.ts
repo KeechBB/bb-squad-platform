@@ -19,7 +19,7 @@ export const PROFILE_BG_OPTIONS = [
   },
   {
     id: "creator-bezdna-fresco",
-    file: "bezdna-orchard-portal-grove-4k.jpg",
+    file: "bezdna-orchard-portal-grove-5k.jpg",
     label: "Бездна · Сад у портала",
     gate: "creator",
   },
