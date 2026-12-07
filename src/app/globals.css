@@ -34714,9 +34714,17 @@ body.cwf-open {
 }
 
 .faction-page--nora .faction-pane-controls {
-  padding: 10px 12px;
-  background: rgba(12, 8, 22, 0.78);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+  padding: 8px 10px;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  outline: none;
+}
+
+.faction-page--nora.is-placing .faction-pane-controls {
+  outline: 1px dashed rgba(167, 139, 250, 0.75);
 }
 
 .faction-page--nora .faction-pane-controls .faction-pane-body {

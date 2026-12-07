@@ -691,6 +691,9 @@ export function FactionPageClient({
 
   const noraNav = (
     <div className="nora-nav-btns">
+      <button type="button" className="admin-tab faction-base-tab nora-base-btn" onClick={onBaseClick}>
+        База
+      </button>
       <button
         type="button"
         className="admin-tab faction-mgmt-tab nora-mgmt-btn"
@@ -795,7 +798,7 @@ export function FactionPageClient({
           )}
 
           {canOpenMgmt || placing
-            ? pane("controls", "Менеджмент", noraNav)
+            ? pane("controls", "База / Менеджмент", noraNav)
             : null}
 
           {pane(
