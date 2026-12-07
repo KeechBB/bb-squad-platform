@@ -25,12 +25,12 @@ export const DEFAULT_FACTION_PANES: Record<FactionPaneId, FactionPaneBox> = {
 };
 
 /**
- * Бездна (ex-Нора): фреска ~4/5 слева, окно логотипа (brand), состав справа,
- * База/Менеджмент (controls) — участники; размер/место — «Разместить».
+ * Бездна (ex-Нора): арт ~4/5 слева, логотип у правого края арта, состав справа 1/5,
+ * База/Менеджмент сверху у ростера. Канон = раскладка Keech (shared для всех членов).
  */
 export const DEFAULT_NORA_FACTION_PANES: Record<FactionPaneId, FactionPaneBox> = {
-  brand: { left: 28, top: 22, width: 24, height: 42 },
-  controls: { left: 2.5, top: 84, width: 16, height: 13 },
+  brand: { left: 59.79, top: 61.47, width: 19.46, height: 37.77 },
+  controls: { left: 62.95, top: 0, width: 16, height: 13 },
   info: { left: 0, top: 0, width: 12, height: 8 },
   stats: { left: 0, top: 8, width: 12, height: 8 },
   roster: { left: 80, top: 0, width: 20, height: 100 },

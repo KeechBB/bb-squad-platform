@@ -4,7 +4,6 @@ import { loadFactionView } from "@/lib/factions";
 import {
   readUserFactionPageLayout,
   defaultFactionPageLayout,
-  defaultNoraFactionPageLayout,
   isNoraFactionSlug,
 } from "@/lib/factionPageLayout";
 import { FactionPageClient } from "@/components/FactionPageClient";
@@ -21,16 +20,19 @@ export default async function FactionPage({ params }: Props) {
     return <SecretFactionClassifiedStub />;
   }
   if (loaded.error || !loaded.view) notFound();
+  const isNora = isNoraFactionSlug(loaded.view.slug);
   const personal = loaded.view.keech || loaded.view.canManage;
-  const empty = isNoraFactionSlug(loaded.view.slug)
-    ? defaultNoraFactionPageLayout()
-    : defaultFactionPageLayout();
-  const layout =
-    personal && loaded.me?.id
+  /** Бездна: shared layout 1:1 для всех (члены / гости / глава). */
+  const layout = isNora
+    ? await readUserFactionPageLayout(loaded.view.id, loaded.me?.id || "shared", {
+        keech: true,
+        slug: loaded.view.slug,
+      })
+    : personal && loaded.me?.id
       ? await readUserFactionPageLayout(loaded.view.id, loaded.me.id, {
           keech: loaded.view.keech,
           slug: loaded.view.slug,
         })
-      : empty;
+      : defaultFactionPageLayout();
   return <FactionPageClient initial={loaded.view} initialLayout={layout} />;
 }

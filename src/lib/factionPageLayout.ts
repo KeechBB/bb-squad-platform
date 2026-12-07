@@ -76,15 +76,18 @@ export async function readFactionPageLayout(
   return emptyLayoutForSlug(slug);
 }
 
-/** Своя раскладка главы, зама или Keech. Остальные её не видят. */
+/** Бездна: одна общая раскладка для всех. Остальные фракции — персональная у главы/Keech. */
 export async function readUserFactionPageLayout(
   factionId: string,
   userId: string,
   opts?: { keech?: boolean; slug?: string | null }
 ): Promise<FactionPageLayout> {
+  const slug = opts?.slug;
+  if (isNoraFactionSlug(slug)) {
+    return readFactionPageLayout(factionId, slug);
+  }
   const fid = safeId(factionId);
   const uid = safeId(userId);
-  const slug = opts?.slug;
   if (fid && uid) {
     const personal = await readRaw(userLayoutPath(fid, uid), slug);
     if (personal) return personal;
@@ -93,12 +96,35 @@ export async function readUserFactionPageLayout(
   return emptyLayoutForSlug(slug);
 }
 
+export async function writeFactionPageLayout(
+  factionId: string,
+  layout: FactionPageLayout,
+  opts?: { slug?: string | null }
+): Promise<void> {
+  const fid = safeId(factionId);
+  if (!fid) return;
+  const defaults = paneDefaultsForSlug(opts?.slug);
+  const next = emptyLayoutForSlug(opts?.slug);
+  next.updatedAt = new Date().toISOString();
+  for (const id of FACTION_PANE_IDS) {
+    next.panes[id] = clampFactionPane(layout.panes[id], defaults[id]);
+  }
+  const file = layoutPath(fid);
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(file, `${JSON.stringify(next, null, 2)}\n`, "utf8");
+}
+
 export async function writeUserFactionPageLayout(
   factionId: string,
   userId: string,
   layout: FactionPageLayout,
   opts?: { slug?: string | null }
 ): Promise<void> {
+  /** Бездна — пишем shared-файл, чтобы состав видел то же, что Keech. */
+  if (isNoraFactionSlug(opts?.slug)) {
+    await writeFactionPageLayout(factionId, layout, opts);
+    return;
+  }
   const fid = safeId(factionId);
   const uid = safeId(userId);
   if (!fid || !uid) return;

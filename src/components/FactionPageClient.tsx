@@ -747,7 +747,8 @@ export function FactionPageClient({
             </div>
           )}
 
-          {canOpenMgmt || placing
+          {/* Бездна: те же кнопки База/Менеджмент у всех членов (и в «Разместить»). */}
+          {canOpenMgmt || placing || view.mySeat
             ? pane("controls", "База / Менеджмент", noraNav)
             : null}
 
