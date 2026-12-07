@@ -30599,7 +30599,7 @@ body:has(.faction-mgmt-denied-page) .site-footer {
   min-height: 0;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  grid-template-rows: repeat(5, minmax(0, 1fr));
+  grid-template-rows: repeat(6, minmax(0, 1fr));
   gap: 10px;
 }
 .faction-mgmt-nav-btn {
@@ -31683,7 +31683,7 @@ body:has(.faction-mgmt-denied-page) .site-footer {
     grid-template-rows: auto auto minmax(280px, 1fr);
   }
   .faction-mgmt-nav-grid {
-    grid-template-rows: repeat(5, minmax(56px, 1fr));
+    grid-template-rows: repeat(6, minmax(56px, 1fr));
   }
   .canvas-scale-host.is-faction-mgmt .canvas-scale-inner.is-full {
     width: 96%;
@@ -34890,4 +34890,35 @@ body:has(.faction-page--nora) .shell {
     margin: 8px;
     width: calc(100% - 16px) !important;
   }
+}
+
+/* ——— Ìåíåäæìåíò · Îíëàéí 14ä ——— */
+.faction-online-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-height: 0;
+}
+.faction-online-head .xfer-title {
+  margin: 0;
+}
+.faction-online-sub {
+  margin: 0.2rem 0 0;
+  font-size: 0.86rem;
+}
+.faction-online-count {
+  margin: 0;
+  font-size: 0.85rem;
+}
+.faction-online-table .faction-online-num {
+  width: 2.2rem;
+  text-align: center;
+  white-space: nowrap;
+}
+.faction-online-table .faction-online-tr {
+  color: #f87171;
+  font-variant-numeric: tabular-nums;
+}
+.faction-online-table td {
+  font-variant-numeric: tabular-nums;
 }
