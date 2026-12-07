@@ -21,7 +21,14 @@ export const RACE_GOAL_DOWN = 0.95;
  */
 export const RACE_PENALTY_MIN_TRAIN_DAYS_WEEK = 2;
 
-export const RACE_FACTION_NAMES = ["Орда", "Улей", "Сброд", "Стая", "Табор"] as const;
+export const RACE_FACTION_NAMES = [
+  "Орда",
+  "Улей",
+  "Сброд",
+  "Стая",
+  "Табор",
+  "Нора",
+] as const;
 
 /**
  * Прогресс гонки (сумма amount со знаком):

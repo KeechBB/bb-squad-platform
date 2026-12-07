@@ -3,7 +3,6 @@ import path from "node:path";
 import sharp from "sharp";
 import type { CanonMatchKind } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { isBuiltinSuperAdmin } from "@/lib/admin";
 import { FACTION_LOGO_DIR } from "@/lib/factionLogoFile";
 import { factionCanonColor } from "@/lib/factionColors";
 import { mainKits } from "@/lib/factions";
@@ -12,8 +11,6 @@ import { mskDayBoundsUtc } from "@/lib/squadHits";
 import { mskParts } from "@/lib/squadSessions";
 import { rollingMainRoleWindow } from "@/lib/mainRoleWindow";
 import { trainingKitHoursByUserIds } from "@/lib/squadRoles";
-import { SECRET_FACTION_SLUG } from "@/lib/secretFaction";
-
 const LIVE_ROLE: Record<string, "rifleman" | "medic" | "lat"> = {
   Стрелок: "rifleman",
   Медик: "medic",
@@ -174,7 +171,6 @@ function indexMembers(
   const buckets = new Map<string, MemberRef[]>();
   for (const f of factions) {
     for (const m of f.members) {
-      if (isBuiltinSuperAdmin(m.user.steamId)) continue;
       const nick = m.user.nick || m.user.steamName || "";
       const key = nickCompact(nick);
       if (!key) continue;
@@ -206,7 +202,7 @@ export async function factionWeekBoard(
 ): Promise<{ week: string; rows: FactionWeekRow[] }> {
   const week = rollingLast7Days();
   const factions = await prisma.faction.findMany({
-    where: { clanId, slug: { not: SECRET_FACTION_SLUG } },
+    where: { clanId },
     orderBy: { name: "asc" },
     include: {
       members: {
@@ -402,9 +398,7 @@ export async function factionGrowthBoard(factionId: string): Promise<FactionGrow
       : []
   );
   // Развитие: только клан BlackBerry. Кто это — steamId, не ник этой катки.
-  const listed = members.filter(
-    (m) => bbIds.has(m.userId) && !isBuiltinSuperAdmin(m.user.steamId)
-  );
+  const listed = members.filter((m) => bbIds.has(m.userId));
   const steams = [...new Set(listed.map((m) => m.user.steamId).filter(Boolean))];
   const seenNicks = new Map<string, { nick: string; at: number }[]>();
   if (steams.length) {
@@ -503,7 +497,7 @@ export async function factionGrowthBoard(factionId: string): Promise<FactionGrow
 
 export async function clanFactionPicks(clanId: string) {
   const factions = await prisma.faction.findMany({
-    where: { clanId, slug: { not: SECRET_FACTION_SLUG } },
+    where: { clanId },
     orderBy: { name: "asc" },
     select: { id: true, slug: true, name: true },
   });
@@ -550,7 +544,7 @@ export async function factionRoleDonut(factionId: string): Promise<{
       user: { select: { id: true, steamId: true, nick: true, steamName: true } },
     },
   });
-  const listed = members.filter((m) => !isBuiltinSuperAdmin(m.user.steamId));
+  const listed = members;
   const userIds = listed.map((m) => m.userId);
   if (!userIds.length) return empty;
 
@@ -648,7 +642,7 @@ export async function factionRatingsBoard(clanId: string): Promise<{
 }> {
   const week = rollingLast7Days();
   const factions = await prisma.faction.findMany({
-    where: { clanId, slug: { not: SECRET_FACTION_SLUG } },
+    where: { clanId },
     orderBy: { name: "asc" },
     include: {
       members: {

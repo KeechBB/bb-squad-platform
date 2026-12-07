@@ -1,7 +1,7 @@
 /**
  * СРИ — Система Распределения Игроков.
  * Свободный агент = в BB · не резерв · нет FactionMember · не Keech.
- * Баланс по 5 пехотным фракциям (без Легиона).
+ * Баланс по пехотным фракциям (без Легиона).
  */
 import { prisma } from "@/lib/prisma";
 import { isBuiltinSuperAdmin } from "@/lib/admin";
@@ -25,8 +25,15 @@ export const SRI_SENDER_LABEL = "СРИ";
  */
 export const SRI_PAUSED = true;
 
-/** Пехотные фракции для автобаланса. Легион — вне пула. */
-export const SRI_FACTION_NAMES = ["Орда", "Улей", "Сброд", "Стая", "Табор"] as const;
+/** Пехотные фракции для автобаланса / аукциона. Легион — вне пула. */
+export const SRI_FACTION_NAMES = [
+  "Орда",
+  "Улей",
+  "Сброд",
+  "Стая",
+  "Табор",
+  "Нора",
+] as const;
 
 export type SriReason = "recruit" | "reserve_exit" | "balance_batch" | "race_force";
 

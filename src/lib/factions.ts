@@ -214,21 +214,15 @@ export async function loadFactionView(slug: string, steamId: string | null) {
   if (!faction || !isBlackberryClan(faction.clan)) return { error: "notfound" as const };
 
   const keech = Boolean(steamId && isBuiltinSuperAdmin(steamId));
-  // Скрытая «Нора» — заглушка «Информация засекречена» для всех, кроме Keech.
-  const { isSecretFactionSlug } = await import("@/lib/secretFaction");
-  if (isSecretFactionSlug(faction.slug) && !keech) {
-    return { error: "classified" as const };
-  }
   const me = steamId
     ? await prisma.user.findUnique({
         where: { steamId },
         select: { id: true, nick: true, name: true, steamName: true, steamId: true },
       })
     : null;
-  const mine = me
-    ? faction.members.find((m) => m.userId === me.id && !isBuiltinSuperAdmin(m.user.steamId))
-    : undefined;
-  const mySeat: FactionSeat | null = keech ? null : mine?.seat ?? null;
+  // Keech/SUPER_ADMIN тоже виден в составе, если у него есть FactionMember (глава Норы и т.п.).
+  const mine = me ? faction.members.find((m) => m.userId === me.id) : undefined;
+  const mySeat: FactionSeat | null = mine?.seat ?? null;
   const bbClanMember = me
     ? await prisma.clanMember.findFirst({
         where: { userId: me.id, clanId: faction.clanId },
@@ -240,7 +234,7 @@ export async function loadFactionView(slug: string, steamId: string | null) {
   if (!canView) return { error: "notfound" as const };
 
   const staff = keech || mySeat === "LEADER" || mySeat === "DEPUTY";
-  const listed = faction.members.filter((m) => !isBuiltinSuperAdmin(m.user.steamId));
+  const listed = [...faction.members];
   const userIds = listed.map((m) => m.userId);
   const bonusMembers = listed.map((m) => {
     const nick = m.user.nick || m.user.steamName || visibleNick(m.user);

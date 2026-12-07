@@ -38,8 +38,6 @@ import {
 } from "@/components/FactionBoards";
 import { BdAmount } from "@/components/BdMark";
 import { factionBasePath, factionMgmtBgUrl, factionMgmtPath } from "@/lib/factionMgmtBg";
-import { isSecretFactionSlug } from "@/lib/secretFaction";
-
 const TABS = [
   ["online", "Онлайн"],
   ["growth", "Развитие"],
@@ -438,7 +436,7 @@ export function FactionPageClient({
   }, [view.slug]);
 
   useEffect(() => {
-    if (!isSecretFactionSlug(view.slug)) return;
+    if (view.slug !== "nora") return;
     const bgUrl = factionMgmtBgUrl(view.slug);
     if (!bgUrl) return;
     const body = document.body;

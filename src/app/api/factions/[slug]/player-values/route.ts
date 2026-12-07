@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { isBuiltinSuperAdmin } from "@/lib/admin";
 import { ESTIMATE_BASE } from "@/lib/blueberryDollar";
 import { expireDueContracts } from "@/lib/factionHr";
 import {
@@ -70,7 +69,6 @@ async function loadAllBbMembers(): Promise<MemberLite[]> {
     if (!isBlackberryClan(f.clan)) continue;
     const color = factionUiColor(f.name, f.slug);
     for (const m of f.members) {
-      if (isBuiltinSuperAdmin(m.user.steamId)) continue;
       out.push({
         userId: m.userId,
         nick: personLabel(m.user),

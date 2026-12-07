@@ -31,9 +31,8 @@ export async function GET(_req: Request, ctx: Ctx) {
   if (!clan || !isBlackberryClan(clan)) {
     return NextResponse.json({ error: "Нет доступа" }, { status: 404 });
   }
-  const { SECRET_FACTION_SLUG } = await import("@/lib/secretFaction");
   const factions = await prisma.faction.findMany({
-    where: { clanId: id, slug: { not: SECRET_FACTION_SLUG } },
+    where: { clanId: id },
     orderBy: { name: "asc" },
     include: {
       members: {
@@ -64,7 +63,7 @@ export async function GET(_req: Request, ctx: Ctx) {
   return NextResponse.json({
     candidates,
     factions: factions.map((f) => {
-      const leader = f.members.find((m) => !isBuiltinSuperAdmin(m.user.steamId));
+      const leader = f.members[0];
       return {
         id: f.id,
         name: f.name,

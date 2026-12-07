@@ -9,6 +9,7 @@ const FACTION_CANON_COLORS: Record<string, string> = {
   легион: "#a855f7",
   стая: "#3b82f6",
   табор: "#f97316",
+  нора: "#0f766e",
 };
 
 function colorKey(s: string): string {

@@ -86,6 +86,15 @@ export async function POST(_req: Request, ctx: Ctx) {
   if (!clan) {
     return NextResponse.json({ error: "Клан не найден" }, { status: 404 });
   }
+  if (!clan.isExternal && clan.tag.trim().toUpperCase() === "BB") {
+    return NextResponse.json(
+      {
+        error:
+          "В BlackBerry набор только через Discord (вводный брифинг). Заявки с сайта не принимаем.",
+      },
+      { status: 403 }
+    );
+  }
 
   const me = await prisma.user.findUnique({
     where: { steamId: session.user.steamId },

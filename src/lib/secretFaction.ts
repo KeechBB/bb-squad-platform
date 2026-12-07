@@ -1,35 +1,34 @@
 /**
- * Скрытая тестовая фракция «Нора» — только для Keech (SUPER_ADMIN).
- * Не в СРИ / гонке / публичных списках; для остальных — модалка «Информация засекречена».
+ * Фракция «Нора» (slug nora) — обычная пехотная фракция BlackBerry.
+ * Раньше была скрытым полигоном Keech; с 07.12.2026 — в гонке / СРИ / аукционе / балансах.
+ * Хелперы isSecret* оставлены для совместимости импортов и всегда «выключены».
  */
-import { isBuiltinSuperAdmin } from "@/lib/admin";
-
 export const SECRET_FACTION_NAME = "Нора";
 export const SECRET_FACTION_SLUG = "nora";
 export const SECRET_FACTION_LOGO = "/faction-base/nora-logo.jpg";
 export const SECRET_FACTION_BG = "/profile-bgs/bd-faction-nora-bg.jpg";
+/** @deprecated Нора больше не засекречена */
 export const SECRET_FACTION_CLASSIFIED = "Информация засекречена";
-/** Стартовая казна только при создании. Не доливать при ensure. */
+/** Исторический сид казны (не доливать). */
 export const SECRET_FACTION_SEED_BD = 2_000_000;
 
-export function isSecretFactionSlug(slug: string | null | undefined): boolean {
-  return String(slug || "").trim().toLowerCase() === SECRET_FACTION_SLUG;
+/** Секретный режим выключен — Нора публична. */
+export function isSecretFactionSlug(_slug: string | null | undefined): boolean {
+  return false;
 }
 
-export function isSecretFactionName(name: string | null | undefined): boolean {
-  return String(name || "").trim() === SECRET_FACTION_NAME;
+export function isSecretFactionName(_name: string | null | undefined): boolean {
+  return false;
 }
 
+/** /base ярлык: любой залогиненный (Нора больше не секрет). */
 export function canAccessSecretFaction(steamId: string | null | undefined): boolean {
-  return isBuiltinSuperAdmin(steamId);
+  return Boolean(steamId && String(steamId).trim());
 }
 
-/** Prisma where: исключить скрытую фракцию из любых публичных выборок. */
+/** Больше не исключаем Нору из выборок. */
 export function excludeSecretFactionWhere<T extends Record<string, unknown>>(
   where: T = {} as T,
-): T & { slug?: { not: string } } {
-  return {
-    ...where,
-    slug: { not: SECRET_FACTION_SLUG },
-  };
+): T {
+  return where;
 }

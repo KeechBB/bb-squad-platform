@@ -99,7 +99,7 @@ export async function listBalanceFactions(): Promise<BalanceFactionRow[]> {
     },
     orderBy: { name: "asc" },
   });
-  // Балансы: пятёрка + Легион (в гонке Легион по-прежнему вне системы).
+  // Балансы: пехота (вкл. Нору) + Легион (в гонке Легион по-прежнему вне системы).
   const seen = new Set<string>();
   const rows = factions.filter((f) => {
     if (seen.has(f.id)) return false;
