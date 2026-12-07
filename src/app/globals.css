@@ -34804,7 +34804,8 @@ body:has(.faction-page--nora) .shell {
   min-height: 44px;
 }
 
-.faction-page--nora .nora-mgmt-btn.admin-tab.faction-mgmt-tab {
+.faction-page--nora .nora-mgmt-btn.admin-tab.faction-mgmt-tab,
+.faction-page--nora .nora-base-btn.admin-tab.faction-base-tab {
   border: 1px solid rgba(253, 224, 71, 0.95);
   color: #fffbeb;
   font-weight: 900;
@@ -34828,7 +34829,9 @@ body:has(.faction-page--nora) .shell {
 }
 
 .faction-page--nora .nora-mgmt-btn.admin-tab.faction-mgmt-tab:hover,
-.faction-page--nora .nora-mgmt-btn.admin-tab.faction-mgmt-tab:focus-visible {
+.faction-page--nora .nora-mgmt-btn.admin-tab.faction-mgmt-tab:focus-visible,
+.faction-page--nora .nora-base-btn.admin-tab.faction-base-tab:hover,
+.faction-page--nora .nora-base-btn.admin-tab.faction-base-tab:focus-visible {
   color: #fff;
   border-color: #fef08a;
   box-shadow:
