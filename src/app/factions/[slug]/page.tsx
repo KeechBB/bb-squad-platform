@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth";
 import { loadFactionView } from "@/lib/factions";
 import {
   readUserFactionPageLayout,
+  readFactionPageLayout,
   defaultFactionPageLayout,
   isNoraFactionSlug,
 } from "@/lib/factionPageLayout";
@@ -22,12 +23,9 @@ export default async function FactionPage({ params }: Props) {
   if (loaded.error || !loaded.view) notFound();
   const isNora = isNoraFactionSlug(loaded.view.slug);
   const personal = loaded.view.keech || loaded.view.canManage;
-  /** Бездна: shared layout 1:1 для всех (члены / гости / глава). */
+  /** Бездна: одна shared-раскладка для всех посетителей. */
   const layout = isNora
-    ? await readUserFactionPageLayout(loaded.view.id, loaded.me?.id || "shared", {
-        keech: true,
-        slug: loaded.view.slug,
-      })
+    ? await readFactionPageLayout(loaded.view.id, loaded.view.slug)
     : personal && loaded.me?.id
       ? await readUserFactionPageLayout(loaded.view.id, loaded.me.id, {
           keech: loaded.view.keech,

@@ -732,25 +732,73 @@ export function FactionPageClient({
         ) : null}
 
         <div className="faction-stage faction-stage--nora" ref={stageRef}>
-          <div className="nora-hero" aria-hidden="true">
-            <div className="nora-hero-fresco" />
-          </div>
           {pane(
             "brand",
             "Логотип",
             <div className="faction-brand faction-brand--logo-fill nora-logo-pane">
-              <img
-                src={`${view.logoUrl || "/faction-base/bezdna-logo.png"}?v=thorn1`}
-                alt={view.name}
-                className="faction-logo faction-logo--fill"
-              />
+              <div className="nora-logo-stack">
+                <img
+                  src={`${view.logoUrl || "/faction-base/bezdna-logo.png"}?v=thorn1`}
+                  alt={view.name}
+                  className="faction-logo faction-logo--fill"
+                />
+                <div className="nora-crest-ribbon" aria-label="Бездна">
+                  <svg
+                    className="nora-crest-ribbon-svg"
+                    viewBox="0 0 440 108"
+                    xmlns="http://www.w3.org/2000/svg"
+                    role="img"
+                  >
+                    <title>бездна</title>
+                    <defs>
+                      <path
+                        id="nora-ribbon-text-path"
+                        d="M 58 66 Q 220 34 382 66"
+                        fill="none"
+                      />
+                      <linearGradient id="nora-ribbon-fill" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#f7ecd4" />
+                        <stop offset="45%" stopColor="#efe0c0" />
+                        <stop offset="100%" stopColor="#e4d0a8" />
+                      </linearGradient>
+                    </defs>
+                    <path
+                      className="nora-crest-ribbon-band"
+                      d="M 34 58
+                         L 56 28
+                         Q 220 0 384 28
+                         L 406 58
+                         L 384 88
+                         Q 220 60 56 88
+                         Z"
+                      fill="url(#nora-ribbon-fill)"
+                      stroke="#2a1810"
+                      strokeWidth="5"
+                      strokeLinejoin="round"
+                    />
+                    <path
+                      d="M 56 28 Q 220 0 384 28"
+                      fill="none"
+                      stroke="rgba(255,255,255,0.35)"
+                      strokeWidth="2"
+                    />
+                    <text className="nora-crest-ribbon-text">
+                      <textPath
+                        href="#nora-ribbon-text-path"
+                        startOffset="50%"
+                        textAnchor="middle"
+                      >
+                        бездна
+                      </textPath>
+                    </text>
+                  </svg>
+                </div>
+              </div>
             </div>
           )}
 
-          {/* Бездна: те же кнопки База/Менеджмент у всех членов (и в «Разместить»). */}
-          {canOpenMgmt || placing || view.mySeat
-            ? pane("controls", "База / Менеджмент", noraNav)
-            : null}
+          {/* Одна и та же сцена для всех: лого + База/Менеджмент + состав. */}
+          {pane("controls", "База / Менеджмент", noraNav)}
 
           {pane(
             "roster",
@@ -764,6 +812,96 @@ export function FactionPageClient({
             />
           )}
         </div>
+
+        {mgmtStubOpen ? (
+          <div
+            className="profile-match-modal"
+            role="presentation"
+            onClick={() => setMgmtStubOpen(false)}
+          >
+            <div className="profile-match-modal-backdrop" />
+            <div
+              className="profile-match-modal-panel"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="faction-mgmt-stub-title"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <header className="profile-match-modal-head">
+                <div>
+                  <h3 id="faction-mgmt-stub-title">Менеджмент</h3>
+                  <p className="profile-match-modal-sub muted">
+                    Раздел только для участников этой фракции. Вступи в состав —
+                    откроется рабочий стол.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="profile-match-modal-close"
+                  onClick={() => setMgmtStubOpen(false)}
+                >
+                  ×
+                </button>
+              </header>
+              <div className="profile-match-modal-body">
+                <div className="clan-invite-row" style={{ marginTop: 4 }}>
+                  <button
+                    type="button"
+                    className="btn primary"
+                    onClick={() => setMgmtStubOpen(false)}
+                  >
+                    Понятно
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {baseStubOpen ? (
+          <div
+            className="profile-match-modal"
+            role="presentation"
+            onClick={() => setBaseStubOpen(false)}
+          >
+            <div className="profile-match-modal-backdrop" />
+            <div
+              className="profile-match-modal-panel"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="faction-base-stub-title"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <header className="profile-match-modal-head">
+                <div>
+                  <h3 id="faction-base-stub-title">База фракции</h3>
+                  <p className="profile-match-modal-sub muted">
+                    База доступна участникам этой фракции. Вступи в состав —
+                    увидишь уровни и бусты.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="profile-match-modal-close"
+                  onClick={() => setBaseStubOpen(false)}
+                >
+                  ×
+                </button>
+              </header>
+              <div className="profile-match-modal-body">
+                <div className="clan-invite-row" style={{ marginTop: 4 }}>
+                  <button
+                    type="button"
+                    className="btn primary"
+                    onClick={() => setBaseStubOpen(false)}
+                  >
+                    Понятно
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : null}
       </main>
     );
   }
