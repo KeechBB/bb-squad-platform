@@ -739,64 +739,11 @@ export function FactionPageClient({
             "brand",
             "Логотип",
             <div className="faction-brand faction-brand--logo-fill nora-logo-pane">
-              <div className="nora-logo-stack">
-                <img
-                  src={view.logoUrl || "/faction-base/bezdna-logo.png"}
-                  alt={view.name}
-                  className="faction-logo faction-logo--fill"
-                />
-                <div className="nora-crest-ribbon" aria-label="Бездна">
-                  <svg
-                    className="nora-crest-ribbon-svg"
-                    viewBox="0 0 440 108"
-                    xmlns="http://www.w3.org/2000/svg"
-                    role="img"
-                  >
-                    <title>бездна</title>
-                    <defs>
-                      <path
-                        id="nora-ribbon-text-path"
-                        d="M 58 66 Q 220 34 382 66"
-                        fill="none"
-                      />
-                      <linearGradient id="nora-ribbon-fill" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#f7ecd4" />
-                        <stop offset="45%" stopColor="#efe0c0" />
-                        <stop offset="100%" stopColor="#e4d0a8" />
-                      </linearGradient>
-                    </defs>
-                    <path
-                      className="nora-crest-ribbon-band"
-                      d="M 34 58
-                         L 56 28
-                         Q 220 0 384 28
-                         L 406 58
-                         L 384 88
-                         Q 220 60 56 88
-                         Z"
-                      fill="url(#nora-ribbon-fill)"
-                      stroke="#2a1810"
-                      strokeWidth="5"
-                      strokeLinejoin="round"
-                    />
-                    <path
-                      d="M 56 28 Q 220 0 384 28"
-                      fill="none"
-                      stroke="rgba(255,255,255,0.35)"
-                      strokeWidth="2"
-                    />
-                    <text className="nora-crest-ribbon-text">
-                      <textPath
-                        href="#nora-ribbon-text-path"
-                        startOffset="50%"
-                        textAnchor="middle"
-                      >
-                        бездна
-                      </textPath>
-                    </text>
-                  </svg>
-                </div>
-              </div>
+              <img
+                src={`${view.logoUrl || "/faction-base/bezdna-logo.png"}?v=thorn1`}
+                alt={view.name}
+                className="faction-logo faction-logo--fill"
+              />
             </div>
           )}
 
