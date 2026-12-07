@@ -732,6 +732,9 @@ export function FactionPageClient({
         ) : null}
 
         <div className="faction-stage faction-stage--nora" ref={stageRef}>
+          <div className="nora-hero" aria-hidden="true">
+            <div className="nora-hero-fresco" />
+          </div>
           {pane(
             "brand",
             "Логотип",

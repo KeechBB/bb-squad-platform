@@ -34612,21 +34612,56 @@ body.cwf-open {
   }
 }
 
-/* ——— Бездна/Нора: логотип без рамок + менеджмент ——— */
+/* ——— Бездна: фреска сада/бездны ~4/5 + лого + состав ——— */
 .faction-page--nora {
   --nora-hero-w: 80%;
 }
 
 .faction-stage--nora {
+  position: relative;
   isolation: isolate;
   overflow: hidden;
   border-radius: 14px;
+  min-height: min(72vh, 820px);
+}
+
+.nora-hero {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--nora-hero-w);
+  z-index: 0;
+  pointer-events: none;
+}
+
+.nora-hero-fresco {
+  position: absolute;
+  inset: 0;
+  background-image: url("/profile-bgs/bezdna-orchard-fresco-4k.jpg?v=bezdna4k3");
+  background-size: cover;
+  background-position: left center;
+  background-repeat: no-repeat;
+  transform: scale(1.02);
+  filter: saturate(1.08) contrast(1.04);
+}
+
+.nora-hero-fresco::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(8, 6, 18, 0.08) 0%,
+    rgba(8, 6, 18, 0.05) 62%,
+    rgba(8, 6, 18, 0.55) 88%,
+    rgba(8, 6, 18, 0.82) 100%
+  );
+  pointer-events: none;
 }
 
 .faction-page--nora .faction-pane {
   z-index: 2;
-  background: rgba(10, 8, 18, 0.72);
-  border: 1px solid rgba(167, 139, 250, 0.28);
+  background: rgba(10, 8, 18, 0.55);
+  border: 1px solid rgba(76, 29, 149, 0.45);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
 }
@@ -34780,14 +34815,26 @@ body.cwf-open {
 }
 
 .faction-page--nora .faction-pane-roster {
-  background: rgba(8, 6, 14, 0.82);
-  border-left: 1px solid rgba(167, 139, 250, 0.35);
+  background: rgba(12, 8, 28, 0.78);
+  border-left: 1px solid rgba(76, 29, 149, 0.55);
   border-radius: 0 14px 14px 0;
+}
+
+.faction-page--nora.is-placing .nora-hero {
+  outline: 1px dashed rgba(167, 139, 250, 0.35);
+  outline-offset: -4px;
 }
 
 @media (max-width: 960px) {
   .faction-page--nora {
     --nora-hero-w: 100%;
+  }
+
+  .nora-hero {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    opacity: 0.55;
   }
 
   .faction-stage--nora {
