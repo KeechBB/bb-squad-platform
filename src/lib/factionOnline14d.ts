@@ -37,10 +37,13 @@ export type Online14dRow = {
   factionSlug: string;
   factionLogoUrl: string | null;
   factionColor: string;
-  hours: number;
+  /** TR1–TR5 only (PB1/PUB не входит). */
   trHours: number;
+  /** Паблик PB1/TPUB1/PUB. */
   pubHours: number;
+  /** Дни с онлайном на TR ≥1 мин (МСК). */
   days: number;
+  /** Ср. ч/день по TR. */
   avgPerDay: number;
 };
 
@@ -234,7 +237,6 @@ export async function loadFactionOnline14d(): Promise<Online14dPayload> {
       .map((m) => [m.user.steamId as string, m.user.id]),
   );
 
-  const spansAll = new Map<string, Span[]>();
   const spansTr = new Map<string, Span[]>();
   const spansPub = new Map<string, Span[]>();
 
@@ -253,18 +255,12 @@ export async function loadFactionOnline14d(): Promise<Online14dPayload> {
       list.push(span);
       map.set(uid, list);
     };
-    push(spansAll);
     if (isTrainingServerKey(key)) push(spansTr);
     else if (isPublicServerKey(key)) push(spansPub);
   }
 
   const rows: Online14dRow[] = members.map((m) => {
     const f = byFaction[m.factionId]!;
-    const all = secondsByMskDay(
-      mergeSpans(spansAll.get(m.user.id) || []),
-      startYmd,
-      endYmd,
-    );
     const tr = secondsByMskDay(
       mergeSpans(spansTr.get(m.user.id) || []),
       startYmd,
@@ -275,14 +271,13 @@ export async function loadFactionOnline14d(): Promise<Online14dPayload> {
       startYmd,
       endYmd,
     );
-    const totalSec = sumMap(all);
     const trSec = sumMap(tr);
     const pubSec = sumMap(pub);
     let days = 0;
-    for (const v of all.values()) {
+    for (const v of tr.values()) {
       if (v >= 60) days += 1;
     }
-    const hours = totalSec / 3600;
+    const trHours = trSec / 3600;
     return {
       userId: m.user.id,
       nick: m.user.nick || m.user.steamName || "игрок",
@@ -291,17 +286,16 @@ export async function loadFactionOnline14d(): Promise<Online14dPayload> {
       factionSlug: f.slug,
       factionLogoUrl: f.logoUrl,
       factionColor: f.color,
-      hours,
-      trHours: trSec / 3600,
+      trHours,
       pubHours: pubSec / 3600,
       days,
-      avgPerDay: days ? hours / days : 0,
+      avgPerDay: days ? trHours / days : 0,
     };
   });
 
   rows.sort(
     (a, b) =>
-      a.hours - b.hours ||
+      a.trHours - b.trHours ||
       a.days - b.days ||
       a.nick.localeCompare(b.nick, "ru", { sensitivity: "base" }),
   );

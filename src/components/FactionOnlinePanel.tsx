@@ -18,7 +18,6 @@ type OnlineRow = {
   factionSlug: string;
   factionLogoUrl: string | null;
   factionColor: string;
-  hours: number;
   trHours: number;
   pubHours: number;
   days: number;
@@ -28,7 +27,6 @@ type OnlineRow = {
 type SortKey =
   | "nick"
   | "faction"
-  | "hours"
   | "trHours"
   | "pubHours"
   | "days"
@@ -115,7 +113,7 @@ export function FactionOnlinePanel({ slug }: { slug: string }) {
   const [nickFilter, setNickFilter] = useState("");
   const [factionFilter, setFactionFilter] = useState("all");
   const [sort, setSort] = useState<{ key: SortKey; dir: SortDir }>({
-    key: "hours",
+    key: "trHours",
     dir: "asc",
   });
 
@@ -177,8 +175,6 @@ export function FactionOnlinePanel({ slug }: { slug: string }) {
             dir * cmpStr(a.factionName, b.factionName) ||
             cmpStr(a.nick, b.nick)
           );
-        case "hours":
-          return dir * (a.hours - b.hours) || cmpStr(a.nick, b.nick);
         case "trHours":
           return dir * (a.trHours - b.trHours) || cmpStr(a.nick, b.nick);
         case "pubHours":
@@ -200,7 +196,7 @@ export function FactionOnlinePanel({ slug }: { slug: string }) {
         <h3 className="xfer-title">✦ Онлайн · 14 дней</h3>
         <p className="muted faction-online-sub">
           {rangeLabel ? `${rangeLabel} · ` : ""}
-          все фракции · TR1–TR5 + PB1/PUB · часы = онлайн, дни МСК ≥1 мин
+          TR и паблик отдельно · дни/ср.ч только по TR1–TR5 (≥1 мин МСК)
         </p>
       </div>
 
@@ -308,13 +304,7 @@ export function FactionOnlinePanel({ slug }: { slug: string }) {
                     onClick={() => toggleSort("faction")}
                   />
                   <SortTh
-                    label="Часы/14д"
-                    active={sort.key === "hours"}
-                    dir={sort.dir}
-                    onClick={() => toggleSort("hours")}
-                  />
-                  <SortTh
-                    label="TR"
+                    label="TR1–TR5"
                     active={sort.key === "trHours"}
                     dir={sort.dir}
                     onClick={() => toggleSort("trHours")}
@@ -326,13 +316,13 @@ export function FactionOnlinePanel({ slug }: { slug: string }) {
                     onClick={() => toggleSort("pubHours")}
                   />
                   <SortTh
-                    label="Дни"
+                    label="Дни TR"
                     active={sort.key === "days"}
                     dir={sort.dir}
                     onClick={() => toggleSort("days")}
                   />
                   <SortTh
-                    label="Ср.ч/день"
+                    label="Ср.ч/день TR"
                     active={sort.key === "avgPerDay"}
                     dir={sort.dir}
                     onClick={() => toggleSort("avgPerDay")}
@@ -359,7 +349,6 @@ export function FactionOnlinePanel({ slug }: { slug: string }) {
                         </span>
                       </span>
                     </td>
-                    <td>{fmtH(r.hours)}</td>
                     <td className="faction-online-tr">{fmtH(r.trHours)}</td>
                     <td>{fmtH(r.pubHours)}</td>
                     <td>{r.days}</td>
@@ -368,7 +357,7 @@ export function FactionOnlinePanel({ slug }: { slug: string }) {
                 ))}
                 {!filtered.length ? (
                   <tr>
-                    <td colSpan={8} className="muted">
+                    <td colSpan={7} className="muted">
                       Никого по фильтру.
                     </td>
                   </tr>
