@@ -24,6 +24,18 @@ export const DEFAULT_FACTION_PANES: Record<FactionPaneId, FactionPaneBox> = {
   roster: { left: 67.6, top: 0, width: 32.4, height: 100 },
 };
 
+/**
+ * Нора: фреска ~4/5 слева, состав справа, маленькое окно База/Менеджмент
+ * (controls) — участники; Keech двигает через «Разместить».
+ */
+export const DEFAULT_NORA_FACTION_PANES: Record<FactionPaneId, FactionPaneBox> = {
+  brand: { left: 0, top: 0, width: 12, height: 8 },
+  controls: { left: 2.5, top: 84, width: 16, height: 13 },
+  info: { left: 0, top: 8, width: 12, height: 8 },
+  stats: { left: 0, top: 16, width: 12, height: 8 },
+  roster: { left: 80, top: 0, width: 20, height: 100 },
+};
+
 function round2(n: number) {
   return Math.round(n * 100) / 100;
 }
@@ -45,4 +57,19 @@ export function defaultFactionPageLayout(): FactionPageLayout {
     panes[id] = { ...DEFAULT_FACTION_PANES[id] };
   }
   return { updatedAt: null, panes };
+}
+
+export function defaultNoraFactionPageLayout(): FactionPageLayout {
+  const panes = {} as Record<FactionPaneId, FactionPaneBox>;
+  for (const id of FACTION_PANE_IDS) {
+    panes[id] = { ...DEFAULT_NORA_FACTION_PANES[id] };
+  }
+  return { updatedAt: null, panes };
+}
+
+export function isNoraFactionSlug(slug: string | null | undefined): boolean {
+  const s = String(slug || "")
+    .trim()
+    .toLowerCase();
+  return s === "nora" || s === "нора";
 }

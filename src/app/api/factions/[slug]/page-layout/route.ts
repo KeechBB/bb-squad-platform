@@ -23,7 +23,10 @@ export async function GET(_req: Request, ctx: Ctx) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
   return NextResponse.json(
-    await readUserFactionPageLayout(loaded.view.id, loaded.me.id, { keech: loaded.view.keech })
+    await readUserFactionPageLayout(loaded.view.id, loaded.me.id, {
+      keech: loaded.view.keech,
+      slug: loaded.view.slug,
+    })
   );
 }
 
@@ -48,6 +51,7 @@ export async function POST(req: Request, ctx: Ctx) {
 
   const current = await readUserFactionPageLayout(loaded.view.id, loaded.me.id, {
     keech: loaded.view.keech,
+    slug: loaded.view.slug,
   });
   const next: FactionPageLayout = {
     updatedAt: null,
@@ -57,8 +61,13 @@ export async function POST(req: Request, ctx: Ctx) {
     const box = body.panes?.[id];
     if (box) next.panes[id] = box;
   }
-  await writeUserFactionPageLayout(loaded.view.id, loaded.me.id, next);
+  await writeUserFactionPageLayout(loaded.view.id, loaded.me.id, next, {
+    slug: loaded.view.slug,
+  });
   return NextResponse.json(
-    await readUserFactionPageLayout(loaded.view.id, loaded.me.id, { keech: loaded.view.keech })
+    await readUserFactionPageLayout(loaded.view.id, loaded.me.id, {
+      keech: loaded.view.keech,
+      slug: loaded.view.slug,
+    })
   );
 }

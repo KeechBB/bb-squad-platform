@@ -2,16 +2,32 @@ import { promises as fs } from "fs";
 import path from "path";
 import {
   DEFAULT_FACTION_PANES,
+  DEFAULT_NORA_FACTION_PANES,
   FACTION_PANE_IDS,
   clampFactionPane,
   defaultFactionPageLayout,
+  defaultNoraFactionPageLayout,
+  isNoraFactionSlug,
   type FactionPageLayout,
   type FactionPaneBox,
   type FactionPaneId,
 } from "@/lib/factionPageLayoutShared";
 
 export type { FactionPageLayout, FactionPaneBox, FactionPaneId } from "@/lib/factionPageLayoutShared";
-export { FACTION_PANE_IDS, defaultFactionPageLayout } from "@/lib/factionPageLayoutShared";
+export {
+  FACTION_PANE_IDS,
+  defaultFactionPageLayout,
+  defaultNoraFactionPageLayout,
+  isNoraFactionSlug,
+} from "@/lib/factionPageLayoutShared";
+
+function paneDefaultsForSlug(slug?: string | null): Record<FactionPaneId, FactionPaneBox> {
+  return isNoraFactionSlug(slug) ? DEFAULT_NORA_FACTION_PANES : DEFAULT_FACTION_PANES;
+}
+
+function emptyLayoutForSlug(slug?: string | null): FactionPageLayout {
+  return isNoraFactionSlug(slug) ? defaultNoraFactionPageLayout() : defaultFactionPageLayout();
+}
 
 const DIR = path.join(process.cwd(), "data", "faction-layouts");
 const LEGACY = path.join(process.cwd(), "data", "faction-page-layout.json");
@@ -29,14 +45,18 @@ function userLayoutPath(factionId: string, userId: string) {
   return path.join(DIR, "user", `${factionId}__${userId}.json`);
 }
 
-async function readRaw(file: string): Promise<FactionPageLayout | null> {
+async function readRaw(
+  file: string,
+  slug?: string | null
+): Promise<FactionPageLayout | null> {
   try {
     const raw = await fs.readFile(file, "utf8");
     const parsed = JSON.parse(raw) as Partial<FactionPageLayout>;
-    const base = defaultFactionPageLayout();
+    const defaults = paneDefaultsForSlug(slug);
+    const base = emptyLayoutForSlug(slug);
     for (const id of FACTION_PANE_IDS) {
       const src = parsed.panes?.[id];
-      if (src) base.panes[id] = clampFactionPane(src, DEFAULT_FACTION_PANES[id]);
+      if (src) base.panes[id] = clampFactionPane(src, defaults[id]);
     }
     base.updatedAt = typeof parsed.updatedAt === "string" ? parsed.updatedAt : null;
     return base;
@@ -45,42 +65,48 @@ async function readRaw(file: string): Promise<FactionPageLayout | null> {
   }
 }
 
-export async function readFactionPageLayout(factionId: string): Promise<FactionPageLayout> {
-  const own = await readRaw(layoutPath(factionId));
+export async function readFactionPageLayout(
+  factionId: string,
+  slug?: string | null
+): Promise<FactionPageLayout> {
+  const own = await readRaw(layoutPath(factionId), slug);
   if (own) return own;
-  const legacy = await readRaw(LEGACY);
+  const legacy = await readRaw(LEGACY, slug);
   if (legacy) return legacy;
-  return defaultFactionPageLayout();
+  return emptyLayoutForSlug(slug);
 }
 
 /** Своя раскладка главы, зама или Keech. Остальные её не видят. */
 export async function readUserFactionPageLayout(
   factionId: string,
   userId: string,
-  opts?: { keech?: boolean }
+  opts?: { keech?: boolean; slug?: string | null }
 ): Promise<FactionPageLayout> {
   const fid = safeId(factionId);
   const uid = safeId(userId);
+  const slug = opts?.slug;
   if (fid && uid) {
-    const personal = await readRaw(userLayoutPath(fid, uid));
+    const personal = await readRaw(userLayoutPath(fid, uid), slug);
     if (personal) return personal;
   }
-  if (opts?.keech) return readFactionPageLayout(factionId);
-  return defaultFactionPageLayout();
+  if (opts?.keech) return readFactionPageLayout(factionId, slug);
+  return emptyLayoutForSlug(slug);
 }
 
 export async function writeUserFactionPageLayout(
   factionId: string,
   userId: string,
-  layout: FactionPageLayout
+  layout: FactionPageLayout,
+  opts?: { slug?: string | null }
 ): Promise<void> {
   const fid = safeId(factionId);
   const uid = safeId(userId);
   if (!fid || !uid) return;
-  const next = defaultFactionPageLayout();
+  const defaults = paneDefaultsForSlug(opts?.slug);
+  const next = emptyLayoutForSlug(opts?.slug);
   next.updatedAt = new Date().toISOString();
   for (const id of FACTION_PANE_IDS) {
-    next.panes[id] = clampFactionPane(layout.panes[id], DEFAULT_FACTION_PANES[id]);
+    next.panes[id] = clampFactionPane(layout.panes[id], defaults[id]);
   }
   const file = userLayoutPath(fid, uid);
   await fs.mkdir(path.dirname(file), { recursive: true });

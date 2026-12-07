@@ -14225,6 +14225,36 @@ body:has(.home-page) {
 
 .clan-guest-actions {
   margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.clan-join-discord-banner {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: 40rem;
+  padding: 10px 12px;
+  border: 1px solid rgba(126, 200, 255, 0.35);
+  background: rgba(20, 40, 58, 0.55);
+}
+
+.clan-join-discord-note {
+  margin: 0;
+  line-height: 1.45;
+  color: #d7e6f2;
+  font-size: 0.95rem;
+}
+
+.clan-join-discord-note a {
+  color: #9ad4ff;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  font-weight: 600;
 }
 
 .clan-title-list {
@@ -34579,5 +34609,207 @@ body.cwf-open {
   }
   .fb-hit {
     height: clamp(96px, 26vw, 140px);
+  }
+}
+
+/* ——— Нора: фреска сада + штандарт + состав ——— */
+.faction-page--nora {
+  --nora-hero-w: 80%;
+}
+
+.faction-stage--nora {
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 14px;
+}
+
+.nora-hero {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--nora-hero-w);
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  border-radius: 14px 0 0 14px;
+}
+
+.nora-hero-fresco {
+  position: absolute;
+  inset: 0;
+  background-image: url("/profile-bgs/nora-orchard-fresco-4k.jpg");
+  background-size: cover;
+  background-position: center 42%;
+  background-repeat: no-repeat;
+  transform: scale(1.02);
+  filter: saturate(1.08) contrast(1.04);
+}
+
+.nora-hero-fresco::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, rgba(8, 6, 14, 0.18) 0%, transparent 18%, transparent 78%, rgba(8, 6, 14, 0.55) 100%),
+    linear-gradient(180deg, rgba(8, 6, 14, 0.22) 0%, transparent 28%, transparent 72%, rgba(8, 6, 14, 0.35) 100%);
+}
+
+.nora-standard-wrap {
+  position: absolute;
+  left: 50%;
+  top: 48%;
+  width: min(28vw, 340px);
+  aspect-ratio: 3 / 4;
+  transform: translate(-50%, -50%);
+  z-index: 1;
+  filter: drop-shadow(0 18px 36px rgba(0, 0, 0, 0.55));
+}
+
+.nora-standard {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-origin: 12% 0%;
+  animation: nora-standard-wave 5.6s ease-in-out infinite;
+}
+
+.nora-standard-cloth {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center top;
+  pointer-events: none;
+  user-select: none;
+}
+
+.nora-standard-logo {
+  position: absolute;
+  left: 52%;
+  top: 46%;
+  width: 38%;
+  height: auto;
+  max-height: 42%;
+  object-fit: contain;
+  transform: translate(-50%, -50%);
+  border-radius: 12px;
+  filter: drop-shadow(0 0 10px rgba(167, 139, 250, 0.45));
+  animation: nora-logo-shimmer 4.2s ease-in-out infinite;
+  pointer-events: none;
+  user-select: none;
+}
+
+@keyframes nora-standard-wave {
+  0%,
+  100% {
+    transform: rotate(-1.4deg) skewX(-1.2deg) scaleX(1);
+  }
+  35% {
+    transform: rotate(1.8deg) skewX(1.6deg) scaleX(1.015);
+  }
+  65% {
+    transform: rotate(-0.6deg) skewX(-0.8deg) scaleX(0.992);
+  }
+}
+
+@keyframes nora-logo-shimmer {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 8px rgba(167, 139, 250, 0.35));
+  }
+  50% {
+    filter: drop-shadow(0 0 16px rgba(94, 234, 212, 0.55));
+  }
+}
+
+.faction-page--nora .faction-pane {
+  z-index: 2;
+  background: rgba(10, 8, 18, 0.72);
+  border: 1px solid rgba(167, 139, 250, 0.28);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.faction-page--nora .faction-pane-controls {
+  padding: 10px 12px;
+  background: rgba(12, 8, 22, 0.78);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+}
+
+.faction-page--nora .faction-pane-controls .faction-pane-body {
+  overflow: visible;
+}
+
+.nora-nav-btns {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.nora-nav-btns .admin-tab {
+  width: 100%;
+  justify-content: center;
+  text-align: center;
+  margin: 0;
+  min-height: 40px;
+}
+
+.faction-page--nora .faction-pane-roster {
+  background: rgba(8, 6, 14, 0.82);
+  border-left: 1px solid rgba(167, 139, 250, 0.35);
+  border-radius: 0 14px 14px 0;
+}
+
+.faction-page--nora.is-placing .nora-hero {
+  opacity: 0.85;
+}
+
+@media (max-width: 960px) {
+  .faction-page--nora {
+    --nora-hero-w: 100%;
+  }
+
+  .faction-stage--nora {
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+  }
+
+  .nora-hero {
+    position: relative;
+    width: 100%;
+    min-height: 42vh;
+    border-radius: 14px 14px 0 0;
+  }
+
+  .nora-standard-wrap {
+    width: min(46vw, 220px);
+  }
+
+  .faction-page--nora .faction-pane {
+    position: relative !important;
+    left: auto !important;
+    top: auto !important;
+    width: 100% !important;
+    height: auto !important;
+  }
+
+  .faction-page--nora .faction-pane-roster {
+    border-radius: 0 0 14px 14px;
+    min-height: 48vh;
+  }
+
+  .faction-page--nora .faction-pane-controls {
+    order: 3;
+    margin: 8px;
+    width: calc(100% - 16px) !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nora-standard,
+  .nora-standard-logo {
+    animation: none;
   }
 }

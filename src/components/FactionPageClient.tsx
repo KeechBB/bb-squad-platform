@@ -16,6 +16,8 @@ import type { FactionView } from "@/lib/factions";
 import {
   clampFactionPane,
   defaultFactionPageLayout,
+  defaultNoraFactionPageLayout,
+  isNoraFactionSlug,
   type FactionPageLayout,
   type FactionPaneBox,
   type FactionPaneId,
@@ -419,10 +421,12 @@ export function FactionPageClient({
   layoutRef.current = layout;
 
   const base = `/api/factions/${encodeURIComponent(view.slug)}`;
+  const isNora = isNoraFactionSlug(view.slug);
   const canPlace = view.keech || view.canManage;
-  const memberView = !view.keech && !view.canManage;
+  const memberView = !isNora && !view.keech && !view.canManage;
   /** Менеджмент: любой участник фракции (или Keech). Чужие — модалка. */
   const canOpenMgmt = Boolean(view.keech || view.mySeat);
+  const emptyLayout = isNora ? defaultNoraFactionPageLayout : defaultFactionPageLayout;
 
   useEffect(() => {
     const stored = readStoredFactionTab(view.slug);
@@ -436,7 +440,7 @@ export function FactionPageClient({
   }, [view.slug]);
 
   useEffect(() => {
-    if (view.slug !== "nora") return;
+    if (!isNora) return;
     const bgUrl = factionMgmtBgUrl(view.slug);
     if (!bgUrl) return;
     const body = document.body;
@@ -446,7 +450,7 @@ export function FactionPageClient({
       body.style.removeProperty("--profile-bg-image");
       body.classList.remove("has-profile-bg");
     };
-  }, [view.slug]);
+  }, [isNora, view.slug]);
 
   function selectStatsTab(id: TabId) {
     setTab(id);
@@ -551,6 +555,18 @@ export function FactionPageClient({
     },
     [canPlace, persist]
   );
+
+  /** Старая сетка Орды → Nora landing (фреска + состав + кнопки). */
+  useEffect(() => {
+    if (!isNora) return;
+    if (layoutRef.current.panes.stats.height <= 20 && layoutRef.current.panes.roster.left >= 75) {
+      return;
+    }
+    const next = defaultNoraFactionPageLayout();
+    layoutRef.current = next;
+    setLayout(next);
+    if (canPlace) void persist(next);
+  }, [isNora, canPlace, persist]);
 
   useEffect(() => {
     return () => {
@@ -682,6 +698,83 @@ export function FactionPageClient({
     color: infoDoc.color,
   };
 
+  const noraNav = (
+    <div className="nora-nav-btns">
+      <button type="button" className="admin-tab faction-base-tab" onClick={onBaseClick}>
+        База
+      </button>
+      <button type="button" className="admin-tab faction-mgmt-tab" onClick={onMgmtClick}>
+        Менеджмент
+      </button>
+    </div>
+  );
+
+  if (isNora) {
+    return (
+      <main
+        className={`clan-page faction-page faction-page--nora${placing ? " is-placing" : ""}`}
+      >
+        {canPlace ? (
+          <div className="faction-place-bar">
+            <button type="button" className="btn primary" onClick={() => setPlacing((v) => !v)}>
+              {placing ? "Готово" : "Разместить"}
+            </button>
+            {placing ? (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  const next = emptyLayout();
+                  setLayout(next);
+                  void persist(next);
+                }}
+              >
+                Сетка по умолчанию
+              </button>
+            ) : null}
+            {placing ? <span className="muted">{placeHint}</span> : null}
+          </div>
+        ) : null}
+
+        <div className="faction-stage faction-stage--nora" ref={stageRef}>
+          <div className="nora-hero" aria-hidden="true">
+            <div className="nora-hero-fresco" />
+            <div className="nora-standard-wrap">
+              <div className="nora-standard">
+                <img
+                  src="/faction-base/nora-standard-banner.jpg"
+                  alt=""
+                  className="nora-standard-cloth"
+                />
+                <img
+                  src={view.logoUrl || "/faction-base/nora-logo.jpg"}
+                  alt=""
+                  className="nora-standard-logo"
+                />
+              </div>
+            </div>
+          </div>
+
+          {canOpenMgmt || placing
+            ? pane("controls", "База / Менеджмент", noraNav)
+            : null}
+
+          {pane(
+            "roster",
+            "Состав",
+            <FactionRoster
+              members={view.members}
+              canManage={view.canManage}
+              roles={view.roles}
+              base={base}
+              run={run}
+            />
+          )}
+        </div>
+      </main>
+    );
+  }
+
   return (
     <main
       className={`clan-page faction-page${placing ? " is-placing" : ""}${
@@ -698,7 +791,7 @@ export function FactionPageClient({
               type="button"
               className="btn"
               onClick={() => {
-                const next = defaultFactionPageLayout();
+                const next = emptyLayout();
                 setLayout(next);
                 void persist(next);
               }}

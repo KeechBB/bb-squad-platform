@@ -6,7 +6,7 @@
 export const SECRET_FACTION_NAME = "Нора";
 export const SECRET_FACTION_SLUG = "nora";
 export const SECRET_FACTION_LOGO = "/faction-base/nora-logo.jpg";
-export const SECRET_FACTION_BG = "/profile-bgs/bd-faction-nora-bg.jpg";
+export const SECRET_FACTION_BG = "/profile-bgs/nora-orchard-fresco-4k.jpg";
 /** @deprecated Нора больше не засекречена */
 export const SECRET_FACTION_CLASSIFIED = "Информация засекречена";
 /** Исторический сид казны (не доливать). */
