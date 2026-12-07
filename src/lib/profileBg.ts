@@ -18,6 +18,12 @@ export const PROFILE_BG_OPTIONS = [
     gate: "creator",
   },
   {
+    id: "creator-bezdna-fresco",
+    file: "bezdna-orchard-fresco-4k.jpg",
+    label: "Бездна · Фреска бездны",
+    gate: "creator",
+  },
+  {
     id: "creator-nora-pick-01",
     file: "profile-bg-nora-pick-b1-map.jpg",
     label: "Нора · B1 Карта норы",

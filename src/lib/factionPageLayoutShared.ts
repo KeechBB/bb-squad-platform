@@ -25,7 +25,7 @@ export const DEFAULT_FACTION_PANES: Record<FactionPaneId, FactionPaneBox> = {
 };
 
 /**
- * Нора: фреска ~4/5 слева, окно логотипа (brand), состав справа,
+ * Бездна (ex-Нора): фреска ~4/5 слева, окно логотипа (brand), состав справа,
  * База/Менеджмент (controls) — участники; размер/место — «Разместить».
  */
 export const DEFAULT_NORA_FACTION_PANES: Record<FactionPaneId, FactionPaneBox> = {
@@ -70,6 +70,12 @@ export function defaultNoraFactionPageLayout(): FactionPageLayout {
 export function isNoraFactionSlug(slug: string | null | undefined): boolean {
   const s = String(slug || "")
     .trim()
-    .toLowerCase();
-  return s === "nora" || s === "нора";
+    .toLowerCase()
+    .replace(/ё/g, "е");
+  return (
+    s === "bezdna" ||
+    s === "бездна" ||
+    s === "nora" ||
+    s === "нора"
+  );
 }

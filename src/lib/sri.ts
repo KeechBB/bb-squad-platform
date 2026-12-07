@@ -32,7 +32,7 @@ export const SRI_FACTION_NAMES = [
   "Сброд",
   "Стая",
   "Табор",
-  "Нора",
+  "Бездна",
 ] as const;
 
 export type SriReason = "recruit" | "reserve_exit" | "balance_batch" | "race_force";

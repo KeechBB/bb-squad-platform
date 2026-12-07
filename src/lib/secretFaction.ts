@@ -1,18 +1,19 @@
 /**
- * Фракция «Нора» (slug nora) — обычная пехотная фракция BlackBerry.
- * Раньше была скрытым полигоном Keech; с 07.12.2026 — в гонке / СРИ / аукционе / балансах.
- * Хелперы isSecret* оставлены для совместимости импортов и всегда «выключены».
+ * Фракция «Бездна» (slug bezdna, legacy nora) — пехотная фракция BlackBerry.
+ * Была «Нора»; с 07.12.2026 переименована. Хелперы isSecret* — выключены.
  */
-export const SECRET_FACTION_NAME = "Нора";
-export const SECRET_FACTION_SLUG = "nora";
-export const SECRET_FACTION_LOGO = "/faction-base/nora-logo.jpg";
-export const SECRET_FACTION_BG = "/profile-bgs/nora-orchard-fresco-4k.jpg";
-/** @deprecated Нора больше не засекречена */
+export const SECRET_FACTION_NAME = "Бездна";
+export const SECRET_FACTION_SLUG = "bezdna";
+/** Legacy slug до переименования. */
+export const SECRET_FACTION_SLUG_LEGACY = "nora";
+export const SECRET_FACTION_LOGO = "/faction-base/bezdna-logo.png";
+export const SECRET_FACTION_BG = "/profile-bgs/bezdna-orchard-fresco-4k.jpg";
+/** @deprecated Бездна публична */
 export const SECRET_FACTION_CLASSIFIED = "Информация засекречена";
 /** Исторический сид казны (не доливать). */
 export const SECRET_FACTION_SEED_BD = 2_000_000;
 
-/** Секретный режим выключен — Нора публична. */
+/** Секретный режим выключен — Бездна публична. */
 export function isSecretFactionSlug(_slug: string | null | undefined): boolean {
   return false;
 }
@@ -21,12 +22,12 @@ export function isSecretFactionName(_name: string | null | undefined): boolean {
   return false;
 }
 
-/** /base ярлык: любой залогиненный (Нора больше не секрет). */
+/** /base ярлык: любой залогиненный. */
 export function canAccessSecretFaction(steamId: string | null | undefined): boolean {
   return Boolean(steamId && String(steamId).trim());
 }
 
-/** Больше не исключаем Нору из выборок. */
+/** Больше не исключаем из выборок. */
 export function excludeSecretFactionWhere<T extends Record<string, unknown>>(
   where: T = {} as T,
 ): T {

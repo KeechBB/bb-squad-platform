@@ -7,8 +7,10 @@ const FACTION_BG_BY_SLUG: Record<string, string> = {
   легион: "bd-faction-legion-bg-v5.jpg",
   сброд: "bd-faction-sbord-bg-v5.jpg",
   табор: "bd-faction-tabor-bg-v5.jpg",
-  nora: "nora-orchard-fresco-4k.jpg",
-  нора: "nora-orchard-fresco-4k.jpg",
+  bezdna: "bezdna-orchard-fresco-4k.jpg",
+  бездна: "bezdna-orchard-fresco-4k.jpg",
+  nora: "bezdna-orchard-fresco-4k.jpg",
+  нора: "bezdna-orchard-fresco-4k.jpg",
 };
 
 export function factionMgmtBgUrl(slug: string): string | null {

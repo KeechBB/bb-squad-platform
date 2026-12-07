@@ -139,7 +139,7 @@ type Props = {
 };
 
 export function FactionBaseLab({
-  slug = "nora",
+  slug = "bezdna",
   apiPath = "/api/base",
   backHref = "/",
   canUpgrade = true,
@@ -185,7 +185,7 @@ export function FactionBaseLab({
           id: String(json.faction.id || ""),
           name: String(json.faction.name || slug),
           slug: String(json.faction.slug || slug),
-          logoUrl: String(json.faction.logoUrl || "/faction-base/nora-logo.jpg"),
+          logoUrl: String(json.faction.logoUrl || "/faction-base/bezdna-logo.png"),
           treasury,
         },
         modules,

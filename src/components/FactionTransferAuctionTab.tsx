@@ -81,7 +81,7 @@ type AuctionPayload = {
   error?: string;
 };
 
-const FALLBACK_FACTIONS = ["Орда", "Улей", "Сброд", "Стая", "Табор", "Нора"];
+const FALLBACK_FACTIONS = ["Орда", "Улей", "Сброд", "Стая", "Табор", "Бездна"];
 
 function fmtRemain(ms: number) {
   if (ms <= 0) return "завершён";

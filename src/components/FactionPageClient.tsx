@@ -750,7 +750,7 @@ export function FactionPageClient({
             "Логотип",
             <div className="faction-brand faction-brand--logo-fill nora-logo-pane">
               <img
-                src={view.logoUrl || "/faction-base/nora-logo.jpg"}
+                src={view.logoUrl || "/faction-base/bezdna-logo.png"}
                 alt={view.name}
                 className="faction-logo faction-logo--fill"
               />

@@ -27,7 +27,7 @@ export const RACE_FACTION_NAMES = [
   "Сброд",
   "Стая",
   "Табор",
-  "Нора",
+  "Бездна",
 ] as const;
 
 /**

@@ -9,7 +9,11 @@ const FACTION_CANON_COLORS: Record<string, string> = {
   легион: "#a855f7",
   стая: "#3b82f6",
   табор: "#f97316",
-  нора: "#0f766e",
+  // Бездна (бывшая Нора): бездонный фиолет — страх/тьма, не путать с Легионом (#a855f7)
+  бездна: "#4c1d95",
+  bezdna: "#4c1d95",
+  нора: "#4c1d95",
+  nora: "#4c1d95",
 };
 
 function colorKey(s: string): string {
