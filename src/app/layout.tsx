@@ -20,6 +20,7 @@ import "@fontsource/manrope/400.css";
 import "@fontsource/manrope/500.css";
 import "@fontsource/manrope/600.css";
 import "@fontsource/manrope/700.css";
+import "@fontsource/russo-one/400.css";
 import "./globals.css";
 import "./profile-v2.css";
 import "./mobile.css";

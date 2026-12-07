@@ -34660,6 +34660,17 @@ body.cwf-open {
   background: transparent;
 }
 
+.faction-page--nora .nora-logo-stack {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+}
+
 .faction-page--nora .nora-logo-pane .faction-logo--fill {
   mix-blend-mode: normal;
   object-fit: contain;
@@ -34667,6 +34678,39 @@ body.cwf-open {
   border: none !important;
   border-radius: 0;
   box-shadow: none;
+  width: 100%;
+  height: auto;
+  max-height: 78%;
+  flex: 0 1 auto;
+}
+
+.faction-page--nora .nora-crest-ribbon {
+  position: relative;
+  z-index: 2;
+  width: min(112%, 100%);
+  margin-top: -10%;
+  flex: 0 0 auto;
+  filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.45));
+  pointer-events: none;
+}
+
+.faction-page--nora .nora-crest-ribbon-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.faction-page--nora .nora-crest-ribbon-text {
+  fill: #2a1810;
+  font-family: "Russo One", Oxanium, var(--font-display), sans-serif;
+  font-size: 34px;
+  font-weight: 400;
+  letter-spacing: 0.14em;
+  text-transform: lowercase;
+  paint-order: stroke fill;
+  stroke: rgba(42, 24, 16, 0.18);
+  stroke-width: 0.6px;
 }
 
 .faction-page--nora .faction-pane-controls {
