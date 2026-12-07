@@ -766,15 +766,18 @@ async function takePayment(row: {
   currency: string;
   remaining: number;
   dailyPayment: number;
+  /** LEADER | DEPUTY | MEMBER — с кредита; live seat уточняем при фолбэке. */
+  seat?: string | null;
 }) {
   const amount = Math.min(row.remaining, row.dailyPayment);
   if (amount < 1) return { ok: true as const, paid: 0 };
+  const ymd = todayYmdMsk();
   if (row.currency === "BBC") {
     const d = await debitBbCoins({
       userId: row.userId,
       amount,
       kind: "bank_payment",
-      ref: `${row.id}:${todayYmdMsk()}`,
+      ref: `${row.id}:${ymd}`,
       note: `Платёж по кредиту ${amount.toLocaleString("ru-RU")} BBC`,
     });
     if (!d.ok) return { ok: false as const, error: d.error };
@@ -784,18 +787,36 @@ async function takePayment(row: {
       amount,
       userId: row.userId,
       note: `Платёж по кредиту ${amount.toLocaleString("ru-RU")} ${BD_MARK}`,
-      sourceKey: `bank_pay:${row.id}:${todayYmdMsk()}`,
+      sourceKey: `bank_pay:${row.id}:${ymd}`,
     });
     if (!d.ok) return { ok: false as const, error: d.error };
   } else {
+    // Личный $: сначала личный кошелёк.
     const d = await debitPersonalBd({
       userId: row.userId,
       amount,
       kind: "bank_payment",
       note: `Платёж по кредиту ${amount.toLocaleString("ru-RU")} $`,
-      ref: `pay:${row.id}:${todayYmdMsk()}`,
+      ref: `pay:${row.id}:${ymd}`,
     });
-    if (!d.ok) return { ok: false as const, error: d.error };
+    if (!d.ok) {
+      // Глава/зам: нет на личном → тот же платёж с казны фракции (каждый день сначала личный).
+      const live = await factionSeat(row.userId);
+      const seat = live?.seat || row.seat || "MEMBER";
+      const factionId = live?.factionId || row.factionId;
+      const staff = seat === "LEADER" || seat === "DEPUTY";
+      if (!staff || !factionId) {
+        return { ok: false as const, error: d.error };
+      }
+      const t = await debitFactionBd({
+        factionId,
+        amount,
+        userId: row.userId,
+        note: `Платёж по кредиту ${amount.toLocaleString("ru-RU")} ${BD_MARK} (личный пуст → казна)`,
+        sourceKey: `bank_pay_treasury_fallback:${row.id}:${ymd}`,
+      });
+      if (!t.ok) return { ok: false as const, error: t.error };
+    }
   }
   await creditBank(row.currency === "BD" ? "BD" : "BBC", amount);
   return { ok: true as const, paid: amount };
