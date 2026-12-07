@@ -25,14 +25,14 @@ export const DEFAULT_FACTION_PANES: Record<FactionPaneId, FactionPaneBox> = {
 };
 
 /**
- * Нора: фреска ~4/5 слева, состав справа, маленькое окно База/Менеджмент
- * (controls) — участники; Keech двигает через «Разместить».
+ * Нора: фреска ~4/5 слева, окно логотипа (brand), состав справа,
+ * База/Менеджмент (controls) — участники; размер/место — «Разместить».
  */
 export const DEFAULT_NORA_FACTION_PANES: Record<FactionPaneId, FactionPaneBox> = {
-  brand: { left: 0, top: 0, width: 12, height: 8 },
+  brand: { left: 28, top: 22, width: 24, height: 42 },
   controls: { left: 2.5, top: 84, width: 16, height: 13 },
-  info: { left: 0, top: 8, width: 12, height: 8 },
-  stats: { left: 0, top: 16, width: 12, height: 8 },
+  info: { left: 0, top: 0, width: 12, height: 8 },
+  stats: { left: 0, top: 8, width: 12, height: 8 },
   roster: { left: 80, top: 0, width: 20, height: 100 },
 };
 

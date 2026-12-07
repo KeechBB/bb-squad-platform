@@ -32636,7 +32636,7 @@ body:has(.faction-mgmt-denied-page) .site-footer {
   }
 }
 
-/* === NY intermission preview (01.12 layout) � /battle-pass/ny-preview === */
+/* === NY intermission preview (01.12 layout) � /battle-pass/ny-preview === */
 .bp-page.bp-ny-intermission {
   --ny-ice: #7dd3fc;
   --ny-frost: #e0f2fe;
@@ -32855,7 +32855,7 @@ body:has(.faction-mgmt-denied-page) .site-footer {
   outline: 1px solid rgba(125, 211, 252, 0.55);
 }
 
-/* Places 4�10: tinted frost rows */
+/* Places 4�10: tinted frost rows */
 .bp-ny-board-row.is-place-4 {
   background-image: linear-gradient(100deg, rgba(14, 116, 144, 0.35), rgba(34, 211, 238, 0.12));
   box-shadow: inset 3px 0 0 #22d3ee;
@@ -34612,7 +34612,7 @@ body.cwf-open {
   }
 }
 
-/* ——— Нора: фреска сада + штандарт + состав ——— */
+/* ——— Нора: фреска сада + окно логотипа + состав ——— */
 .faction-page--nora {
   --nora-hero-w: 80%;
 }
@@ -34653,81 +34653,36 @@ body.cwf-open {
     linear-gradient(180deg, rgba(8, 6, 14, 0.22) 0%, transparent 28%, transparent 72%, rgba(8, 6, 14, 0.35) 100%);
 }
 
-.nora-standard-wrap {
-  position: absolute;
-  left: 50%;
-  top: 48%;
-  width: min(28vw, 340px);
-  aspect-ratio: 3 / 4;
-  transform: translate(-50%, -50%);
-  z-index: 1;
-  filter: drop-shadow(0 18px 36px rgba(0, 0, 0, 0.55));
-}
-
-.nora-standard {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  transform-origin: 12% 0%;
-  animation: nora-standard-wave 5.6s ease-in-out infinite;
-}
-
-.nora-standard-cloth {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  object-position: center top;
-  pointer-events: none;
-  user-select: none;
-}
-
-.nora-standard-logo {
-  position: absolute;
-  left: 52%;
-  top: 46%;
-  width: 38%;
-  height: auto;
-  max-height: 42%;
-  object-fit: contain;
-  transform: translate(-50%, -50%);
-  border-radius: 12px;
-  filter: drop-shadow(0 0 10px rgba(167, 139, 250, 0.45));
-  animation: nora-logo-shimmer 4.2s ease-in-out infinite;
-  pointer-events: none;
-  user-select: none;
-}
-
-@keyframes nora-standard-wave {
-  0%,
-  100% {
-    transform: rotate(-1.4deg) skewX(-1.2deg) scaleX(1);
-  }
-  35% {
-    transform: rotate(1.8deg) skewX(1.6deg) scaleX(1.015);
-  }
-  65% {
-    transform: rotate(-0.6deg) skewX(-0.8deg) scaleX(0.992);
-  }
-}
-
-@keyframes nora-logo-shimmer {
-  0%,
-  100% {
-    filter: drop-shadow(0 0 8px rgba(167, 139, 250, 0.35));
-  }
-  50% {
-    filter: drop-shadow(0 0 16px rgba(94, 234, 212, 0.55));
-  }
-}
-
 .faction-page--nora .faction-pane {
   z-index: 2;
   background: rgba(10, 8, 18, 0.72);
   border: 1px solid rgba(167, 139, 250, 0.28);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
+}
+
+.faction-page--nora .faction-pane-brand {
+  padding: 10px;
+  background: rgba(10, 8, 18, 0.55);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+}
+
+.faction-page--nora .faction-pane-brand .faction-pane-body {
+  overflow: hidden;
+}
+
+.faction-page--nora .nora-logo-pane {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.faction-page--nora .nora-logo-pane .faction-logo--fill {
+  mix-blend-mode: normal;
+  object-fit: contain;
 }
 
 .faction-page--nora .faction-pane-controls {
@@ -34779,12 +34734,8 @@ body.cwf-open {
   .nora-hero {
     position: relative;
     width: 100%;
-    min-height: 42vh;
+    min-height: 36vh;
     border-radius: 14px 14px 0 0;
-  }
-
-  .nora-standard-wrap {
-    width: min(46vw, 220px);
   }
 
   .faction-page--nora .faction-pane {
@@ -34795,21 +34746,20 @@ body.cwf-open {
     height: auto !important;
   }
 
+  .faction-page--nora .faction-pane-brand {
+    min-height: 220px;
+    order: 1;
+  }
+
   .faction-page--nora .faction-pane-roster {
     border-radius: 0 0 14px 14px;
     min-height: 48vh;
+    order: 2;
   }
 
   .faction-page--nora .faction-pane-controls {
     order: 3;
     margin: 8px;
     width: calc(100% - 16px) !important;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .nora-standard,
-  .nora-standard-logo {
-    animation: none;
   }
 }

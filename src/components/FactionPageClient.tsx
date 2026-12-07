@@ -556,12 +556,16 @@ export function FactionPageClient({
     [canPlace, persist]
   );
 
-  /** Старая сетка Орды → Nora landing (фреска + состав + кнопки). */
+  /** Старая сетка / штандарт → Nora: фреска + окно логотипа + состав. */
   useEffect(() => {
     if (!isNora) return;
-    if (layoutRef.current.panes.stats.height <= 20 && layoutRef.current.panes.roster.left >= 75) {
-      return;
-    }
+    const p = layoutRef.current.panes;
+    const noraReady =
+      p.stats.height <= 20 &&
+      p.roster.left >= 75 &&
+      p.brand.width >= 16 &&
+      p.brand.height >= 20;
+    if (noraReady) return;
     const next = defaultNoraFactionPageLayout();
     layoutRef.current = next;
     setLayout(next);
@@ -739,21 +743,19 @@ export function FactionPageClient({
         <div className="faction-stage faction-stage--nora" ref={stageRef}>
           <div className="nora-hero" aria-hidden="true">
             <div className="nora-hero-fresco" />
-            <div className="nora-standard-wrap">
-              <div className="nora-standard">
-                <img
-                  src="/faction-base/nora-standard-banner.jpg"
-                  alt=""
-                  className="nora-standard-cloth"
-                />
-                <img
-                  src={view.logoUrl || "/faction-base/nora-logo.jpg"}
-                  alt=""
-                  className="nora-standard-logo"
-                />
-              </div>
-            </div>
           </div>
+
+          {pane(
+            "brand",
+            "Логотип",
+            <div className="faction-brand faction-brand--logo-fill nora-logo-pane">
+              <img
+                src={view.logoUrl || "/faction-base/nora-logo.jpg"}
+                alt={view.name}
+                className="faction-logo faction-logo--fill"
+              />
+            </div>
+          )}
 
           {canOpenMgmt || placing
             ? pane("controls", "База / Менеджмент", noraNav)
