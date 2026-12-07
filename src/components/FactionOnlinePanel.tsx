@@ -114,7 +114,7 @@ export function FactionOnlinePanel({ slug }: { slug: string }) {
   const [factionFilter, setFactionFilter] = useState("all");
   const [sort, setSort] = useState<{ key: SortKey; dir: SortDir }>({
     key: "trHours",
-    dir: "asc",
+    dir: "desc",
   });
 
   const load = useCallback(async () => {

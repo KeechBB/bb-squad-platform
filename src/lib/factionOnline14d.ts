@@ -295,8 +295,8 @@ export async function loadFactionOnline14d(): Promise<Online14dPayload> {
 
   rows.sort(
     (a, b) =>
-      a.trHours - b.trHours ||
-      a.days - b.days ||
+      b.trHours - a.trHours ||
+      b.days - a.days ||
       a.nick.localeCompare(b.nick, "ru", { sensitivity: "base" }),
   );
 
