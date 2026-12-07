@@ -34612,50 +34612,43 @@ body.cwf-open {
   }
 }
 
-/* ——— Бездна: фреска сада/бездны ~4/5 + лого + состав ——— */
+/* ——— Бездна: кибер-арена full-bleed (фон всей страницы, не inset) ——— */
+body.has-site-profile-bg:has(.faction-page--nora),
+body:has(.faction-page--nora) {
+  background-color: #07060c !important;
+  background-image: url("/profile-bgs/bezdna-cyber-arena.jpg?v=cyber1") !important;
+  background-size: cover !important;
+  background-position: center !important;
+  background-repeat: no-repeat !important;
+  background-attachment: fixed !important;
+}
+
+body:has(.faction-page--nora) .shell {
+  background: transparent !important;
+}
+
 .faction-page--nora {
-  --nora-hero-w: 80%;
+  background: transparent;
 }
 
 .faction-stage--nora {
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  border-radius: 14px;
+  border-radius: 0;
   min-height: min(72vh, 820px);
+  background: transparent;
 }
 
-.nora-hero {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: var(--nora-hero-w);
-  z-index: 0;
-  pointer-events: none;
-}
-
-.nora-hero-fresco {
-  position: absolute;
-  inset: 0;
-  background-image: url("/profile-bgs/bezdna-orchard-fresco-4k.jpg?v=bezdna4k3");
-  background-size: cover;
-  background-position: left center;
-  background-repeat: no-repeat;
-  transform: scale(1.02);
-  filter: saturate(1.08) contrast(1.04);
-}
-
-.nora-hero-fresco::after {
+.faction-stage--nora::before {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(
-    90deg,
-    rgba(8, 6, 18, 0.08) 0%,
-    rgba(8, 6, 18, 0.05) 62%,
-    rgba(8, 6, 18, 0.55) 88%,
-    rgba(8, 6, 18, 0.82) 100%
-  );
+  z-index: 0;
   pointer-events: none;
+  background:
+    radial-gradient(ellipse 70% 60% at 42% 48%, transparent 0%, rgba(7, 6, 12, 0.28) 72%, rgba(7, 6, 12, 0.55) 100%),
+    linear-gradient(90deg, transparent 0%, transparent 68%, rgba(7, 6, 12, 0.42) 100%);
 }
 
 .faction-page--nora .faction-pane {
@@ -34821,27 +34814,15 @@ body.cwf-open {
   border-radius: 0 14px 14px 0;
 }
 
-.faction-page--nora.is-placing .nora-hero {
-  outline: 1px dashed rgba(167, 139, 250, 0.35);
-  outline-offset: -4px;
-}
-
 @media (max-width: 960px) {
-  .faction-page--nora {
-    --nora-hero-w: 100%;
-  }
-
-  .nora-hero {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    opacity: 0.55;
-  }
-
   .faction-stage--nora {
     display: flex;
     flex-direction: column;
     overflow: auto;
+  }
+
+  .faction-stage--nora::before {
+    opacity: 0.7;
   }
 
   .faction-page--nora .faction-pane {
