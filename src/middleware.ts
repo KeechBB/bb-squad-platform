@@ -12,13 +12,19 @@ function isPublicAsset(pathname: string): boolean {
   return false;
 }
 
-/** Гость: главная, паблик, BP. Кланы/стрельба — страница с окном Steam. */
+/** Гость: главная, паблик, BP, лендинги фракций. Кланы/стрельба — страница с окном Steam. */
 function guestAllowed(pathname: string): boolean {
   if (pathname === "/") return true;
   if (pathname === "/public" || pathname.startsWith("/public/")) return true;
   if (pathname === "/clans" || pathname.startsWith("/clans/")) return true;
   if (pathname === "/aim" || pathname.startsWith("/aim/")) return true;
   if (pathname === "/battle-pass" || pathname.startsWith("/battle-pass/")) return true;
+  // Лендинг фракции открыт всем; база/менеджмент — только после входа.
+  if (pathname === "/factions" || pathname === "/factions/me") return true;
+  if (pathname.startsWith("/factions/")) {
+    if (pathname.includes("/management") || pathname.includes("/base")) return false;
+    return true;
+  }
   return false;
 }
 
