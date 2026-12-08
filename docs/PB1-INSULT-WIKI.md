@@ -50,6 +50,14 @@ hitler/гитлер, nazi/наци, свастика, 1488, sieg heil, isis/иг
 7. `я твою мамашку драл … эта профурсетка сосала мне` — family sex-act  
 8. `TI EBANIY HUESOS I MAT' SHLUHA` — phonetic hard+family  
 9. `мать шалaaavvaaaa)` — obfuscated шалав  
+10. `MAT' SHLUH4` — latin + leet `4→а` → мать шлюха  
+11. `ТЫ Ш.Л.Ю.Х.А` — точки между буквами → ты шлюха  
+
+### Обходы фильтра (нормализация)
+
+- leet: `4→а`, `0→о`, `3→е`, …  
+- точки/звёзды/дефисы между буквами снимать  
+- translit: `shluh/shlyuh→шлюх`, `mat'→мать`, `huesos→хуесос`, …
 
 ---
 

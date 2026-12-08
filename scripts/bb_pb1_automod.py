@@ -343,13 +343,44 @@ VOID_OK = re.compile(
 )
 
 
+_TRANSLIT_CHUNKS = (
+    (r"shly?u+h+a*", "шлюха"),
+    (r"shly?u+h+", "шлюх"),
+    (r"shalu?v+a*", "шалава"),
+    (r"\bmat['`]?", "мать"),
+    (r"\bmamka\b", "мамка"),
+    (r"\bmama\b", "мама"),
+    (r"pid[ao]?r+a*s*", "пидорас"),
+    (r"huesos+", "хуесос"),
+    (r"blyat+", "блять"),
+    (r"\b(?:cyka|suka)\b", "сука"),
+    (r"uebok+", "уебок"),
+    (r"debil+", "дебил"),
+)
+
+
 def _normalize_toxic(text: str, *, phonetic: bool = False) -> str:
-    """Lowercase, ё→е, strip junk, collapse letter spam; visual or phonetic latin."""
+    """Lowercase, leet, снять точки/шифр, translit, visual/phonetic."""
     t = (text or "").lower().replace("ё", "е")
+    t = t.translate(_NICK_LEET)  # SHLUH4 → shluha
+    # Ш.Л.Ю.Х.А / п*и*д*о*р → склеить буквы (пробелы слов не трогаем)
+    t = re.sub(r"(?<=[a-zа-я])[.\-_*/\\|]+(?=[a-zа-я0-9])", "", t)
+    t = t.replace("'", "").replace("`", "")
+    for pat, rep in _TRANSLIT_CHUNKS:
+        t = re.sub(pat, rep, t)
+    for lat, cyr in (
+        ("sh", "ш"),
+        ("ch", "ч"),
+        ("zh", "ж"),
+        ("kh", "х"),
+        ("yu", "ю"),
+        ("ya", "я"),
+        ("yo", "е"),
+        ("ts", "ц"),
+    ):
+        t = t.replace(lat, cyr)
     t = t.translate(_PHONETIC if phonetic else _VISUAL)
-    # drop punctuation often used to bypass (п.и.д.о.р / п*и*д*о*р)
     t = re.sub(r"[^a-zа-я0-9\s]+", "", t)
-    # суууука / пииидор → суука / пиидор (max 2), later fuzzy collapses
     t = re.sub(r"(.)\1{2,}", r"\1\1", t)
     t = re.sub(r"\s+", " ", t).strip()
     return t
