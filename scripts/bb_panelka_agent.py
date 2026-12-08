@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-AGENT_VERSION = "2026-12-08-automod-glaz-v3.7"
+AGENT_VERSION = "2026-12-08-automod-glaz-v3.8"
 
 # Automod module lives next to this file on the game host (/home/squad/).
 _AGENT_DIR = Path(__file__).resolve().parent
@@ -684,7 +684,7 @@ def append_action(row: dict[str, Any]) -> None:
 def _resolve_nick_steam(key: str, nick: str) -> str:
     """Best-effort Steam ID from recent ListPlayers cache / live query.
 
-    Tolerates typos: pumba≈pymba (edit distance).
+    Tolerates typos, QWERTY↔ЙЦУКЕН, фонетику: СКИЛЛЕКС≈SkiLLeX.
     """
     needle = (nick or "").strip().lower()
     if not needle:
@@ -722,8 +722,13 @@ def _resolve_nick_steam(key: str, nick: str) -> str:
             prev = cur
         return prev[-1]
 
+    nick_eq = None
+    if _pb1_automod is not None:
+        nick_eq = getattr(_pb1_automod, "nicks_equivalent", None)
+
     exact = ""
     fuzzy = ""
+    layout = ""
     # ID: 12 | Online IDs: EOS: … steam: 7656… | Name: Foo | Team ID: 1 | ...
     for block in re.split(r"(?=-----|\nID:\s*\d+)", blob):
         if not block.strip():
@@ -739,6 +744,9 @@ def _resolve_nick_steam(key: str, nick: str) -> str:
         if nm == needle or needle in nm or nm in needle or plain == needle_plain:
             exact = sid
             break
+        if nick_eq and not layout and nick_eq(needle_plain, plain):
+            layout = sid
+            continue
         if (
             not fuzzy
             and len(needle_plain) >= 4
@@ -747,7 +755,7 @@ def _resolve_nick_steam(key: str, nick: str) -> str:
             and _ed(needle_plain, plain, 2) <= 2
         ):
             fuzzy = sid
-    return exact or fuzzy
+    return exact or layout or fuzzy
 
 
 # Исходящие жёлтые ответы: очередь на игрока — никто не теряется при пачке !пиво/!roll.
@@ -1652,12 +1660,17 @@ def _bind_pb1_automod() -> None:
         if n in players:
             return players[n]
         low = n.lower()
+        nick_eq = getattr(_pb1_automod, "nicks_equivalent", None)
+        fuzzy: dict[str, Any] = {}
         for p in players.values():
             nm = (p.get("name") or "").lower()
             plain = re.sub(r"^\[[^\]]+\]\s*", "", nm).strip()
+            plain = re.sub(r"\s+", "", plain)
             if nm == low or plain == low or (low and (low in nm or nm in low)):
                 return p
-        return {}
+            if not fuzzy and nick_eq and nick_eq(low, plain or nm):
+                fuzzy = p
+        return fuzzy
 
     def rcon_run(key: str, cmd: str) -> str:
         worker = WORKERS.get(key)

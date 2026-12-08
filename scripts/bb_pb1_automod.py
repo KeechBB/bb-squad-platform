@@ -634,6 +634,107 @@ def _plain_nick(nick: str) -> str:
     return _normalize_toxic(n)
 
 
+# ЙЦУКЕН ↔ QWERTY (тот же ряд клавиш, другая раскладка). ` ↔ ё
+_EN_KEYS = "`qwertyuiop[]asdfghjkl;'zxcvbnm,."
+_RU_KEYS = "ёйцукенгшщзхъфывапролджэячсмитьбю"
+assert len(_EN_KEYS) == len(_RU_KEYS) == 33
+_LAYOUT_EN_RU = str.maketrans(
+    _EN_KEYS + _EN_KEYS.upper(),
+    _RU_KEYS + _RU_KEYS.upper(),
+)
+_LAYOUT_RU_EN = str.maketrans(
+    _RU_KEYS + _RU_KEYS.upper(),
+    _EN_KEYS + _EN_KEYS.upper(),
+)
+
+
+def _strip_nick_tag(nick: str) -> str:
+    n = re.sub(r"^\[[^\]]+\]\s*", "", (nick or "").strip())
+    return re.sub(r"\s+", "", n).lower().replace("ё", "е")
+
+
+def _layout_flip(nick: str) -> list[str]:
+    """Варианты ника при ошибочной раскладке (ghbdtn↔привет, skillex↔ыдшддуч)."""
+    raw = _strip_nick_tag(nick)
+    if not raw:
+        return []
+    out = [raw]
+    for tr in (_LAYOUT_EN_RU, _LAYOUT_RU_EN):
+        flipped = raw.translate(tr)
+        if flipped and flipped != raw:
+            out.append(flipped)
+    return out
+
+
+def _phonetic_nick_key(nick: str) -> str:
+    """Скиллекс ↔ skillex: фонетика + x→кс (Max/SkiLLeX)."""
+    t = _strip_nick_tag(nick)
+    if not t:
+        return ""
+    # сначала digraphs латиницы
+    for a, b in (
+        ("sch", "щ"),
+        ("sh", "ш"),
+        ("ch", "ч"),
+        ("zh", "ж"),
+        ("kh", "х"),
+        ("ts", "ц"),
+        ("ya", "я"),
+        ("yu", "ю"),
+        ("yo", "е"),
+        ("ye", "е"),
+        ("je", "е"),
+        ("jo", "е"),
+        ("ju", "ю"),
+        ("ja", "я"),
+    ):
+        t = t.replace(a, b)
+    t = t.replace("x", "кс").replace("w", "в").replace("q", "к")
+    t = t.translate(_PHONETIC)
+    # кириллица «кс» уже ок; визуальные лат. хвосты
+    t = t.translate(_VISUAL)
+    t = re.sub(r"[^a-zа-я0-9]+", "", t)
+    t = re.sub(r"(.)\1{2,}", r"\1\1", t)
+    return t
+
+
+def nick_match_keys(nick: str) -> set[str]:
+    """Ключи для сравнения ников: plain, раскладка, фонетика."""
+    keys: set[str] = set()
+    for variant in _layout_flip(nick):
+        keys.add(variant)
+        keys.add(re.sub(r"[^a-zа-я0-9]+", "", variant))
+        ph = _phonetic_nick_key(variant)
+        if ph:
+            keys.add(ph)
+        # layout flip уже лат/кир; фонетика от flipped тоже
+        for flipped in _layout_flip(variant):
+            keys.add(flipped)
+            ph2 = _phonetic_nick_key(flipped)
+            if ph2:
+                keys.add(ph2)
+    keys.discard("")
+    return keys
+
+
+def nicks_equivalent(a: str, b: str) -> bool:
+    """True если ники совпадают с учётом раскладки/фонетики/опечатки ≤1–2."""
+    ka, kb = nick_match_keys(a), nick_match_keys(b)
+    if not ka or not kb:
+        return False
+    if ka & kb:
+        return True
+    # короткие — только точное пересечение
+    for x in ka:
+        for y in kb:
+            if len(x) < 4 or len(y) < 4:
+                continue
+            cap = 1 if max(len(x), len(y)) <= 6 else 2
+            if abs(len(x) - len(y)) <= cap and _edit_distance(x, y, cap) <= cap:
+                return True
+    return False
+
+
 def mentions_online_player(
     text: str, online_nicks: list[str] | None, self_name: str = ""
 ) -> bool:
