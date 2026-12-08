@@ -12,9 +12,11 @@ function isPublicAsset(pathname: string): boolean {
   return false;
 }
 
-/** Гость: главная, паблик, BP, лендинги фракций. Кланы/стрельба — страница с окном Steam. */
+/** Гость: главная, паблик, BP, лендинги фракций, документы ПДн. */
 function guestAllowed(pathname: string): boolean {
   if (pathname === "/") return true;
+  if (pathname === "/privacy" || pathname.startsWith("/privacy/")) return true;
+  if (pathname === "/consent" || pathname.startsWith("/consent/")) return true;
   if (pathname === "/public" || pathname.startsWith("/public/")) return true;
   if (pathname === "/clans" || pathname.startsWith("/clans/")) return true;
   if (pathname === "/aim" || pathname.startsWith("/aim/")) return true;
