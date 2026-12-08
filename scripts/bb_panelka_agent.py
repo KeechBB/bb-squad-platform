@@ -7,6 +7,7 @@ Owns Squad RCON (one client per port) with a priority queue:
   P2 = background (unused)
 
 Also listens for chat: !admins / !roll / !r (reports).
+PB1: auto-mod «Глаз бога» (bb_pb1_automod).
 
 HTTP API on 127.0.0.1:18765 only — never binds public interfaces.
 Does NOT restart/stop the game server process.
@@ -20,6 +21,7 @@ import random
 import re
 import socket
 import struct
+import sys
 import threading
 import time
 import traceback
@@ -29,7 +31,16 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-AGENT_VERSION = "2026-12-02-roster-cache-v3.13"
+AGENT_VERSION = "2026-12-08-automod-glaz-v1"
+
+# Automod module lives next to this file on the game host (/home/squad/).
+_AGENT_DIR = Path(__file__).resolve().parent
+if str(_AGENT_DIR) not in sys.path:
+    sys.path.insert(0, str(_AGENT_DIR))
+try:
+    import bb_pb1_automod as _pb1_automod
+except Exception:
+    _pb1_automod = None  # type: ignore
 LISTEN_HOST = "127.0.0.1"
 LISTEN_PORT = 18765
 KEYS = ("TR1", "TR2", "TR3", "TR4", "TR5", "PB1")
@@ -787,6 +798,12 @@ def maybe_reply_roll(key: str, steam_id: str, name: str, worker: KeyWorker) -> N
         key, msg, f"roll steam={steam_id} name={name!r} n={n}"
     ):
         _cmd_cooldown_clear(_last_roll, sid)
+        return
+    if key == "PB1" and _pb1_automod is not None and steam_id:
+        try:
+            _pb1_automod.AUTOMOD.on_roll(steam_id, name, n)
+        except Exception as exc:
+            _admins_log(f"{key} automod-roll-fail err={exc}")
 
 
 def maybe_reply_dudka(key: str, steam_id: str, name: str, worker: KeyWorker) -> None:
@@ -1109,6 +1126,30 @@ def maybe_handle_report(
     except Exception as exc:
         _admins_log(f"{key} REPORT-FAIL steam={steam_id} err={exc}")
 
+    if key == "PB1" and _pb1_automod is not None:
+        try:
+            _pb1_automod.AUTOMOD.on_report(
+                by_steam=steam_id,
+                by_name=name,
+                target_nick=target,
+                target_steam=target_steam or "",
+                reason=reason,
+            )
+        except Exception as exc:
+            _admins_log(f"{key} automod-report-fail err={exc}")
+
+
+def _automod_online_nicks(key: str) -> list[str]:
+    worker = WORKERS.get(key)
+    if not worker or not worker._roster_cache:
+        return []
+    try:
+        blob = str((worker._roster_cache[1] or {}).get("players") or "")
+        players = _pb1_automod.parse_roster_blob(blob) if _pb1_automod else {}
+        return [p.get("name") or "" for p in players.values() if p.get("name")]
+    except Exception:
+        return []
+
 
 def handle_chat(key: str, body: str, worker: KeyWorker) -> None:
     match = CHAT_RE.search(body.strip())
@@ -1141,6 +1182,28 @@ def handle_chat(key: str, body: str, worker: KeyWorker) -> None:
     low = bang.lower().strip()
     low_head = low.split(None, 1)[0] if low else ""
     plain = text.strip()
+    channel_raw = match.group(1)
+
+    # PB1 «Глаз бога»: токсик All/Team (не команды)
+    if (
+        key == "PB1"
+        and _pb1_automod is not None
+        and channel_raw in ("ChatAll", "ChatTeam")
+        and not plain.startswith("!")
+        and plain not in ("+", "＋", "-", "−", "—", "–")
+    ):
+        nicks = _automod_online_nicks(key)
+        threading.Thread(
+            target=_pb1_automod.AUTOMOD.on_chat,
+            kwargs={
+                "channel": channel_raw,
+                "steam_id": steam_id,
+                "name": name,
+                "text": text,
+                "online_nicks": nicks,
+            },
+            daemon=True,
+        ).start()
 
     # Голосование !сдаться / !GG: только «+» / «-» в чат
     if plain in ("+", "＋", "-", "−", "—", "–"):
@@ -1483,6 +1546,52 @@ class Handler(BaseHTTPRequestHandler):
         self._json(404, {"ok": False, "error": "not found"})
 
 
+def _bind_pb1_automod() -> None:
+    if _pb1_automod is None:
+        _admins_log("automod: module missing — skip")
+        return
+
+    def roster_lookup(needle: str) -> dict[str, Any]:
+        worker = WORKERS.get("PB1")
+        blob = ""
+        if worker and worker._roster_cache and isinstance(worker._roster_cache[1], dict):
+            blob = str(worker._roster_cache[1].get("players") or "")
+        if not blob and worker:
+            try:
+                blob = worker.submit(P1, lambda: source_rcon("PB1", "ListPlayers"), timeout=8)
+            except Exception:
+                blob = ""
+        players = _pb1_automod.parse_roster_blob(blob)
+        n = (needle or "").strip()
+        if n in players:
+            return players[n]
+        low = n.lower()
+        for p in players.values():
+            nm = (p.get("name") or "").lower()
+            plain = re.sub(r"^\[[^\]]+\]\s*", "", nm).strip()
+            if nm == low or plain == low or (low and (low in nm or nm in low)):
+                return p
+        return {}
+
+    def rcon_run(key: str, cmd: str) -> str:
+        worker = WORKERS.get(key)
+        if not worker:
+            return ""
+        return worker.submit(P0, lambda: source_rcon(key, cmd), timeout=15)
+
+    def announce(key: str, msg: str) -> None:
+        enqueue_broadcast(key, msg, "automod")
+
+    _pb1_automod.AUTOMOD.bind(
+        roster=roster_lookup,
+        rcon=rcon_run,
+        announce=announce,
+        action_log=append_action,
+    )
+    _pb1_automod.AUTOMOD.start_log_tail()
+    _admins_log("automod: Глаз бога bound+tail PB1")
+
+
 def stop_legacy_chat_bots() -> None:
     """Stop old bb_panelka_chat.py copies so they don't steal RCON."""
     for ent in os.listdir("/proc"):
@@ -1534,6 +1643,7 @@ def main() -> None:
     for worker in WORKERS.values():
         worker.start()
     _ensure_bcast_worker()
+    _bind_pb1_automod()
     _admins_log(f"agent-boot {AGENT_VERSION} pid={os.getpid()}")
     server = ThreadingHTTPServer((LISTEN_HOST, LISTEN_PORT), Handler)
     try:

@@ -2440,10 +2440,15 @@ def sync_panelka_agent(force: bool = False) -> None:
     if _AGENT_SYNCED and not force:
         return
     local = Path(__file__).resolve().parent / "bb_panelka_agent.py"
+    local_automod = Path(__file__).resolve().parent / "bb_pb1_automod.py"
+    remote_automod = "/home/squad/bb_pb1_automod.py"
     if not local.is_file():
         return
     body = local.read_text(encoding="utf-8")
-    digest = hashlib.sha1(body.encode("utf-8")).hexdigest()
+    automod_body = (
+        local_automod.read_text(encoding="utf-8") if local_automod.is_file() else ""
+    )
+    digest = hashlib.sha1((body + "\n" + automod_body).encode("utf-8")).hexdigest()
     # Cross-process skip: each Next worker spawns a fresh Python — without this
     # every roster/chat/status pays a full SSH sync (~5–15s) and stampedes the host.
     if not force:
@@ -2467,7 +2472,13 @@ def sync_panelka_agent(force: bool = False) -> None:
                 remote_body = handle.read().decode("utf-8", "replace")
         except OSError:
             remote_body = ""
-        code_changed = remote_body != body
+        remote_automod_body = ""
+        try:
+            with sftp.open(remote_automod, "r") as handle:
+                remote_automod_body = handle.read().decode("utf-8", "replace")
+        except OSError:
+            remote_automod_body = ""
+        code_changed = remote_body != body or remote_automod_body != automod_body
         if code_changed or force:
             with sftp.open(AGENT_REMOTE, "w") as handle:
                 handle.write(body.encode("utf-8"))
@@ -2475,6 +2486,13 @@ def sync_panelka_agent(force: bool = False) -> None:
                 sftp.chmod(AGENT_REMOTE, 0o755)
             except OSError:
                 pass
+            if automod_body:
+                with sftp.open(remote_automod, "w") as handle:
+                    handle.write(automod_body.encode("utf-8"))
+                try:
+                    sftp.chmod(remote_automod, 0o755)
+                except OSError:
+                    pass
     finally:
         sftp.close()
     # Start unique agent; stop legacy chat bots inside agent boot.
@@ -3479,7 +3497,17 @@ def command(key: str, action: str, layer: str, steam_id: str) -> dict:
         if not re.fullmatch(r"0|\d+[mhd]", duration, re.I):
             raise SystemExit("срок: 30m / 1h / 1d / 0")
         why = f"[{by_nick}] {reason}"
-        cmd = f'AdminBan {steam_id} "{duration}" {why}'
+        # Squad AdminBan BanLength = days (int) or 0 forever.
+        # Panel uses 30m/1h/1d — convert; short bans floor to 1d for the RCON
+        # command, exact ttl lives in Bans.cfg via ban-ensure meta.
+        ban_days = "0"
+        if duration != "0":
+            dm = re.fullmatch(r"(\d+)([mhd])", duration, re.I)
+            if dm:
+                n = int(dm.group(1))
+                unit = dm.group(2).lower()
+                ban_days = str(max(1, n if unit == "d" else 1))
+        cmd = f"AdminBan {steam_id} {ban_days} {why}"
         action_log = {"kind": "ban", "reason": why, "duration": duration}
     elif action == "team":
         cmd = f"AdminForceTeamChange {steam_id}"
@@ -3584,6 +3612,36 @@ def command(key: str, action: str, layer: str, steam_id: str) -> dict:
             )
         except Exception:
             pass
+    # AdminBan often writes cfg / returns ok but does NOT disconnect the
+    # online player (EOS vs Steam). Always follow with AdminKick.
+    if action == "ban" and steam_id:
+        kick_why = f"[{by_nick}] {reason}" if reason else f"[{by_nick}] ban"
+        kick_cmd = f"AdminKick {steam_id} {kick_why}"
+        kick_reply = ""
+        try:
+            kick_data = agent_request(
+                "POST",
+                "/cmd",
+                {"key": key, "command": kick_cmd},
+                timeout=18,
+            )
+            if kick_data.get("ok") is False:
+                raise RuntimeError(kick_data.get("error") or "kick fail")
+            kick_reply = (kick_data.get("text") or "").strip()
+        except Exception:
+            try:
+                kick_data = ssh_job(
+                    {"op": "cmd", "key": key, "command": kick_cmd}, timeout=20
+                )
+                kick_reply = (kick_data.get("text") or "").strip()
+            except Exception:
+                kick_reply = ""
+        if kick_reply:
+            reply = ((reply or "") + " | kick: " + kick_reply).strip(" |")
+        elif reply:
+            reply = reply + " | kick sent"
+        else:
+            reply = "бан + кик ушли на сервер"
     return {"ok": True, "reply": reply or "команда ушла на сервер", "via": via, "ms": data.get("ms")}
 
 

@@ -1,0 +1,658 @@
+#!/usr/bin/env python3
+"""PB1 auto-mod «Глаз бога» — see docs/PB1-AUTOMOD.md.
+
+Runs inside bb_panelka_agent on the game host. Only PB1/TPUB1.
+Immunity: Keech only. Bans require reports; chat/log alone → Kick max.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+MSK = timezone(timedelta(hours=3))
+
+AUTOMOD_KEY = "PB1"
+HOST_DIR = "TPUB1"
+KEECH_STEAM = "76561198028435874"
+STATE_PATH = Path("/home/squad/bb-automod-state.json")
+LOG_PATH = Path("/home/squad/bb-automod.jsonl")
+SQUAD_LOG = Path(f"/home/squad/servers/{HOST_DIR}/SquadGame/Saved/Logs/SquadGame.log")
+
+LADDER_DAYS = (0, 1, 3, 7)  # 0 = kick only step
+REPEAT_WINDOW_SEC = 30 * 24 * 3600
+REPORT_CLUSTER_N = 3
+REPORT_CLUSTER_SEC = 5 * 60
+TK_WINDOW_SEC = 5 * 60
+TK_KICK_N = 2
+ACTION_CD_SEC = 45.0  # anti double-fire per steam+kind
+
+# Escalation kind keys
+KIND_TOXIC = "toxic"
+KIND_TK = "tk"
+KIND_REPORT_CLUSTER = "report_cluster"
+KIND_ROLL_VEHICLE = "roll_vehicle"
+
+PREFIX = "Глаз бога"
+
+# --- toxicity -----------------------------------------------------------------
+
+# Strong insults (need directed context unless already "ты X")
+INSULT_RE = re.compile(
+    r"(?i)(?:"
+    r"хуй|хуе|хуё|хуи|хуя|хер\b|херн|"
+    r"пизд|пезд|"
+    r"еба[нлтт]|ёба[нлтт]|ебл[ао]|ёбл[ао]|ебан|ёбан|уеб|уёб|заеб|заёб|"
+    r"бляд|блят|сука\b|сучк|"
+    r"мудак|мудил|мраз|чмо\b|дебил|даун\b|идиот|"
+    r"пидор|пидар|педик|гомик|"
+    r"долбо[её]б|далбо[её]б|долба[её]б|"
+    r"гандон|говн|срал\b|срать|"
+    r"твар[ьи]|падл[ао]|шлюх|шалав|"
+    r"конченн|урод\b|уродин"
+    r")"
+)
+
+# Directed address markers
+DIRECT_RE = re.compile(
+    r"(?i)(?:\bты\b|\bтебя\b|\bтебе\b|\bтобой\b|\bтвой\b|\bтвоя\b|\bтвоё\b|\bтвое\b|"
+    r"\bваши?\b|\bвас\b|\bвам\b|"
+    r"иди\s+нахуй|пошёл\s+нахуй|пошел\s+нахуй|нахуй\s+иди|"
+    r"ёб\s+твою|еб\s+твою|мать\s+твою|маму\s+твою)"
+)
+
+# Family / nation / religion hate — kick if directed or clearly targeting people
+HATE_RE = re.compile(
+    r"(?i)(?:"
+    r"жид\b|хач\b|чурк|нигер|ниггер|nigga|nigger|"
+    r"пиндос|хохол\b|москал|кацап|"
+    r"убить\s+всех|смерть\s+(?:всем|рус|укра|евре)"
+    r")"
+)
+
+# Soft undirected — ignore alone
+VOID_OK = re.compile(
+    r"(?i)^\s*(?:пиздец|бля+|блять|ёб+|еб+|нихуя|нахуй|нуб|лол|кек|ахах+)\s*[.!]*\s*$"
+)
+
+ROLL_REASON_RE = re.compile(
+    r"(?i)(?:без\s*ролл|отказ\s*от\s*ролл|не\s*ролл|не\s*заролл|"
+    r"забрал\s*тех|украл\s*тех|без\s*!?\s*roll|no\s*roll|"
+    r"техник[ау]\s*без|ролл\s*проигр|проиграл\s*ролл|не\s*раскат)"
+)
+
+MINE_ARTY_RE = re.compile(
+    r"(?i)(?:"
+    r"mine|claymore|tm62|tm62m|ied|c4|satchel|explosive|"
+    r"rgd5|f1frag|m67|grenade|"
+    r"mortar|hellcannon|artillery|howitzer|bm21|grad|ilas|"
+    r"heli.?rocket|s5|s8|tow|kornet|metis|javelin|spike|"
+    r"rpg7|rpg29|carlgustav|m3maa|smaw|at4"
+    r")"
+)
+
+WOUND_RE = re.compile(
+    r"Wound\(\):\s*Player:(?P<victim>.+?)\s+KillingDamage=.*?steam:\s*(?P<ksteam>7656\d+)"
+    r".*?caused by\s+(?P<weapon>\S+)",
+    re.I,
+)
+TS_RE = re.compile(
+    r"^\[(\d{4})\.(\d{2})\.(\d{2})-(\d{2})\.(\d{2})\.(\d{2}):(\d{3})\]"
+)
+
+PlayerLookup = Callable[[str], dict[str, Any]]
+# returns {steamId, name, teamId, vehicle} from live roster
+
+
+class Automod:
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+        self._state = self._load_state()
+        self._log_pos = 0
+        self._started = False
+        # steam -> list[(ts, victim_steam|nick)]
+        self._tk_hits: dict[str, list[tuple[float, str]]] = {}
+        # recent reports: list[{ts, target_steam, target_nick, by_steam, reason, class}]
+        self._reports: list[dict[str, Any]] = []
+        # rolls: steam -> list[(ts, n)]
+        self._rolls: dict[str, list[tuple[float, int]]] = {}
+        # action cooldown
+        self._last_action: dict[str, float] = {}
+        self._roster_fn: PlayerLookup | None = None
+        self._rcon_fn: Callable[[str, str], str] | None = None
+        self._announce_fn: Callable[[str, str], None] | None = None
+        self._action_fn: Callable[[dict[str, Any]], None] | None = None
+
+    def bind(
+        self,
+        *,
+        roster: PlayerLookup,
+        rcon: Callable[[str, str], str],
+        announce: Callable[[str, str], None],
+        action_log: Callable[[dict[str, Any]], None],
+    ) -> None:
+        self._roster_fn = roster
+        self._rcon_fn = rcon
+        self._announce_fn = announce
+        self._action_fn = action_log
+
+    def start_log_tail(self) -> None:
+        if self._started:
+            return
+        self._started = True
+        if SQUAD_LOG.is_file():
+            try:
+                self._log_pos = SQUAD_LOG.stat().st_size
+            except Exception:
+                self._log_pos = 0
+        t = threading.Thread(target=self._tail_loop, name="pb1-automod-tail", daemon=True)
+        t.start()
+
+    # ----- persistence -------------------------------------------------------
+
+    def _load_state(self) -> dict[str, Any]:
+        try:
+            data = json.loads(STATE_PATH.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+        except Exception:
+            pass
+        return {"ladder": {}, "updated": ""}
+
+    def _save_state(self) -> None:
+        try:
+            self._state["updated"] = datetime.now(MSK).isoformat()
+            tmp = str(STATE_PATH) + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(self._state, fh, ensure_ascii=False, indent=2)
+            os.replace(tmp, STATE_PATH)
+        except Exception:
+            pass
+
+    def _append_log(self, row: dict[str, Any]) -> None:
+        try:
+            row = dict(row)
+            row.setdefault("at", datetime.now(MSK).isoformat())
+            with LOG_PATH.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+            if LOG_PATH.stat().st_size > 3_000_000:
+                kept = LOG_PATH.read_text(encoding="utf-8", errors="replace").splitlines()[-1500:]
+                LOG_PATH.write_text("\n".join(kept) + "\n", encoding="utf-8")
+        except Exception:
+            pass
+
+    # ----- helpers -----------------------------------------------------------
+
+    def _immune(self, steam_id: str) -> bool:
+        return (steam_id or "") == KEECH_STEAM
+
+    def _cd_ok(self, steam_id: str, kind: str) -> bool:
+        key = f"{steam_id}:{kind}"
+        now = time.time()
+        prev = self._last_action.get(key, 0.0)
+        if now - prev < ACTION_CD_SEC:
+            return False
+        self._last_action[key] = now
+        return True
+
+    def _ladder_step(self, steam_id: str, kind: str) -> int:
+        """Return next ladder index (0=kick,1=1d,2=3d,3=7d) and bump counter."""
+        now = time.time()
+        ladder = self._state.setdefault("ladder", {})
+        row = ladder.get(steam_id) or {}
+        hist = [float(x) for x in (row.get(kind) or []) if now - float(x) <= REPEAT_WINDOW_SEC]
+        step = min(len(hist), len(LADDER_DAYS) - 1)
+        hist.append(now)
+        row[kind] = hist[-20:]
+        ladder[steam_id] = row
+        self._save_state()
+        return step
+
+    def _peek_step(self, steam_id: str, kind: str) -> int:
+        now = time.time()
+        row = (self._state.get("ladder") or {}).get(steam_id) or {}
+        hist = [float(x) for x in (row.get(kind) or []) if now - float(x) <= REPEAT_WINDOW_SEC]
+        return min(len(hist), len(LADDER_DAYS) - 1)
+
+    def _classify_reason(self, reason: str) -> str:
+        low = (reason or "").lower()
+        if ROLL_REASON_RE.search(low):
+            return "roll_vehicle"
+        if re.search(r"(?i)\b(tk|тк|тим\s*кил|team\s*kill|тимкил|френдли)\b", low):
+            return "tk"
+        if INSULT_RE.search(low) or HATE_RE.search(low) or re.search(
+            r"(?i)оскорб|мат\b|токсик|токсич", low
+        ):
+            return "toxic"
+        return "other"
+
+    def _roster_player(self, steam_id: str = "", nick: str = "") -> dict[str, Any]:
+        if not self._roster_fn:
+            return {}
+        try:
+            return self._roster_fn(steam_id or nick) or {}
+        except Exception:
+            return {}
+
+    def _punish(
+        self,
+        *,
+        steam_id: str,
+        name: str,
+        kind: str,
+        reason: str,
+        rule: str,
+        evidence: str,
+        allow_ban: bool,
+        broadcast: str,
+    ) -> bool:
+        if not steam_id or self._immune(steam_id):
+            return False
+        if not self._cd_ok(steam_id, kind):
+            return False
+        step = self._ladder_step(steam_id, kind)
+        days = LADDER_DAYS[step]
+        # Canon: ban only with reports
+        if days > 0 and not allow_ban:
+            days = 0
+            step = 0
+
+        action = "kick" if days <= 0 else "ban"
+        msg = _safe(broadcast, 180)
+        why = _safe(f"{PREFIX}: {reason}", 100)
+
+        try:
+            if self._announce_fn:
+                self._announce_fn(AUTOMOD_KEY, msg)
+        except Exception:
+            pass
+
+        try:
+            if self._rcon_fn:
+                if action == "ban":
+                    self._rcon_fn(AUTOMOD_KEY, f"AdminBan {steam_id} {days} {why}")
+                    # disconnect immediately
+                    self._rcon_fn(AUTOMOD_KEY, f"AdminKick {steam_id} {why}")
+                else:
+                    self._rcon_fn(AUTOMOD_KEY, f"AdminKick {steam_id} {why}")
+        except Exception as exc:
+            self._append_log(
+                {
+                    "event": "punish_fail",
+                    "steamId": steam_id,
+                    "name": name,
+                    "kind": kind,
+                    "error": str(exc),
+                }
+            )
+            return False
+
+        row = {
+            "kind": action,
+            "key": AUTOMOD_KEY,
+            "date": datetime.now(MSK).strftime("%Y-%m-%d"),
+            "clock": datetime.now(MSK).strftime("%H:%M:%S"),
+            "steamId": steam_id,
+            "name": (name or "")[:48],
+            "reason": f"{PREFIX} · {reason}"[:200],
+            "duration": "" if days <= 0 else f"{days}d",
+            "byNick": PREFIX,
+            "bySteamId": "automod",
+            "source": "automod",
+            "rule": rule,
+            "evidence": evidence[:300],
+            "ladderStep": step,
+        }
+        try:
+            if self._action_fn:
+                self._action_fn(row)
+        except Exception:
+            pass
+        self._append_log({"event": "punish", **row})
+        return True
+
+    def _warn(self, steam_id: str, text: str) -> None:
+        if not steam_id or not self._rcon_fn:
+            return
+        try:
+            self._rcon_fn(AUTOMOD_KEY, f"AdminWarn {steam_id} {_safe(text, 120)}")
+        except Exception:
+            pass
+
+    # ----- public hooks ------------------------------------------------------
+
+    def on_chat(
+        self,
+        *,
+        channel: str,
+        steam_id: str,
+        name: str,
+        text: str,
+        online_nicks: list[str] | None = None,
+    ) -> None:
+        if channel not in ("ChatAll", "ChatTeam", "всем", "команда"):
+            return
+        if not steam_id or self._immune(steam_id):
+            return
+        raw = (text or "").strip()
+        if not raw or raw.startswith("!"):
+            return
+        if VOID_OK.match(raw):
+            return
+
+        directed = bool(DIRECT_RE.search(raw))
+        if not directed and online_nicks:
+            low = raw.lower()
+            for nick in online_nicks:
+                n = (nick or "").strip()
+                if len(n) < 3:
+                    continue
+                # strip clan tags for match
+                plain = re.sub(r"^\[[^\]]+\]\s*", "", n).strip()
+                if plain and plain.lower() in low and plain.lower() != (name or "").lower():
+                    directed = True
+                    break
+
+        hate = bool(HATE_RE.search(raw))
+        insult = bool(INSULT_RE.search(raw))
+        if not ((directed and insult) or (directed and hate) or hate):
+            return
+        # undirected hate-word alone still kick if hate (nation/religion)
+        if hate and not directed and not insult:
+            # require directed for borderline; pure slur still kick
+            pass
+
+        label = "разжигание/оскорбление" if hate else "оскорбление в чате"
+        self._punish(
+            steam_id=steam_id,
+            name=name,
+            kind=KIND_TOXIC,
+            reason=label,
+            rule="§1 токсик",
+            evidence=raw[:200],
+            allow_ban=False,  # no report → kick only
+            broadcast=f"{PREFIX}: Kick {name} — {label}",
+        )
+
+    def on_roll(self, steam_id: str, name: str, n: int) -> None:
+        if not steam_id:
+            return
+        now = time.time()
+        with self._lock:
+            hist = self._rolls.setdefault(steam_id, [])
+            hist.append((now, int(n)))
+            self._rolls[steam_id] = [(t, v) for t, v in hist if now - t < 600][-20:]
+
+    def on_report(
+        self,
+        *,
+        by_steam: str,
+        by_name: str,
+        target_nick: str,
+        target_steam: str,
+        reason: str,
+    ) -> None:
+        # Warn reporter every time (п.5)
+        if by_steam and not self._immune(by_steam):
+            self._warn(
+                by_steam,
+                "Ложный !r = бан 30 дней. Репорт принят.",
+            )
+
+        cls = self._classify_reason(reason)
+        now = time.time()
+        with self._lock:
+            self._reports.append(
+                {
+                    "ts": now,
+                    "target_steam": target_steam or "",
+                    "target_nick": (target_nick or "")[:48],
+                    "by_steam": by_steam or "",
+                    "reason": (reason or "")[:200],
+                    "class": cls,
+                }
+            )
+            # prune
+            self._reports = [r for r in self._reports if now - float(r["ts"]) < 3600]
+
+        # Roll + vehicle
+        if cls == "roll_vehicle" and target_steam:
+            self._maybe_roll_vehicle_kick(
+                target_steam=target_steam,
+                target_nick=target_nick,
+                reason=reason,
+                has_report=True,
+            )
+
+        # TK report: if also ≥2 hits, escalate with ban allowed
+        if cls == "tk" and target_steam:
+            self._maybe_tk_kick(target_steam, target_nick or target_steam, allow_ban=True)
+
+        # Toxic report → allow ban ladder on repeat
+        if cls == "toxic" and target_steam:
+            # If they already have ladder history, next can ban; first with report still kick unless peek>0
+            step = self._peek_step(target_steam, KIND_TOXIC)
+            if step > 0:
+                self._punish(
+                    steam_id=target_steam,
+                    name=target_nick,
+                    kind=KIND_TOXIC,
+                    reason="оскорбление (повтор + репорт)",
+                    rule="§1 токсик",
+                    evidence=reason[:200],
+                    allow_ban=True,
+                    broadcast=f"{PREFIX}: бан {target_nick} — оскорбление (повтор)",
+                )
+
+        self._maybe_report_cluster(target_steam, target_nick, cls)
+
+    def _maybe_report_cluster(
+        self, target_steam: str, target_nick: str, cls: str
+    ) -> None:
+        if not target_steam or cls == "other":
+            return
+        now = time.time()
+        with self._lock:
+            recent = [
+                r
+                for r in self._reports
+                if r.get("target_steam") == target_steam
+                and r.get("class") == cls
+                and now - float(r["ts"]) <= REPORT_CLUSTER_SEC
+            ]
+            by = {r.get("by_steam") for r in recent if r.get("by_steam")}
+        if len(by) < REPORT_CLUSTER_N:
+            return
+        # already kicked before for cluster in window? → ban
+        step = self._peek_step(target_steam, KIND_REPORT_CLUSTER)
+        allow_ban = step > 0
+        if step == 0:
+            label = f"Kick {target_nick}"
+        else:
+            label = f"бан {LADDER_DAYS[min(step, 3)]}д {target_nick}"
+        self._punish(
+            steam_id=target_steam,
+            name=target_nick,
+            kind=KIND_REPORT_CLUSTER,
+            reason=f"кластер !r ({cls})",
+            rule="§3 кластер !r",
+            evidence=f"reporters={len(by)} class={cls}",
+            allow_ban=allow_ban,
+            broadcast=f"{PREFIX}: {label} — кластер жалоб",
+        )
+
+    def _maybe_roll_vehicle_kick(
+        self,
+        *,
+        target_steam: str,
+        target_nick: str,
+        reason: str,
+        has_report: bool,
+    ) -> None:
+        if not has_report or not target_steam:
+            return
+        info = self._roster_player(target_steam)
+        vehicle = str(info.get("vehicle") or "").strip()
+        if not vehicle or vehicle.upper() in ("N/A", "NA", "NONE", "-"):
+            # also count ≥2 roll reports even if left vehicle briefly — still need in vehicle per canon
+            return
+        name = str(info.get("name") or target_nick or "")[:48]
+        now = time.time()
+        with self._lock:
+            my_rolls = [(t, n) for t, n in self._rolls.get(target_steam, []) if now - t < 600]
+            others = []
+            for sid, hist in self._rolls.items():
+                if sid == target_steam:
+                    continue
+                for t, n in hist:
+                    if now - t < 600:
+                        others.append((sid, t, n))
+        won = False
+        if my_rolls:
+            my_best = max(n for _, n in my_rolls)
+            # if anyone rolled higher in window, target lost
+            higher = [o for o in others if o[2] > my_best]
+            won = not higher
+        else:
+            won = False
+
+        if won:
+            return
+
+        detail = "без ролла" if not my_rolls else "проиграл ролл"
+        self._punish(
+            steam_id=target_steam,
+            name=name,
+            kind=KIND_ROLL_VEHICLE,
+            reason=f"техника {detail} (п.11.4)",
+            rule="§2 ролл+техника",
+            evidence=f"vehicle={vehicle}; {reason[:120]}",
+            allow_ban=False,
+            broadcast=f"{PREFIX}: Kick {name} — техника без ролла (п.11.4)",
+        )
+
+    def _maybe_tk_kick(self, steam_id: str, name: str, allow_ban: bool) -> None:
+        now = time.time()
+        with self._lock:
+            hits = [(t, v) for t, v in self._tk_hits.get(steam_id, []) if now - t <= TK_WINDOW_SEC]
+            self._tk_hits[steam_id] = hits
+            n = len(hits)
+        if n < TK_KICK_N:
+            return
+        self._punish(
+            steam_id=steam_id,
+            name=name,
+            kind=KIND_TK,
+            reason=f"ТК ({n} своих ноков в логе)",
+            rule="§4 ТК",
+            evidence=f"n={n} window={TK_WINDOW_SEC}s",
+            allow_ban=allow_ban,
+            broadcast=f"{PREFIX}: Kick {name} — ТК ({n} своих ноков в логе)",
+        )
+
+    # ----- log tail (Wound / TK) ---------------------------------------------
+
+    def _tail_loop(self) -> None:
+        while True:
+            try:
+                self._tail_once()
+            except Exception:
+                pass
+            time.sleep(0.8)
+
+    def _tail_once(self) -> None:
+        if not SQUAD_LOG.is_file():
+            return
+        size = SQUAD_LOG.stat().st_size
+        if size < self._log_pos:
+            self._log_pos = 0
+        if size == self._log_pos:
+            return
+        with SQUAD_LOG.open("rb") as fh:
+            fh.seek(self._log_pos)
+            chunk = fh.read()
+            self._log_pos = fh.tell()
+        if not chunk:
+            return
+        text = chunk.decode("utf-8", "replace")
+        for line in text.splitlines():
+            self._on_log_line(line)
+
+    def _on_log_line(self, line: str) -> None:
+        if "Wound():" not in line:
+            return
+        m = WOUND_RE.search(line)
+        if not m:
+            return
+        weapon = m.group("weapon") or ""
+        if MINE_ARTY_RE.search(weapon):
+            return
+        ksteam = m.group("ksteam")
+        victim_nick = (m.group("victim") or "").strip()[:48]
+        if not ksteam or self._immune(ksteam):
+            return
+
+        killer = self._roster_player(ksteam)
+        victim = self._roster_player("", victim_nick)
+        kt = str(killer.get("teamId") or "")
+        vt = str(victim.get("teamId") or "")
+        if not kt or not vt or kt != vt:
+            return
+        if (victim.get("steamId") or "") == ksteam:
+            return
+
+        now = time.time()
+        vsteam = str(victim.get("steamId") or victim_nick)
+        with self._lock:
+            hits = self._tk_hits.setdefault(ksteam, [])
+            hits.append((now, vsteam))
+            self._tk_hits[ksteam] = [(t, v) for t, v in hits if now - t <= TK_WINDOW_SEC]
+
+        kname = str(killer.get("name") or "")[:48] or ksteam
+        self._append_log(
+            {
+                "event": "tk_hit",
+                "steamId": ksteam,
+                "name": kname,
+                "victim": victim_nick,
+                "weapon": weapon[:80],
+                "team": kt,
+            }
+        )
+        self._maybe_tk_kick(ksteam, kname, allow_ban=False)
+
+
+def _safe(s: str, limit: int = 180) -> str:
+    t = re.sub(r"[\r\n\x00]+", " ", str(s or "")).strip()
+    return t[:limit]
+
+
+def parse_roster_blob(blob: str) -> dict[str, dict[str, Any]]:
+    """steam -> {steamId, name, teamId, vehicle}"""
+    out: dict[str, dict[str, Any]] = {}
+    for block in re.split(r"\n(?=ID:\s*\d+)", blob or ""):
+        if "steam:" not in block:
+            continue
+        sm = re.search(r"steam:\s*(7656\d+)", block, re.I)
+        nm = re.search(r"Name:\s*(.+?)(?:\s*\|\s*Team|\s*$)", block, re.I | re.M)
+        tm = re.search(r"Team ID:\s*(\d+|N/A)", block, re.I)
+        vm = re.search(r"Vehicle:\s*([^\n|]+)", block, re.I)
+        if not sm:
+            continue
+        sid = sm.group(1)
+        out[sid] = {
+            "steamId": sid,
+            "name": (nm.group(1).strip() if nm else "")[:48],
+            "teamId": (tm.group(1) if tm else ""),
+            "vehicle": (vm.group(1).strip() if vm else "N/A"),
+        }
+    return out
+
+
+# Singleton used by agent
+AUTOMOD = Automod()

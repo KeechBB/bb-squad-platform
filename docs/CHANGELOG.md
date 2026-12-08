@@ -1,3 +1,9 @@
+## v. 1.3.197 — 08.12.2026 · PB1 · «Глаз бога» MVP live
+
+Автомод на паблике: токсик All/Team → Kick; ТК ≥2 нока своих / 5 мин → Kick; кластер 3×`!r` / 5 мин; warn репортеру про 30д; ролл+техника. Broadcast `Глаз бога:`; иммунитет только Keech. Модуль `bb_pb1_automod.py` в агенте.
+
+Beta v.1.3.197
+
 ## v. 1.3.196 — 08.12.2026 · Discord · новый инвайт
 
 Кнопка Discord в шапке и подсказки бота → https://discord.gg/TwUtf5zfWB. На PB1/TPUB1 и TPUB2 обновлены MOTD и ServerMessages.
