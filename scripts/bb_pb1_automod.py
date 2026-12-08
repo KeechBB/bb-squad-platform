@@ -1183,6 +1183,22 @@ class Automod:
             hist.append((now, int(n)))
             self._rolls[steam_id] = [(t, v) for t, v in hist if now - t < 600][-20:]
 
+    def _team_id(self, steam_id: str) -> str:
+        if not steam_id:
+            return ""
+        info = self._roster_player(steam_id)
+        tid = str((info or {}).get("teamId") or "").strip()
+        if tid.upper() in ("", "N/A", "NA", "NONE", "-"):
+            return ""
+        return tid
+
+    def _same_team(self, a_steam: str, b_steam: str) -> bool | None:
+        """True=одна команда, False=разные, None=неизвестно."""
+        ta, tb = self._team_id(a_steam), self._team_id(b_steam)
+        if not ta or not tb:
+            return None
+        return ta == tb
+
     def on_report(
         self,
         *,
@@ -1192,6 +1208,28 @@ class Automod:
         target_steam: str,
         reason: str,
     ) -> None:
+        cls = self._classify_reason(reason)
+        # !r на чужую команду: только оскорбления/разжигание. Остальное — игнор действий.
+        cross_team = self._same_team(by_steam, target_steam) is False
+        if cross_team and cls != "toxic":
+            if by_steam and not self._immune(by_steam):
+                self._warn(
+                    by_steam,
+                    "Репорт на другую команду только за оскорбления. Ложный !r = бан 30д.",
+                )
+            self._append_log(
+                {
+                    "event": "report_cross_team_ignored",
+                    "bySteam": by_steam,
+                    "byNick": (by_name or "")[:48],
+                    "targetSteam": target_steam,
+                    "targetNick": (target_nick or "")[:48],
+                    "class": cls,
+                    "reason": (reason or "")[:200],
+                }
+            )
+            return
+
         # Warn reporter every time (п.5)
         if by_steam and not self._immune(by_steam):
             self._warn(
@@ -1199,7 +1237,6 @@ class Automod:
                 "Ложный !r = бан 30 дней. Репорт принят.",
             )
 
-        cls = self._classify_reason(reason)
         now = time.time()
         with self._lock:
             self._reports.append(
