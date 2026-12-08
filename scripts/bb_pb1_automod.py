@@ -656,13 +656,24 @@ def _scan_tokens(text: str, hard_only: bool = False) -> bool:
     return False
 
 
+# «спиздил технику» — мат-глагол кражи, не оскорбление
+_THEFT_MAT_RE = re.compile(
+    r"(?i)(?:с|у|по)пизд(?:ил\w*|ить|ят|енн?\w*)"
+)
+
+
+def _mask_theft_mat(text: str) -> str:
+    """Убрать спиздил/спиздить перед сканом мата."""
+    return _THEFT_MAT_RE.sub(" взял ", text or "")
+
+
 def text_has_insult(text: str) -> bool:
-    return _scan_tokens(text, hard_only=False)
+    return _scan_tokens(_mask_theft_mat(text), hard_only=False)
 
 
 def text_has_hard_insult(text: str) -> bool:
     """Личные ярлыки (хуесос/пидрас/…) — Kick без «ты»."""
-    return _scan_tokens(text, hard_only=True)
+    return _scan_tokens(_mask_theft_mat(text), hard_only=True)
 
 
 def _nick_base(name: str) -> str:

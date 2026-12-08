@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-AGENT_VERSION = "2026-12-08-automod-glaz-v3.27"
+AGENT_VERSION = "2026-12-08-automod-glaz-v3.28"
 
 # Automod module lives next to this file on the game host (/home/squad/).
 _AGENT_DIR = Path(__file__).resolve().parent
@@ -633,7 +633,7 @@ def is_roll_command(text: str) -> bool:
 def parse_report_command(text: str) -> tuple[str, str] | None:
     """Return (target_nick, reason) or None if not a report command."""
     raw = _normalize_bang(text)
-    m = re.match(r"^!(?:r|report)\s+(\S+)(?:\s+(.+))?$", raw, re.I | re.S)
+    m = re.match(r"^!(?:r|rep|report)\s+(\S+)(?:\s+(.+))?$", raw, re.I | re.S)
     if not m:
         return None
     target = (m.group(1) or "").strip()[:48]
@@ -657,6 +657,7 @@ def _is_known_bot_command(text: str) -> bool:
         "!пиво",
         "!пить",
         "!r",
+        "!rep",
         "!report",
     ):
         return True
