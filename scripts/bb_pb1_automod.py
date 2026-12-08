@@ -971,14 +971,23 @@ _ADMIN_SLUR = (
     r"(?:туп\w*|даун\w*|дебил\w*|идиот\w*|чмо|мудак\w*|лох\w*|бездар\w*|"
     r"говн\w*|ху[йе]\w*|еблан\w*|ебл\w*|инфузор\w*|мозг\w*|"
     r"сос(?:ал\w*|али|ать|и|ёт|ет|ун\w*)|отсос\w*|минет\w*|"
+    r"смокн\w*|затягн\w*|посос\w*|лизн\w*|"
     r"балбес\w*|дурак\w*|дура\b|"
     r"мраз\w*|урод\w*|мусор\w*|кретин\w*|имбецил\w*|"
     r"слеп\w*|слепошар\w*|сплепашар\w*|слепыш\w*|очк[оа]еб\w*)"
+)
+# завуалировано: «админ смокни моего вялого»
+_ADMIN_VEILED_SEX = (
+    r"(?:смокн\w*|затягн\w*|посос\w*|отсос\w*|лизн\w*|скушай)"
+    r"[^\n]{0,24}?(?:мо[её]го|мой|моя)[^\n]{0,20}?"
+    r"(?:вял\w*|член\w*|хуй|хер|хуйчик|пистолет|банан)"
 )
 ADMIN_DISCREDIT_RE = re.compile(
     r"(?i)(?:"
     rf"{_ADMIN_WORD}[^\n]{{0,48}}?{_ADMIN_SLUR}|"
     rf"{_ADMIN_SLUR}[^\n]{{0,48}}?{_ADMIN_WORD}|"
+    rf"{_ADMIN_WORD}[^\n]{{0,48}}?{_ADMIN_VEILED_SEX}|"
+    rf"{_ADMIN_VEILED_SEX}[^\n]{{0,48}}?{_ADMIN_WORD}|"
     r"воспользуйся\s*мозг\w*\s*(?:цмд|cmd|админ)|"
     r"с\s*мозг\w*\s*(?:все\s*)?ок[^\n]{{0,24}}?(?:цмд|cmd|админ)|"
     r"(?:цмд|cmd|админ\w*)[^\n]{{0,24}}?с\s*мозг\w*|"
@@ -1074,6 +1083,8 @@ class Automod:
         self._rolls: dict[str, list[tuple[float, int]]] = {}
         # steam -> (since_ts, vehicle_name) — когда впервые увидели в этой технике
         self._vehicle_since: dict[str, tuple[float, str]] = {}
+        # склейка коротких фрагментов чата: СО + САЛ → сосал
+        self._chat_frags: dict[str, list[tuple[float, str]]] = {}
         # action cooldown
         self._last_action: dict[str, float] = {}
         self._roster_fn: PlayerLookup | None = None
@@ -1502,6 +1513,17 @@ class Automod:
         if VOID_OK.match(raw):
             return
 
+        # Склейка обхода: «СО» + «САЛ» → сосал (окно 10с)
+        now_frag = time.time()
+        with self._lock:
+            fr = self._chat_frags.setdefault(steam_id, [])
+            fr.append((now_frag, raw))
+            fr = [(t, x) for t, x in fr if now_frag - t <= 10.0][-10:]
+            self._chat_frags[steam_id] = fr
+            glued = re.sub(r"\s+", "", "".join(x for _, x in fr)).lower()
+            spaced = " ".join(x for _, x in fr)
+        scan_blob = f"{raw}\n{spaced}\n{glued}"
+
         norm = _normalize_toxic(raw)
         norm_ph = _normalize_toxic(raw, phonetic=True)
         family = bool(
@@ -1528,6 +1550,15 @@ class Automod:
             ADMIN_DISCREDIT_RE.search(raw)
             or ADMIN_DISCREDIT_RE.search(norm)
             or ADMIN_DISCREDIT_RE.search(norm_ph)
+            or ADMIN_DISCREDIT_RE.search(scan_blob)
+            or ADMIN_DISCREDIT_RE.search(_normalize_toxic(spaced))
+            or (
+                # склейка «админ» + позже «сосал» / только «СОСАЛ» после админ-фрагмента
+                re.search(r"(?i)сос(?:ал|али|ать)", glued)
+                and any(
+                    re.search(r"(?i)админ|цмд|cmd", x) for _, x in fr
+                )
+            )
         )
         hard = text_has_hard_insult(raw)
         insult = text_has_insult(raw) or family or go_fuck or hard
