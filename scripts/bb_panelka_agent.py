@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-AGENT_VERSION = "2026-12-08-automod-glaz-v2.1"
+AGENT_VERSION = "2026-12-08-automod-glaz-v2.2"
 
 # Automod module lives next to this file on the game host (/home/squad/).
 _AGENT_DIR = Path(__file__).resolve().parent
@@ -1117,7 +1117,13 @@ def maybe_handle_report(
 ) -> None:
     if not steam_id:
         return
-    if not _cmd_cooldown(_last_report, steam_id, 4.0):
+    # Кулдаун на пару репортер+цель — иначе !r на другого игрока сразу после
+    # первого тихо глотается (bambozy 07:41: vasserman после SKILLEX).
+    cd_key = f"{steam_id}:{(target or '').strip().lower()}"
+    if not _cmd_cooldown(_last_report, cd_key, 3.0):
+        _admins_log(
+            f"{key} report-cd by={steam_id}/{name!r} target={target!r} reason={reason[:40]!r}"
+        )
         return
     if not reason:
         def _hint() -> str:
@@ -1130,7 +1136,7 @@ def maybe_handle_report(
             worker.submit(P0, _hint, timeout=12)
         except Exception:
             pass
-        _cmd_cooldown_clear(_last_report, steam_id)
+        _cmd_cooldown_clear(_last_report, cd_key)
         return
 
     target_steam = _resolve_nick_steam(key, target)
