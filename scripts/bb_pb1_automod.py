@@ -93,38 +93,37 @@ _PHONETIC = str.maketrans(
 
 _VOWELS = set("аеёиоуыэюяaeiouy")
 
-# Канон-стемы + частые кривые написания (после normalize)
-INSULT_STEMS = (
-    # хуй*
+# Мягкий мат / междометия — Kick только если «в адрес» (ты/ник)
+SOFT_INSULT_STEMS = (
     "хуй",
     "хуя",
     "хуе",
     "хуи",
-    "хуйл",
-    "хуйло",
-    "хуесос",
     "хер",
     "херн",
-    # пизд*
     "пизд",
     "пезд",
     "пиздец",
-    # еб*
     "ебал",
     "ебан",
     "ебло",
     "ебла",
-    "уеб",
-    "уебок",
     "заеб",
     "бляд",
     "блят",
     "блять",
-    # сука
     "сука",
     "сучка",
     "сучк",
-    # оскорбления
+)
+
+# Жёсткие ярлыки/шифр — Kick сразу, «ты» не нужно (хуесос, пидрас, …)
+HARD_INSULT_STEMS = (
+    "хуесос",
+    "хуйло",
+    "хуйл",
+    "уеб",
+    "уебок",
     "мудак",
     "мудил",
     "мраз",
@@ -140,7 +139,6 @@ INSULT_STEMS = (
     "кретин",
     "лох",
     "лошара",
-    # пидор* (и кривые)
     "пидор",
     "пидар",
     "пидр",
@@ -153,7 +151,6 @@ INSULT_STEMS = (
     "долбоеб",
     "далбоеб",
     "долбаеб",
-    # прочее
     "гандон",
     "гандал",
     "говн",
@@ -166,6 +163,8 @@ INSULT_STEMS = (
     "урод",
     "уродин",
 )
+
+INSULT_STEMS = SOFT_INSULT_STEMS + HARD_INSULT_STEMS
 
 # Regex: допускаем пропуск/лишнюю гласную внутри типичных мат-корней
 INSULT_RE = re.compile(
@@ -287,36 +286,66 @@ _INSULT_SKELETONS = {
     "ск",  # сука — short, only with directed + word len
 }
 
+_HARD_SKELETONS = {
+    "пдрс",
+    "пдр",
+    "пдк",
+    "хсс",
+    "хйл",
+    "мдк",
+    "мдл",
+    "дбл",
+    "дрк",
+    "гндн",
+    "длбб",
+    "шлх",  # шлюха
+    "тврь",  # тварь
+    "пдл",  # падла
+}
 
-def _fuzzy_insult_token(word: str) -> bool:
+
+def _fuzzy_against_stems(
+    word: str, stems: tuple[str, ...], skeletons: set[str]
+) -> bool:
     w = (word or "").lower()
     if len(w) < 3:
         return False
-    # collapse spam inside token
     w = re.sub(r"(.)\1{2,}", r"\1\1", w)
-    w1 = re.sub(r"(.)\1+", r"\1", w)  # суука→сука, пиидор→пидор
+    w1 = re.sub(r"(.)\1+", r"\1", w)
 
-    for stem in INSULT_STEMS:
+    for stem in stems:
         if stem in w or stem in w1:
             return True
-        # edit distance for near-miss T9 (пидрас↔пидорас)
         if len(stem) >= 4 and len(w1) >= 4:
             cap = 1 if max(len(stem), len(w1)) <= 6 else 2
             if abs(len(stem) - len(w1)) <= cap and _edit_distance(w1, stem, cap) <= cap:
                 return True
 
     sk = _consonant_skeleton(w1)
-    if sk in _INSULT_SKELETONS:
-        # short skeletons need longer word to avoid FP
+    if sk in skeletons:
         if len(sk) <= 2:
             return len(w1) >= 4
         return True
     return False
 
 
-def text_has_insult(text: str) -> bool:
+def _fuzzy_insult_token(word: str) -> bool:
+    return _fuzzy_against_stems(word, INSULT_STEMS, _INSULT_SKELETONS)
+
+
+def _fuzzy_hard_token(word: str) -> bool:
+    return _fuzzy_against_stems(word, HARD_INSULT_STEMS, _HARD_SKELETONS)
+
+
+def _scan_tokens(text: str, hard_only: bool = False) -> bool:
     raw = text or ""
-    if INSULT_RE.search(raw):
+    if not hard_only and INSULT_RE.search(raw):
+        return True
+    # жёсткие ярлыки отдельным regex-хвостом
+    if hard_only and re.search(
+        r"(?i)(?:хуе?сос|хуйло|мудак|чмо\b|дебил|пид[ао]?р|шлюх|долбо|гандон|тварь|падл|уебок)",
+        raw,
+    ):
         return True
     variants = (
         _normalize_toxic(raw, phonetic=False),
@@ -325,15 +354,30 @@ def text_has_insult(text: str) -> bool:
     for norm in variants:
         if not norm:
             continue
-        if INSULT_RE.search(norm):
+        if not hard_only and INSULT_RE.search(norm):
             return True
+        if hard_only and re.search(
+            r"(?i)(?:хуе?сос|хуйло|мудак|чмо\b|дебил|п[иые]?д+[аоуеы]?р|шлюх|долбо|гандон|тварь|падл|уебок)",
+            norm,
+        ):
+            return True
+        checker = _fuzzy_hard_token if hard_only else _fuzzy_insult_token
         for w in re.findall(r"[a-zа-я0-9]{3,}", norm):
-            if _fuzzy_insult_token(w):
+            if checker(w):
                 return True
         glued = norm.replace(" ", "")
-        if len(glued) >= 4 and _fuzzy_insult_token(glued):
+        if len(glued) >= 4 and checker(glued):
             return True
     return False
+
+
+def text_has_insult(text: str) -> bool:
+    return _scan_tokens(text, hard_only=False)
+
+
+def text_has_hard_insult(text: str) -> bool:
+    """Личные ярлыки (хуесос/пидрас/…) — Kick без «ты»."""
+    return _scan_tokens(text, hard_only=True)
 
 
 def _plain_nick(nick: str) -> str:
@@ -693,28 +737,33 @@ class Automod:
         if not directed and mentions_online_player(raw, online_nicks, name):
             directed = True
         hate = bool(HATE_RE.search(raw) or HATE_RE.search(norm))
-        insult = text_has_insult(raw) or family or go_fuck
+        hard = text_has_hard_insult(raw)
+        insult = text_has_insult(raw) or family or go_fuck or hard
         # «ник + мат» без «ты» — всё равно в адрес
         if not directed and insult and mentions_online_player(raw, online_nicks, name):
             directed = True
-        if not ((directed and insult) or (directed and hate) or hate):
+        # Жёсткий ярлык (хуесос/пидор/…) / родня / иди нахуй / hate —
+        # Kick сразу, «ты» не обязателен. Мягкий мат (бля/пиздец) — только в адрес.
+        if not (hard or family or go_fuck or hate or (directed and insult)):
             return
 
         if family:
             label = "оскорбление родни"
         elif hate:
             label = "разжигание/оскорбление"
+        elif hard and not directed:
+            label = "оскорбление в чате"
         else:
             label = "оскорбление в чате"
-        # родня — без кулдауна (сразу Kick)
-        if family:
+        # родня / жёсткий ярлык — без кулдауна
+        if family or hard:
             self._last_action.pop(f"{steam_id}:{KIND_TOXIC}", None)
         self._punish(
             steam_id=steam_id,
             name=name,
             kind=KIND_TOXIC,
             reason=label,
-            rule="§1 токсик" if not family else "§1 родня",
+            rule="§1 родня" if family else "§1 токсик",
             evidence=raw[:200],
             allow_ban=False,  # no report → kick only
             broadcast=f"{PREFIX}: Kick {name} — {label}",

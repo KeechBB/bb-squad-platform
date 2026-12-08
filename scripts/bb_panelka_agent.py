@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-AGENT_VERSION = "2026-12-08-automod-glaz-v1.4"
+AGENT_VERSION = "2026-12-08-automod-glaz-v1.5"
 
 # Automod module lives next to this file on the game host (/home/squad/).
 _AGENT_DIR = Path(__file__).resolve().parent
