@@ -671,6 +671,8 @@ def _scan_tokens(text: str, hard_only: bool = False) -> bool:
 _THEFT_MAT_RE = re.compile(
     r"(?i)(?:с|у|по)пизд(?:ил\w*|ить|ят|енн?\w*)"
 )
+# «не ахуевайте» / «охуели» — мягкий «не борзей», не ярлык (хуесос)
+_COLLOQUIAL_AHUY_RE = re.compile(r"(?i)[ао]хуе(?:ть|л[аои]?|ли|в\w*)")
 
 
 def _mask_theft_mat(text: str) -> str:
@@ -678,13 +680,19 @@ def _mask_theft_mat(text: str) -> str:
     return _THEFT_MAT_RE.sub(" взял ", text or "")
 
 
+def _mask_soft_mat_noise(text: str) -> str:
+    """Снять мягкий мат-шум перед сканом оскорблений."""
+    t = _mask_theft_mat(text)
+    return _COLLOQUIAL_AHUY_RE.sub(" ", t)
+
+
 def text_has_insult(text: str) -> bool:
-    return _scan_tokens(_mask_theft_mat(text), hard_only=False)
+    return _scan_tokens(_mask_soft_mat_noise(text), hard_only=False)
 
 
 def text_has_hard_insult(text: str) -> bool:
     """Личные ярлыки (хуесос/пидрас/…) — Kick без «ты»."""
-    return _scan_tokens(_mask_theft_mat(text), hard_only=True)
+    return _scan_tokens(_mask_soft_mat_noise(text), hard_only=True)
 
 
 def _nick_base(name: str) -> str:
@@ -983,7 +991,7 @@ _ADMIN_SEX_PART = (
 )
 _ADMIN_SLUR = (
     r"(?:туп\w*|даун\w*|дебил\w*|идиот\w*|чмо|мудак\w*|лох\w*|бездар\w*|"
-    r"говн\w*|ху[йе]\w*|еблан\w*|ебл\w*|инфузор\w*|мозг\w*|"
+    r"говн\w*|(?<![ао])ху[йе]\w*|еблан\w*|ебл\w*|инфузор\w*|мозг\w*|"
     r"сос(?:ал\w*|али|ать|и|ёт|ет|ун\w*)|отсос\w*|мин[ьъ]?ет\w*|blowjob|"
     r"смокн\w*|затягн\w*|посос\w*|лизн\w*|принимающ\w*|"
     r"балбес\w*|дурак\w*|дура\b|"
@@ -1562,8 +1570,10 @@ class Automod:
                 r"\s+", "", "".join(x for _, x in fr if len(x.strip()) <= 8)
             ).lower()
 
-        norm = _normalize_toxic(raw)
-        norm_ph = _normalize_toxic(raw, phonetic=True)
+        # «ахуевайте» и т.п. — не считать матом-оскорблением
+        scan = _mask_soft_mat_noise(raw)
+        norm = _normalize_toxic(scan)
+        norm_ph = _normalize_toxic(scan, phonetic=True)
         family = bool(
             FAMILY_INSULT_RE.search(raw)
             or FAMILY_INSULT_RE.search(norm)
@@ -1586,12 +1596,13 @@ class Automod:
         hate = bool(HATE_RE.search(raw) or HATE_RE.search(norm))
         # п.4 только если админ/цмд рядом со слюром в одном сообщении / spaced,
         # либо явный старт «админ»/«цмд» + хвост сосал (не любой старый «админ» в буфере)
+        spaced_scan = _mask_soft_mat_noise(spaced)
         admin_hit = bool(
-            ADMIN_DISCREDIT_RE.search(raw)
+            ADMIN_DISCREDIT_RE.search(scan)
             or ADMIN_DISCREDIT_RE.search(norm)
             or ADMIN_DISCREDIT_RE.search(norm_ph)
-            or ADMIN_DISCREDIT_RE.search(spaced)
-            or ADMIN_DISCREDIT_RE.search(_normalize_toxic(spaced))
+            or ADMIN_DISCREDIT_RE.search(spaced_scan)
+            or ADMIN_DISCREDIT_RE.search(_normalize_toxic(spaced_scan))
         )
         if not admin_hit:
             for i, (_, x) in enumerate(fr):
@@ -1605,8 +1616,8 @@ class Automod:
                     break
         # «со»+«сал» без админа — hard-оск, не п.4
         split_sosal = bool(re.search(r"(?i)сос(?:ал\w*|али|ала)", short_glued))
-        hard = text_has_hard_insult(raw) or (split_sosal and not admin_hit)
-        insult = text_has_insult(raw) or family or go_fuck or hard or split_sosal
+        hard = text_has_hard_insult(scan) or (split_sosal and not admin_hit)
+        insult = text_has_insult(scan) or family or go_fuck or hard or split_sosal
         # «ник + мат» без «ты» — всё равно в адрес
         if not directed and insult and mentions_online_player(raw, online_nicks, name):
             directed = True
