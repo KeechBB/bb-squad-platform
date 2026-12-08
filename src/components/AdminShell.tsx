@@ -22,6 +22,7 @@ import { AdminCasesLogPanel } from "@/components/AdminCasesLogPanel";
 import { AdminBdTransferLogPanel } from "@/components/AdminBdTransferLogPanel";
 import { AdminTransfersPanel } from "@/components/AdminTransfersPanel";
 import { AdminModLogPanel } from "@/components/AdminModLogPanel";
+import { AdminAutomodLogPanel } from "@/components/AdminAutomodLogPanel";
 import { AdminReportsPanel } from "@/components/AdminReportsPanel";
 import { AdminPublicVipsPanel } from "@/components/AdminPublicVipsPanel";
 import { AdminPublicCamerasPanel } from "@/components/AdminPublicCamerasPanel";
@@ -64,6 +65,7 @@ type Tab =
   | "bdlog"
   | "transfers"
   | "modlog"
+  | "automod"
   | "reports"
   | "vips"
   | "cameras"
@@ -102,6 +104,8 @@ const TAB_LEAD: Record<Tab, string> = {
     "Трансферное окно фракций: открыть/закрыть, даты паузы, прогон гринда Черничных Долларов с тренировок.",
   modlog:
     "Лог всех админов и модераторов паблика: кто кого кикнул/забанил/варнул и когда. Кликни ник — карточка игрока.",
+  automod:
+    "Глаз бога: время, кто, действие, причина, правило, улики. Кики/баны автомода и ТК-хиты для разбора.",
   reports:
     "Жалобы с серверов: игроки пишут !r ник причина. Кто написал и на кого — клик открывает карточку.",
   vips:
@@ -122,6 +126,7 @@ const PUBLIC_TABS: Tab[] = [
   "visits",
   "load",
   "modlog",
+  "automod",
   "reports",
   "vips",
   "cameras",
@@ -133,6 +138,7 @@ const SERVER_TABS: Tab[] = [
   "vips",
   "cameras",
   "modlog",
+  "automod",
   "reports",
   "serverbans",
   "analytics",
@@ -163,6 +169,8 @@ function readTab(
       t === "users" ||
       t === "load" ||
       t === "modlog" ||
+      t === "automod" ||
+      t === "reports" ||
       t === "vips" ||
       t === "cameras" ||
       t === "serverbans" ||
@@ -184,6 +192,8 @@ function readTab(
     t === "cases" ||
     t === "bdlog" ||
     t === "modlog" ||
+    t === "automod" ||
+    t === "reports" ||
     t === "vips" ||
     t === "cameras" ||
     t === "serverbans" ||
@@ -390,6 +400,7 @@ export function AdminShell({
         { kind: "tab", tab: "vips", label: "Випки с паблика" },
         { kind: "tab", tab: "cameras", label: "Камеры (лог)" },
         { kind: "tab", tab: "modlog", label: "Лог модерации" },
+        { kind: "tab", tab: "automod", label: "Глаз бога" },
         { kind: "tab", tab: "reports", label: "Жалобы" },
         { kind: "link", href: "/admin/panelka", label: "Серверы" },
         { kind: "tab", tab: "serverbans", label: "Баны серверов" },
@@ -482,6 +493,8 @@ export function AdminShell({
     content = <AdminVisitsPanel />;
   } else if (tab === "modlog" && showServers) {
     content = <AdminModLogPanel />;
+  } else if (tab === "automod" && showServers) {
+    content = <AdminAutomodLogPanel />;
   } else if (tab === "reports" && showServers) {
     content = <AdminReportsPanel />;
   } else if (tab === "vips" && showServers) {

@@ -663,6 +663,148 @@ def read_staff_actions_log(limit=400):
     rows.reverse()
     return {"ok": True, "entries": rows[: max(20, min(800, int(limit) or 400))]}
 
+
+def read_automod_log(limit=500):
+    """Лог «Глаз бога»: kick/ban + улики + tk_hit из bb-automod.jsonl (+ actions source=automod)."""
+    lim = max(20, min(1000, int(limit) or 500))
+    rows = []
+    seen = set()
+
+    def _push(entry):
+        key = (
+            entry.get("date"),
+            entry.get("clock"),
+            entry.get("steamId"),
+            entry.get("event"),
+            entry.get("action"),
+            entry.get("evidence"),
+            entry.get("reason"),
+        )
+        if key in seen:
+            return
+        seen.add(key)
+        entry["id"] = (
+            f"{entry.get('date')}-{entry.get('clock')}-"
+            f"{entry.get('steamId')}-{entry.get('event')}-{len(rows)}"
+        )
+        rows.append(entry)
+
+    path = "/home/squad/bb-automod.jsonl"
+    if os.path.isfile(path):
+        for line in open(path, encoding="utf-8", errors="replace").read().splitlines()[-3000:]:
+            try:
+                row = json.loads(line)
+            except Exception:
+                continue
+            event = str(row.get("event") or "")
+            at = str(row.get("at") or "")
+            date = str(row.get("date") or "")
+            clock = str(row.get("clock") or "")
+            if (not date or not clock) and at:
+                # 2026-12-08T06:52:51.123+03:00 → date/clock MSK-ish
+                m = re.match(
+                    r"(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})", at
+                )
+                if m:
+                    date = date or m.group(1)
+                    clock = clock or m.group(2)
+            if event == "punish":
+                action = str(row.get("kind") or "kick")
+                _push(
+                    {
+                        "event": "punish",
+                        "action": action,
+                        "date": date,
+                        "clock": clock,
+                        "key": row.get("key") or "PB1",
+                        "steamId": str(row.get("steamId") or ""),
+                        "name": (row.get("name") or "")[:48],
+                        "reason": (row.get("reason") or "")[:240],
+                        "rule": (row.get("rule") or "")[:80],
+                        "evidence": (row.get("evidence") or "")[:400],
+                        "duration": row.get("duration") or "",
+                        "ladderStep": row.get("ladderStep"),
+                        "byNick": (row.get("byNick") or "Глаз бога")[:48],
+                    }
+                )
+            elif event == "tk_hit":
+                _push(
+                    {
+                        "event": "tk_hit",
+                        "action": "tk_hit",
+                        "date": date,
+                        "clock": clock,
+                        "key": "PB1",
+                        "steamId": str(row.get("steamId") or ""),
+                        "name": (row.get("name") or "")[:48],
+                        "reason": "ТК-нок (улика)",
+                        "rule": "§4 ТК",
+                        "evidence": (
+                            f"victim={row.get('victim') or '—'}; "
+                            f"weapon={row.get('weapon') or '—'}; "
+                            f"team={row.get('team') or '—'}"
+                        )[:400],
+                        "duration": "",
+                        "ladderStep": None,
+                        "byNick": "Глаз бога",
+                    }
+                )
+            elif event == "punish_fail":
+                _push(
+                    {
+                        "event": "punish_fail",
+                        "action": "error",
+                        "date": date,
+                        "clock": clock,
+                        "key": "PB1",
+                        "steamId": str(row.get("steamId") or ""),
+                        "name": (row.get("name") or "")[:48],
+                        "reason": (row.get("kind") or "punish")[:80],
+                        "rule": "",
+                        "evidence": (row.get("error") or "")[:400],
+                        "duration": "",
+                        "ladderStep": None,
+                        "byNick": "Глаз бога",
+                    }
+                )
+
+    # Fallback / merge: actions written by automod into staff actions file
+    act = "/home/squad/bb-panelka-actions.jsonl"
+    if os.path.isfile(act):
+        for line in open(act, encoding="utf-8", errors="replace").read().splitlines()[-2000:]:
+            try:
+                row = json.loads(line)
+            except Exception:
+                continue
+            if str(row.get("source") or "") != "automod":
+                continue
+            kind = str(row.get("kind") or "")
+            if kind not in ("kick", "ban", "warn"):
+                continue
+            _push(
+                {
+                    "event": "punish",
+                    "action": kind,
+                    "date": row.get("date") or "",
+                    "clock": row.get("clock") or "",
+                    "key": row.get("key") or "PB1",
+                    "steamId": str(row.get("steamId") or ""),
+                    "name": (row.get("name") or "")[:48],
+                    "reason": (row.get("reason") or "")[:240],
+                    "rule": (row.get("rule") or "")[:80],
+                    "evidence": (row.get("evidence") or "")[:400],
+                    "duration": row.get("duration") or "",
+                    "ladderStep": row.get("ladderStep"),
+                    "byNick": (row.get("byNick") or "Глаз бога")[:48],
+                }
+            )
+
+    rows.sort(
+        key=lambda r: (r.get("date") or "", r.get("clock") or ""),
+        reverse=True,
+    )
+    return {"ok": True, "entries": rows[:lim]}
+
 def read_punishments(key, steam_id, name, log_blob=""):
     rows = []
     # 1) panelka own log — has who punished
@@ -2126,6 +2268,9 @@ try:
     elif op == "staff-log":
         lim = job.get("limit") or 400
         print(json.dumps(read_staff_actions_log(lim), ensure_ascii=False))
+    elif op == "automod-log":
+        lim = job.get("limit") or 500
+        print(json.dumps(read_automod_log(lim), ensure_ascii=False))
     elif op == "mods":
         key = job["key"]
         if key not in UI_KEYS:
@@ -4036,6 +4181,10 @@ def main() -> int:
             extra = _extra_payload()
             lim = int(extra.get("limit") or 400)
             result = ssh_job({"op": "staff-log", "limit": lim}, timeout=25)
+        elif op == "automod-log":
+            extra = _extra_payload()
+            lim = int(extra.get("limit") or 500)
+            result = ssh_job({"op": "automod-log", "limit": lim}, timeout=25)
         elif op == "vips-list":
             result = vips_list()
         elif op == "vips-heal":
