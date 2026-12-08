@@ -999,6 +999,10 @@ _ADMIN_VEILED_ORAL = (
     rf"(?:в\s*рот|глота\w*|проглот\w*)[^\n]{{0,40}}?{_ADMIN_WORD}|"
     r"сплюн\w*[^\n]{0,48}?появил\w*[^\n]{0,24}?админ)"
 )
+# «шел мимо админа и фекалиями пахло» = админы говно
+_ADMIN_VEILED_FILTH = (
+    r"(?:фекал\w*|кал(?:ом|а|е)?\b|говн\w*|дерьм\w*|сральн\w*|перд\w*|вонюч\w*)"
+)
 ADMIN_DISCREDIT_RE = re.compile(
     r"(?i)(?:"
     rf"{_ADMIN_WORD}[^\n]{{0,48}}?{_ADMIN_SLUR}|"
@@ -1006,6 +1010,10 @@ ADMIN_DISCREDIT_RE = re.compile(
     rf"{_ADMIN_WORD}[^\n]{{0,48}}?{_ADMIN_VEILED_SEX}|"
     rf"{_ADMIN_VEILED_SEX}[^\n]{{0,48}}?{_ADMIN_WORD}|"
     rf"{_ADMIN_VEILED_ORAL}|"
+    rf"{_ADMIN_WORD}[^\n]{{0,72}}?(?:пах\w*|воня\w*|запах\w*)[^\n]{{0,40}}?{_ADMIN_VEILED_FILTH}|"
+    rf"{_ADMIN_WORD}[^\n]{{0,72}}?{_ADMIN_VEILED_FILTH}|"
+    rf"{_ADMIN_VEILED_FILTH}[^\n]{{0,72}}?{_ADMIN_WORD}|"
+    rf"(?:пах\w*|воня\w*|запах\w*)[^\n]{{0,40}}?{_ADMIN_VEILED_FILTH}[^\n]{{0,40}}?{_ADMIN_WORD}|"
     r"воспользуйся\s*мозг\w*\s*(?:цмд|cmd|админ)|"
     r"с\s*мозг\w*\s*(?:все\s*)?ок[^\n]{{0,24}}?(?:цмд|cmd|админ)|"
     r"(?:цмд|cmd|админ\w*)[^\n]{{0,24}}?с\s*мозг\w*|"
