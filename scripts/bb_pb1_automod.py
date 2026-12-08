@@ -1015,6 +1015,10 @@ class Automod:
         low = (reason or "").lower().strip()
         if not low:
             return False
+        # опечатки/разорванные слова: «откахался», «ОТКА З ОТ РОЛА»
+        low = re.sub(r"\s+", " ", low)
+        low = low.replace("откахал", "отказал").replace("откза", "отказ")
+        low = re.sub(r"\bотка\s+з\b", "отказ", low)
         if ROLL_REASON_RE.search(low):
             return True
         # «рол/roll» рядом с отказом/проигрышем в одной фразе
