@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-AGENT_VERSION = "2026-12-08-automod-glaz-v3.13"
+AGENT_VERSION = "2026-12-08-automod-glaz-v3.14"
 
 # Automod module lives next to this file on the game host (/home/squad/).
 _AGENT_DIR = Path(__file__).resolve().parent
@@ -1175,6 +1175,36 @@ def maybe_handle_report(
         return
 
     target_steam = _resolve_nick_steam(key, target)
+    # Жалоба на себя — не принимаем
+    self_report = bool(target_steam and target_steam == steam_id)
+    if not self_report and _pb1_automod is not None:
+        try:
+            self_report = bool(
+                _pb1_automod.nicks_equivalent(target, name)
+            )
+        except Exception:
+            self_report = False
+    if not self_report:
+        t_plain = re.sub(r"^\[[^\]]+\]\s*", "", (target or "").strip()).lower()
+        n_plain = re.sub(r"^\[[^\]]+\]\s*", "", (name or "").strip()).lower()
+        self_report = bool(t_plain and t_plain == n_plain)
+    if self_report:
+        def _self_hint() -> str:
+            return source_rcon(
+                key,
+                f"AdminWarn {steam_id} {_safe_rcon_text('Нельзя !r на себя', 80)}",
+            )
+
+        try:
+            worker.submit(P0, _self_hint, timeout=12)
+        except Exception:
+            pass
+        _admins_log(
+            f"{key} report-self-ignored by={steam_id}/{name!r} target={target!r}"
+        )
+        _cmd_cooldown_clear(_last_report, cd_key)
+        return
+
     now = datetime.now(MSK)
     append_action(
         {

@@ -1406,6 +1406,32 @@ class Automod:
         target_steam: str,
         reason: str,
     ) -> None:
+        # Жалоба на себя — мимо
+        if by_steam and target_steam and by_steam == target_steam:
+            self._warn(by_steam, "Нельзя !r на себя")
+            self._append_log(
+                {
+                    "event": "report_self_ignored",
+                    "bySteam": by_steam,
+                    "byNick": (by_name or "")[:48],
+                    "reason": (reason or "")[:200],
+                }
+            )
+            return
+        if by_name and target_nick and nicks_equivalent(by_name, target_nick):
+            if by_steam:
+                self._warn(by_steam, "Нельзя !r на себя")
+            self._append_log(
+                {
+                    "event": "report_self_ignored",
+                    "bySteam": by_steam,
+                    "byNick": (by_name or "")[:48],
+                    "targetNick": (target_nick or "")[:48],
+                    "reason": (reason or "")[:200],
+                }
+            )
+            return
+
         # !r nick хуесос / ГАНДОН — орёт репортер → только Kick РЕПОРТЕРУ (без бана)
         if self._reporter_flames_in_reason(reason):
             if by_steam and not self._immune(by_steam):
