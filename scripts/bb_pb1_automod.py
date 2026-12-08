@@ -203,6 +203,10 @@ HARD_INSULT_STEMS = (
     "гнида",
     "гниды",
     "дыряв",
+    "тупен",
+    "тупеньк",
+    "тупиц",
+    "инфузор",
 )
 
 INSULT_STEMS = SOFT_INSULT_STEMS + HARD_INSULT_STEMS
@@ -341,6 +345,7 @@ CLUSTER_COUNT_CLASSES = frozenset(
         "sl_no_mic",
         "toxic",
         "toxic_voice",  # оск в войсе — только кластер, бот голос не слышит
+        "admin_insult",  # п.4 оскорбление админов / ЦМД
     }
 )
 
@@ -885,6 +890,21 @@ SOLO_VEHICLE_RE = re.compile(
     r")"
 )
 
+# Оскорбление / дискредитация администрации или ЦМД (п.4 правил)
+ADMIN_DISCREDIT_RE = re.compile(
+    r"(?i)(?:"
+    r"(?:цмд|cmd|админ\w*|модератор\w*|администрац\w*|staff)\s*"
+    r"(?:туп|даун|дебил|идиот|чмо|мудак|лох|бездар|говн|ху[йе]|еблан|инфузор|соси|отсос)|"
+    r"(?:туп\w*|даун\w*|дебил\w*|идиот\w*|чмо|мудак|лох|бездар\w*|говн\w*|еблан|инфузор\w*|"
+    r"мозг\w*|соси|отсос)\s*(?:цмд|cmd|админ\w*|модератор\w*)|"
+    r"воспользуйся\s*мозг\w*\s*(?:цмд|cmd|админ)|"
+    r"(?:мозг\w*\s*)?(?:цмд|cmd|админ\w*)\s*(?:туп|даун|дебил)|"
+    r"дискредит\w*\s*(?:цмд|cmd|админ|сервер)|"
+    r"оскорб\w*\s*(?:цмд|cmd|админ)|"
+    r"(?:цмд|cmd|админ\w*)\s*(?:говн|ху[йе]|соси|отсос|мусор|мраз)"
+    r")"
+)
+
 # Игнор / невыполнение приказов CMD
 CMD_IGNORE_RE = re.compile(
     r"(?i)(?:"
@@ -926,6 +946,7 @@ CLUSTER_LABEL = {
     "tk": "тимкилл",
     "toxic": "оскорбление / разжигание",
     "toxic_voice": "оскорбление в войсе",
+    "admin_insult": "оскорбление админов/ЦМД (п.4)",
     "solo_vehicle": "соло техника",
     "cmd_ignore": "игнор приказов CMD",
     "cheat_ruin": "читы / баги / руин",
@@ -1121,6 +1142,11 @@ class Automod:
             low,
         ):
             return "tk"
+        if any(ADMIN_DISCREDIT_RE.search(v) for v in variants) or re.search(
+            r"(?i)(?:^|[\s.])(?:п\.?\s*4|p\.?\s*4)(?:\b|$)",
+            low,
+        ):
+            return "admin_insult"
         if any(CMD_IGNORE_RE.search(v) for v in variants):
             return "cmd_ignore"
         if SL_NO_MIC_RE.search(low):
@@ -1409,18 +1435,32 @@ class Automod:
         if not directed and mentions_online_player(raw, online_nicks, name):
             directed = True
         hate = bool(HATE_RE.search(raw) or HATE_RE.search(norm))
+        admin_hit = bool(
+            ADMIN_DISCREDIT_RE.search(raw)
+            or ADMIN_DISCREDIT_RE.search(norm)
+            or ADMIN_DISCREDIT_RE.search(norm_ph)
+        )
         hard = text_has_hard_insult(raw)
         insult = text_has_insult(raw) or family or go_fuck or hard
         # «ник + мат» без «ты» — всё равно в адрес
         if not directed and insult and mentions_online_player(raw, online_nicks, name):
             directed = True
-        # Жёсткий ярлык (хуесос/пидор/…) / родня / иди нахуй / hate —
-        # Kick сразу, «ты» не обязателен. Мягкий мат (бля/пиздец) — только в адрес.
-        if not (hard or family or go_fuck or hate or (directed and insult)):
+        # Жёсткий ярлык / родня / hate / дискредитация ЦМД·админов (п.4) —
+        # Kick сразу. Мягкий мат — только в адрес.
+        if not (
+            hard
+            or family
+            or go_fuck
+            or hate
+            or admin_hit
+            or (directed and insult)
+        ):
             return
 
         if family:
             label = "оскорбление родни"
+        elif admin_hit:
+            label = "оскорбление админов/ЦМД (п.4)"
         elif hate:
             label = "разжигание/оскорбление"
         elif hard and not directed:
