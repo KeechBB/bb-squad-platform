@@ -603,11 +603,70 @@ ROLL_REASON_RE = re.compile(
     r"не\s*рол|не\s*зарол|не\s*раскат|"
     r"проиграл\s*рол|рол+\w*\s*проигр|просра\w*\s*рол|слил\s*рол|"
     r"игнор\w*\s*рол|рол+\w*\s*игнор|скип\w*\s*рол|рол+\w*\s*скип|"
-    r"забрал\s*тех|украл\s*тех|сел\s*без\s*рол|техник\w*\s*без|"
-    r"без\s*!?\s*roll|no\s*roll|didn.?t\s*roll|refuse\w*\s*roll|lost\s*roll|"
+    r"забрал\s*тех|украл\s*тех|сел\s*без\s*рол|техник\w*\s*без\s*рол|"
+    r"без\s*!?\s*roll|no\s*roll|didn.?t\s*roll|refuse\s*roll|lost\s*roll|"
     r"луз\s*рол|lose\s*roll"
     r")"
 )
+
+# Соло-техника / без экипажа (п.11) — кик по кластеру ≥3
+SOLO_VEHICLE_RE = re.compile(
+    r"(?i)(?:"
+    r"соло\s*тех|solo\s*(?:veh|tech|tank|heli|logi)|"
+    r"один\s*(?:в\s*)?тех|один\s*в\s*(?:танк|лог|хели|машин)|"
+    r"без\s*экипаж|неполн\w*\s*экипаж|экипаж\s*непол|"
+    r"один\s*crew|solo\s*crew|1\/1\s*crew|без\s*crew|"
+    r"выехал\s*один|уехал\s*один|танк\s*один|лог[иа]?\s*один|"
+    r"одиноч\w*\s*тех|техник\w*\s*в\s*одиноч"
+    r")"
+)
+
+# Игнор / невыполнение приказов CMD
+CMD_IGNORE_RE = re.compile(
+    r"(?i)(?:"
+    r"не\s*выполн\w*\s*приказ|невыполн\w*\s*приказ|"
+    r"игнор\w*\s*(?:цмд|cmd|приказ|команд)|"
+    r"(?:цмд|cmd)\s*игнор|"
+    r"не\s*слуша\w*\s*(?:цмд|cmd|приказ)|"
+    r"не\s*подчин\w*|отказ\w*\s*(?:от\s*)?приказ|"
+    r"ignore\s*(?:cmd|order)|disobey|не\s*идут?\s*(?:на\s*)?(?:приказ|цмд)|"
+    r"похуй\s*(?:на\s*)?(?:цмд|cmd|приказ)|забил\s*(?:на\s*)?(?:цмд|cmd)"
+    r")"
+)
+
+# Читы / баги / руин игры
+CHEAT_RUIN_RE = re.compile(
+    r"(?i)(?:"
+    r"чит(?:ы|ер|еры|аки|ак)?\b|cheat|wallhack|aimbot|esp\b|speedhack|"
+    r"баг(?:и|ить|ос)?\b|абуз\s*баг|bug\s*abuse|exploit|"
+    r"руин(?:ер|ит|ят)?|ruin|слив\s*(?:игр|фоб|хаб|раунд)|"
+    r"лома\w*\s*игр|вред\s*(?:команд|игр)|grief|"
+    r"team\s*kill\s*фоб|тк\s*фоб|разруш\w*\s*фоб"
+    r")"
+)
+
+# Сквадной / SL без микро / без связи
+SL_NO_MIC_RE = re.compile(
+    r"(?i)(?:"
+    r"(?:сквадн|сл|sl|squad\s*lead)\w*\s*без\s*(?:микро|мика|связи|войс|voice|disc)|"
+    r"без\s*(?:микро|мика|связи|войс)\s*(?:сквадн|сл|sl)|"
+    r"sl\s*no\s*mic|no\s*mic\s*sl|mute\s*sl|"
+    r"сл\s*молчит|сквадн\w*\s*молчит|не\s*говорит\s*(?:в\s*)?(?:сл|сквад)|"
+    r"без\s*микрофон"
+    r")"
+)
+
+CLUSTER_LABEL = {
+    "roll_vehicle": "отказ от ролла / техника",
+    "tk": "тимкилл",
+    "toxic": "оскорбление / разжигание",
+    "solo_vehicle": "соло техника",
+    "cmd_ignore": "игнор приказов CMD",
+    "cheat_ruin": "читы / баги / руин",
+    "sl_no_mic": "сквадной без микро",
+    "mixed": "кластер жалоб",
+    "other": "кластер жалоб",
+}
 
 MINE_ARTY_RE = re.compile(
     r"(?i)(?:"
@@ -761,17 +820,31 @@ class Automod:
         low = (reason or "").lower().strip()
         # Шорткаты правил с сервера (п.11 / П7 / ОСК …)
         if re.search(
-            r"(?i)(?:^|[\s.])(?:п\.?\s*11(?:\.\d+)?|p\.?\s*11(?:\.\d+)?|11\.4)(?:\b|$)",
+            r"(?i)(?:^|[\s.])(?:п\.?\s*11\.4|p\.?\s*11\.4|11\.4)(?:\b|$)",
             low,
         ):
             return "roll_vehicle"
         if self._is_roll_refusal_reason(low):
             return "roll_vehicle"
+        if SOLO_VEHICLE_RE.search(low) or re.search(
+            r"(?i)(?:^|[\s.])(?:п\.?\s*11(?!\.4)|p\.?\s*11(?!\.4))(?:\b|$)",
+            low,
+        ):
+            return "solo_vehicle"
         if re.search(
             r"(?i)\b(tk|тк|тим\s*кил+|team\s*kill|тимкил+|френдли)\b",
             low,
         ):
             return "tk"
+        if CMD_IGNORE_RE.search(low):
+            return "cmd_ignore"
+        if SL_NO_MIC_RE.search(low):
+            return "sl_no_mic"
+        if CHEAT_RUIN_RE.search(low) or re.search(
+            r"(?i)(?:^|[\s.])(?:п\.?\s*[69]|p\.?\s*[69]|п\.?\s*10|p\.?\s*10)(?:\b|$)",
+            low,
+        ):
+            return "cheat_ruin"
         # п.7 / П7 / R7 = разжигание (правило 7); оск/ock = оскорбление
         if re.search(
             r"(?i)(?:^|[\s.])(?:п\.?\s*7|p\.?\s*7|r\.?\s*7)(?:\b|$)",
@@ -1122,6 +1195,7 @@ class Automod:
             return
         step = self._peek_step(target_steam, KIND_REPORT_CLUSTER)
         allow_ban = step > 0
+        why = CLUSTER_LABEL.get(tag, "кластер жалоб")
         if step == 0:
             label = f"Kick {target_nick}"
         else:
@@ -1130,11 +1204,11 @@ class Automod:
             steam_id=target_steam,
             name=target_nick,
             kind=KIND_REPORT_CLUSTER,
-            reason=f"кластер !r ({tag})",
+            reason=f"кластер !r ({why})",
             rule="§3 кластер !r",
             evidence=f"reporters={len(by)} class={tag}",
             allow_ban=allow_ban,
-            broadcast=f"{PREFIX}: {label} — кластер жалоб",
+            broadcast=f"{PREFIX}: {label} — {why}",
         )
 
     def _maybe_roll_vehicle_kick(
