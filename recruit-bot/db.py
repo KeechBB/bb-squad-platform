@@ -110,6 +110,18 @@ def connect(path: Path) -> sqlite3.Connection:
           remind_sent INTEGER NOT NULL DEFAULT 0,
           created_at TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS pc_flow (
+          tg_id INTEGER PRIMARY KEY,
+          step TEXT NOT NULL,
+          cpu TEXT,
+          gpu TEXT,
+          fps TEXT,
+          ram_amount TEXT,
+          ram_type TEXT,
+          joined_ym TEXT,
+          squad_hours TEXT,
+          updated_at TEXT NOT NULL
+        );
         """
     )
     cols = {r[1] for r in conn.execute("PRAGMA table_info(applicants)")}
@@ -1020,4 +1032,95 @@ def export_csv() -> tuple[bytes, bytes]:
     return (
         buf_p.getvalue().encode("utf-8-sig"),
         buf_e.getvalue().encode("utf-8-sig"),
+    )
+
+
+# --- Опрос ПК (ЛС бота → Plaza PcSurvey) ---
+
+PC_STEP_CPU = "cpu"
+PC_STEP_GPU = "gpu"
+PC_STEP_FPS = "fps"
+PC_STEP_RAM_AMOUNT = "ram_amount"
+PC_STEP_RAM_TYPE = "ram_type"
+PC_STEP_JOINED = "joined"
+PC_STEP_HOURS = "hours"
+
+PC_STEPS_ORDER = (
+    PC_STEP_CPU,
+    PC_STEP_GPU,
+    PC_STEP_FPS,
+    PC_STEP_RAM_AMOUNT,
+    PC_STEP_RAM_TYPE,
+    PC_STEP_JOINED,
+    PC_STEP_HOURS,
+)
+
+
+def get_pc_flow(tg_id: int) -> sqlite3.Row | None:
+    return _c().execute("SELECT * FROM pc_flow WHERE tg_id=?", (tg_id,)).fetchone()
+
+
+def clear_pc_flow(tg_id: int) -> None:
+    with _lock:
+        _c().execute("DELETE FROM pc_flow WHERE tg_id=?", (tg_id,))
+        _c().commit()
+
+
+def start_pc_flow(tg_id: int) -> None:
+    with _lock:
+        _c().execute(
+            """
+            INSERT INTO pc_flow(tg_id, step, updated_at)
+            VALUES(?, ?, ?)
+            ON CONFLICT(tg_id) DO UPDATE SET
+              step=excluded.step,
+              cpu=NULL, gpu=NULL, fps=NULL,
+              ram_amount=NULL, ram_type=NULL,
+              joined_ym=NULL, squad_hours=NULL,
+              updated_at=excluded.updated_at
+            """,
+            (tg_id, PC_STEP_CPU, now()),
+        )
+        _c().commit()
+    event(tg_id, "pc-start", "")
+
+
+def set_pc_field(tg_id: int, field: str, value: str, next_step: str | None) -> None:
+    allowed = {
+        "cpu",
+        "gpu",
+        "fps",
+        "ram_amount",
+        "ram_type",
+        "joined_ym",
+        "squad_hours",
+    }
+    if field not in allowed:
+        raise ValueError(field)
+    with _lock:
+        if next_step:
+            _c().execute(
+                f"UPDATE pc_flow SET {field}=?, step=?, updated_at=? WHERE tg_id=?",
+                (value[:120], next_step, now(), tg_id),
+            )
+        else:
+            _c().execute(
+                f"UPDATE pc_flow SET {field}=?, updated_at=? WHERE tg_id=?",
+                (value[:120], now(), tg_id),
+            )
+        _c().commit()
+    event(tg_id, "pc-field", f"{field}:{value[:80]}")
+
+
+def list_pc_broadcast_targets() -> list[sqlite3.Row]:
+    """Принятые в клан (done) с Steam — им можно слать опрос в ЛС."""
+    return list(
+        _c().execute(
+            """
+            SELECT * FROM applicants
+            WHERE step=? AND IFNULL(steam_id,'') != ''
+            ORDER BY accepted_at, created_at
+            """,
+            (STEP_DONE,),
+        )
     )

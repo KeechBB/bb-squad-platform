@@ -324,6 +324,188 @@ def format_sri_skip(data: dict[str, Any] | None) -> str:
     return "ок"
 
 
+def upsert_pc_survey(
+    steam_id: str,
+    *,
+    cpu: str,
+    gpu: str,
+    fps_approx: str,
+    ram_amount: str,
+    ram_type: str,
+    joined_clan_ym: str,
+    squad_hours: str,
+) -> dict[str, Any]:
+    """Пишет анкету ПК в Plaza Postgres (таблица PcSurvey)."""
+    steam_id = (steam_id or "").strip()
+    if not steam_id:
+        return {"ok": False, "error": "no_steam"}
+    info = lookup_steam(steam_id)
+    if not info.get("found"):
+        return {"ok": False, "error": "user_not_found"}
+    if not info.get("in_clan"):
+        return {"ok": False, "error": "not_in_bb"}
+    user_id = info["user_id"]
+    conn, extras = _connect()
+    try:
+        cur = conn.cursor(cursor_factory=extras.RealDictCursor)
+        cur.execute('SELECT id FROM "PcSurvey" WHERE "userId" = %s LIMIT 1', (user_id,))
+        existing = cur.fetchone()
+        fields = (
+            (cpu or "")[:120],
+            (gpu or "")[:120],
+            (fps_approx or "")[:40],
+            (ram_amount or "")[:40],
+            (ram_type or "")[:40],
+            (joined_clan_ym or "")[:20],
+            (squad_hours or "")[:40],
+        )
+        if existing:
+            cur.execute(
+                """
+                UPDATE "PcSurvey"
+                SET cpu=%s, gpu=%s, "fpsApprox"=%s, "ramAmount"=%s, "ramType"=%s,
+                    "joinedClanYm"=%s, "squadHours"=%s, "updatedAt"=NOW()
+                WHERE "userId"=%s
+                """,
+                (*fields, user_id),
+            )
+        else:
+            cur.execute(
+                """
+                INSERT INTO "PcSurvey"(
+                  id, "userId", cpu, gpu, "fpsApprox", "ramAmount", "ramType",
+                  "joinedClanYm", "squadHours", "createdAt", "updatedAt"
+                ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW(),NOW())
+                """,
+                (_cuid(), user_id, *fields),
+            )
+        conn.commit()
+        return {"ok": True, "nick": info.get("nick") or "", "user_id": user_id}
+    except Exception as e:
+        conn.rollback()
+        return {"ok": False, "error": type(e).__name__, "detail": str(e)[:200]}
+    finally:
+        conn.close()
+
+
+def joined_ym_hint(steam_id: str) -> str:
+    """Подсказка месяц.год вступления из ClanMember.joinedAt."""
+    steam_id = (steam_id or "").strip()
+    if not steam_id:
+        return ""
+    conn, extras = _connect()
+    try:
+        cur = conn.cursor(cursor_factory=extras.RealDictCursor)
+        cur.execute(
+            """
+            SELECT cm."joinedAt" AS joined_at
+            FROM "User" u
+            JOIN "ClanMember" cm ON cm."userId" = u.id
+            JOIN "Clan" c ON c.id = cm."clanId"
+            WHERE u."steamId" = %s AND c.tag = 'BB' AND c."isExternal" = false
+            LIMIT 1
+            """,
+            (steam_id,),
+        )
+        row = cur.fetchone()
+        if not row or not row.get("joined_at"):
+            return ""
+        d = row["joined_at"]
+        return f"{int(d.month):02d}.{d.year}"
+    except Exception:
+        return ""
+    finally:
+        conn.close()
+
+
+def export_pc_survey_csv() -> bytes:
+    """CSV всех членов BB + ответы PcSurvey (BOM для Excel)."""
+    import csv
+    import io
+
+    target = clan()
+    if not target:
+        return "\ufeffКлан BB не найден\r\n".encode("utf-8-sig")
+    conn, extras = _connect()
+    try:
+        cur = conn.cursor(cursor_factory=extras.RealDictCursor)
+        cur.execute(
+            """
+            SELECT
+              COALESCE(u.nick, u."steamName", '—') AS nick,
+              COALESCE(u.name, '') AS name,
+              COALESCE(u."steamId", '') AS steam_id,
+              cm.role AS clan_role,
+              s.cpu, s.gpu, s."fpsApprox" AS fps, s."ramAmount" AS ram_amount,
+              s."ramType" AS ram_type, s."joinedClanYm" AS joined_ym,
+              s."squadHours" AS squad_hours, s."updatedAt" AS updated_at,
+              cm."joinedAt" AS joined_at
+            FROM "ClanMember" cm
+            JOIN "User" u ON u.id = cm."userId"
+            LEFT JOIN "PcSurvey" s ON s."userId" = u.id
+            WHERE cm."clanId" = %s
+            ORDER BY cm.role, cm."joinedAt"
+            """,
+            (target["id"],),
+        )
+        rows = cur.fetchall() or []
+    finally:
+        conn.close()
+
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(
+        [
+            "Ник",
+            "Имя",
+            "SteamID",
+            "Роль",
+            "Заполнил",
+            "Процессор",
+            "Видеокарта",
+            "FPS",
+            "ОЗУ",
+            "Тип памяти",
+            "Вступление",
+            "Часы SQ",
+            "Обновлено",
+        ]
+    )
+    for r in rows:
+        filled = bool(r.get("cpu"))
+        joined = (r.get("joined_ym") or "").strip()
+        if not joined and r.get("joined_at"):
+            d = r["joined_at"]
+            try:
+                joined = f"{int(d.month):02d}.{d.year}"
+            except Exception:
+                joined = ""
+        updated = ""
+        if r.get("updated_at"):
+            try:
+                updated = r["updated_at"].isoformat()
+            except Exception:
+                updated = str(r["updated_at"])
+        w.writerow(
+            [
+                r.get("nick") or "",
+                r.get("name") or "",
+                r.get("steam_id") or "",
+                r.get("clan_role") or "",
+                "да" if filled else "нет",
+                r.get("cpu") or "",
+                r.get("gpu") or "",
+                r.get("fps") or "",
+                r.get("ram_amount") or "",
+                r.get("ram_type") or "",
+                joined,
+                r.get("squad_hours") or "",
+                updated,
+            ]
+        )
+    return ("\ufeff" + buf.getvalue()).encode("utf-8-sig")
+
+
 def sri_assign(steam_id: str, reason: str = "recruit") -> dict[str, Any]:
     """СРИ: свободный агент → фракция (баланс). POST на plaza."""
     steam_id = (steam_id or "").strip()

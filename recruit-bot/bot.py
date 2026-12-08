@@ -89,7 +89,54 @@ HR_BUTTONS = {
     "Назначить куратора",
     "Снять куратора",
     "Выгрузить базу",
+    "Опрос ПК",
+    "Таблица ПК",
 }
+
+PC_ASK = {
+    db.PC_STEP_CPU: (
+        "Шаг 1 из 7.\n"
+        "Какой у тебя процессор?\n"
+        "Пример: Ryzen 5 5600 / i5-12400F"
+    ),
+    db.PC_STEP_GPU: (
+        "Шаг 2 из 7.\n"
+        "Какая видеокарта?\n"
+        "Пример: RTX 3060 / RX 6700 XT"
+    ),
+    db.PC_STEP_FPS: (
+        "Шаг 3 из 7.\n"
+        "Сколько примерно кадров в Squad?\n"
+        "Пример: 60–80 / ~100"
+    ),
+    db.PC_STEP_RAM_AMOUNT: (
+        "Шаг 4 из 7.\n"
+        "Сколько оперативной памяти (ОЗУ)?\n"
+        "Пример: 32 ГБ"
+    ),
+    db.PC_STEP_RAM_TYPE: (
+        "Шаг 5 из 7.\n"
+        "Какой тип памяти?\n"
+        "Пример: DDR4 / DDR5"
+    ),
+    db.PC_STEP_JOINED: (
+        "Шаг 6 из 7.\n"
+        "Месяц и год вступления в клан.\n"
+        "Пример: 03.2025"
+    ),
+    db.PC_STEP_HOURS: (
+        "Шаг 7 из 7.\n"
+        "Сколько часов в Squad сейчас?\n"
+        "(Steam → Squad → время в игре)\n"
+        "Пример: 1400"
+    ),
+}
+
+PC_INTRO = (
+    "📋 Опрос ПК BlackBerry — 7 коротких вопросов.\n"
+    "Отвечай одним сообщением на каждый шаг.\n"
+    "Отмена: /pc_cancel\n\n"
+)
 
 STEP_RU = {
     db.STEP_NICK: "шаг 1, ждёт ник",
@@ -323,11 +370,184 @@ def hr_markup():
             ["Поиск по нику", "Удалить игрока"],
             ["Сменить ник", "Кто на регистрации"],
             ["Заявки", "Шлак"],
-            ["Выгрузить базу"],
+            ["Выгрузить базу", "Таблица ПК"],
+            ["Опрос ПК"],
             ["Назначить куратора", "Снять куратора"],
         ],
         resize_keyboard=True,
         is_persistent=True,
+    )
+
+
+def _pc_clean(text: str, max_len: int = 120) -> str:
+    return " ".join((text or "").replace("\n", " ").split())[:max_len]
+
+
+async def start_pc_survey_dm(bot, tg_id: int, steam_id: str = "") -> str:
+    """Старт опроса в ЛС. Возвращает ok / blocked / fail:…"""
+    db.start_pc_flow(tg_id)
+    hint = ""
+    if steam_id:
+        try:
+            ym = await asyncio.to_thread(site.joined_ym_hint, steam_id)
+            if ym:
+                hint = f"\n\nПо сайту вступление ≈ {ym} — на шаге 6 можно поправить."
+        except Exception:
+            hint = ""
+    try:
+        await bot.send_message(tg_id, PC_INTRO + PC_ASK[db.PC_STEP_CPU] + hint)
+        return "ok"
+    except Exception as e:
+        db.clear_pc_flow(tg_id)
+        return f"fail:{type(e).__name__}"
+
+
+async def handle_pc_answer(update, context, flow, text: str) -> None:
+    message = update.message
+    user = update.effective_user
+    if message is None or user is None:
+        return
+    tg_id = int(user.id)
+    step = flow["step"]
+    val = _pc_clean(text)
+    if len(val) < 1:
+        await message.reply_text("Пусто. Напиши ответ ещё раз.")
+        return
+
+    nxt = {
+        db.PC_STEP_CPU: ( "cpu", db.PC_STEP_GPU),
+        db.PC_STEP_GPU: ("gpu", db.PC_STEP_FPS),
+        db.PC_STEP_FPS: ("fps", db.PC_STEP_RAM_AMOUNT),
+        db.PC_STEP_RAM_AMOUNT: ("ram_amount", db.PC_STEP_RAM_TYPE),
+        db.PC_STEP_RAM_TYPE: ("ram_type", db.PC_STEP_JOINED),
+        db.PC_STEP_JOINED: ("joined_ym", db.PC_STEP_HOURS),
+        db.PC_STEP_HOURS: ("squad_hours", None),
+    }.get(step)
+    if not nxt:
+        db.clear_pc_flow(tg_id)
+        await message.reply_text("Опрос сброшен. Напиши /pc чтобы начать снова.")
+        return
+
+    field, next_step = nxt
+    if next_step:
+        db.set_pc_field(tg_id, field, val, next_step)
+        extra = ""
+        if next_step == db.PC_STEP_JOINED:
+            row = db.get_applicant(tg_id)
+            steam = (row["steam_id"] if row else "") or ""
+            if steam:
+                try:
+                    ym = await asyncio.to_thread(site.joined_ym_hint, steam)
+                    if ym:
+                        extra = f"\n\nПодсказка с сайта: {ym}"
+                except Exception:
+                    pass
+        await message.reply_text(PC_ASK[next_step] + extra)
+        return
+
+    db.set_pc_field(tg_id, field, val, None)
+    flow = db.get_pc_flow(tg_id)
+    row = db.get_applicant(tg_id)
+    steam = (row["steam_id"] if row else "") or ""
+    if not steam:
+        db.clear_pc_flow(tg_id)
+        await message.reply_text(
+            "Не вижу SteamID в боте — анкету некуда привязать. "
+            "Напиши кадровику или заполни на сайте: https://bb-squad.ru/survey/pc"
+        )
+        return
+
+    payload = {
+        "cpu": flow["cpu"] or "",
+        "gpu": flow["gpu"] or "",
+        "fps_approx": flow["fps"] or "",
+        "ram_amount": flow["ram_amount"] or "",
+        "ram_type": flow["ram_type"] or "",
+        "joined_clan_ym": flow["joined_ym"] or "",
+        "squad_hours": flow["squad_hours"] or "",
+    }
+    result = await asyncio.to_thread(site.upsert_pc_survey, steam, **payload)
+    db.clear_pc_flow(tg_id)
+    if result.get("ok"):
+        await message.reply_text(
+            "Готово — записал в таблицу на Plaza.\n"
+            "Спасибо! Если ошибся — /pc и заполни заново."
+        )
+        return
+    err = result.get("error") or "unknown"
+    if err == "not_in_bb":
+        await message.reply_text(
+            "На сайте ты не в BlackBerry — анкету не принял. "
+            "Проверь аккаунт на bb-squad.ru."
+        )
+        return
+    if err == "user_not_found":
+        await message.reply_text(
+            "Нет аккаунта на сайте с этим Steam. "
+            "Зарегистрируйся на bb-squad.ru и напиши /pc снова."
+        )
+        return
+    await message.reply_text(
+        f"Не смог сохранить на Plaza ({err}). Попробуй позже /pc "
+        "или форму: https://bb-squad.ru/survey/pc"
+    )
+
+
+async def cmd_pc(update, context) -> None:
+    user = update.effective_user
+    message = update.message
+    if user is None or message is None or message.chat.type != "private":
+        return
+    row = db.get_applicant(user.id)
+    if row is None or row["step"] != db.STEP_DONE:
+        await message.reply_text(
+            "Опрос ПК — для принятых в клан через этого бота.\n"
+            "Если ты уже в BB, но бот тебя не знает — форма на сайте:\n"
+            "https://bb-squad.ru/survey/pc"
+        )
+        return
+    steam = (row["steam_id"] or "").strip()
+    if not steam:
+        await message.reply_text("Сначала нужен SteamID64 в анкете бота.")
+        return
+    status = await start_pc_survey_dm(context.bot, int(user.id), steam)
+    if status != "ok":
+        await message.reply_text("Не смог открыть опрос. Напиши ещё раз /pc.")
+
+
+async def cmd_pc_cancel(update, context) -> None:
+    user = update.effective_user
+    message = update.message
+    if user is None or message is None or message.chat.type != "private":
+        return
+    db.clear_pc_flow(int(user.id))
+    await message.reply_text("Опрос ПК отменён. Снова: /pc")
+
+
+async def broadcast_pc_survey(bot, hr_message) -> None:
+    targets = db.list_pc_broadcast_targets()
+    ok = skip = fail = 0
+    for row in targets:
+        tg_id = int(row["tg_id"])
+        if db.get_pc_flow(tg_id):
+            skip += 1
+            continue
+        status = await start_pc_survey_dm(bot, tg_id, (row["steam_id"] or "").strip())
+        if status == "ok":
+            ok += 1
+        else:
+            fail += 1
+            logging.info("pc broadcast fail tg=%s %s", tg_id, status)
+        await asyncio.sleep(0.05)
+    await hr_message.reply_text(
+        f"Рассылка опроса ПК:\n"
+        f"— отправил: {ok}\n"
+        f"— уже в опросе (пропуск): {skip}\n"
+        f"— не дошло в ЛС: {fail}\n"
+        f"Всего в базе done: {len(targets)}\n\n"
+        f"Кто без бота — форма https://bb-squad.ru/survey/pc\n"
+        f"Таблица: кнопка «Таблица ПК».",
+        reply_markup=hr_markup(),
     )
 
 
@@ -1200,6 +1420,14 @@ async def on_text(update, context) -> None:
         await hr_button(update, context, text)
         return
     mode = context.user_data.get("hr_mode")
+    if db.is_hr(user.id) and mode == "pc_broadcast_confirm":
+        context.user_data.pop("hr_mode", None)
+        if text.lower() in ("да", "yes", "ок", "ok", "рассылай", "+"):
+            await message.reply_text("Шлю опрос в ЛС…", reply_markup=hr_markup())
+            await broadcast_pc_survey(context.bot, message)
+        else:
+            await message.reply_text("Рассылку отменил.", reply_markup=hr_markup())
+        return
     if db.is_hr(user.id) and mode == "search_pick":
         await hr_lookup_search(update, context, text)
         return
@@ -1217,6 +1445,11 @@ async def on_text(update, context) -> None:
         return
     if db.is_hr(user.id) and mode in ("appoint", "revoke"):
         await hr_capture(update, context, mode, text)
+        return
+    # Ответы на опрос ПК — раньше обычной анкеты набора
+    pc_flow = db.get_pc_flow(user.id)
+    if pc_flow is not None:
+        await handle_pc_answer(update, context, pc_flow, text)
         return
     row = db.get_applicant(user.id)
     # Любое сообщение игрока → подтянуть актуальный @ из профиля TG
@@ -1510,6 +1743,36 @@ async def hr_button(update, context, text: str) -> None:
             "База выгружена. В меню сверху слева — «Поиск по нику».",
             reply_markup=hr_markup(),
         )
+        return
+    if text == "Таблица ПК":
+        from telegram import InputFile
+
+        try:
+            raw = await asyncio.to_thread(site.export_pc_survey_csv)
+        except Exception as e:
+            await message.reply_text(
+                f"Не выгрузил таблицу ПК: {type(e).__name__}",
+                reply_markup=hr_markup(),
+            )
+            return
+        stamp = time.strftime("%Y-%m-%d")
+        await message.reply_document(
+            InputFile(raw, filename=f"bb-pc-survey-{stamp}.csv"),
+            caption="ПК клана (Plaza). Открой в Excel. Пустые = ещё не сдали.",
+            reply_markup=hr_markup(),
+        )
+        return
+    if text == "Опрос ПК":
+        n = len(db.list_pc_broadcast_targets())
+        context.user_data["hr_mode"] = "pc_broadcast_confirm"
+        await message.reply_text(
+            f"Разослать опрос ПК в личку {n} принятым (step=done, есть Steam)?\n"
+            "Напиши «да» для старта или «нет» для отмены.\n\n"
+            "Кто не писал боту / без ЛС — пусть заполнят "
+            "https://bb-squad.ru/survey/pc",
+            reply_markup=hr_markup(),
+        )
+        return
 
 
 def forwarded_id(message) -> int | None:
@@ -2380,6 +2643,8 @@ def main() -> None:
     app.add_handler(CommandHandler("start", cmd_start))
     app.add_handler(CommandHandler("menu", cmd_menu))
     app.add_handler(CommandHandler("search", cmd_search))
+    app.add_handler(CommandHandler("pc", cmd_pc))
+    app.add_handler(CommandHandler("pc_cancel", cmd_pc_cancel))
     app.add_handler(CallbackQueryHandler(on_callback))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, on_text))
     app.add_handler(ChatMemberHandler(on_my_member, ChatMemberHandler.MY_CHAT_MEMBER))
