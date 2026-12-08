@@ -607,14 +607,32 @@ class Automod:
         return False
 
     def _classify_reason(self, reason: str) -> str:
-        low = (reason or "").lower()
+        low = (reason or "").lower().strip()
+        # Шорткаты правил с сервера (п.11 / П7 / ОСК …)
+        if re.search(
+            r"(?i)(?:^|[\s.])(?:п\.?\s*11(?:\.\d+)?|p\.?\s*11(?:\.\d+)?|11\.4)(?:\b|$)",
+            low,
+        ):
+            return "roll_vehicle"
         if self._is_roll_refusal_reason(low):
             return "roll_vehicle"
-        if re.search(r"(?i)\b(tk|тк|тим\s*кил|team\s*kill|тимкил|френдли)\b", low):
-            return "tk"
-        if INSULT_RE.search(low) or HATE_RE.search(low) or re.search(
-            r"(?i)оскорб|мат\b|токсик|токсич", low
+        if re.search(
+            r"(?i)\b(tk|тк|тим\s*кил+|team\s*kill|тимкил+|френдли)\b",
+            low,
         ):
+            return "tk"
+        # п.7 / П7 / R7 = разжигание (правило 7); оск/ock = оскорбление
+        if re.search(
+            r"(?i)(?:^|[\s.])(?:п\.?\s*7|p\.?\s*7|r\.?\s*7)(?:\b|$)",
+            low,
+        ):
+            return "toxic"
+        if re.search(
+            r"(?i)\b(оск|ock|оскорб|мат\b|токсик|токсич|hate|разжиган)\b",
+            low,
+        ):
+            return "toxic"
+        if INSULT_RE.search(low) or HATE_RE.search(low):
             return "toxic"
         return "other"
 
@@ -866,42 +884,59 @@ class Automod:
                 min_hits=1,
             )
 
-        # Toxic report → allow ban ladder on repeat
+        # Toxic / hate !r → Kick сразу; повтор на лестнице → бан
         if cls == "toxic" and target_steam:
-            # If they already have ladder history, next can ban; first with report still kick unless peek>0
             step = self._peek_step(target_steam, KIND_TOXIC)
-            if step > 0:
-                self._punish(
-                    steam_id=target_steam,
-                    name=target_nick,
-                    kind=KIND_TOXIC,
-                    reason="оскорбление (повтор + репорт)",
-                    rule="§1 токсик",
-                    evidence=reason[:200],
-                    allow_ban=True,
-                    broadcast=f"{PREFIX}: бан {target_nick} — оскорбление (повтор)",
-                )
+            allow_ban = step > 0
+            self._punish(
+                steam_id=target_steam,
+                name=target_nick,
+                kind=KIND_TOXIC,
+                reason="оскорбление/разжигание (!r)",
+                rule="§1 токсик",
+                evidence=reason[:200],
+                allow_ban=allow_ban,
+                broadcast=(
+                    f"{PREFIX}: бан {target_nick} — оскорбление (повтор)"
+                    if allow_ban
+                    else f"{PREFIX}: Kick {target_nick} — оскорбление (!r)"
+                ),
+            )
 
         self._maybe_report_cluster(target_steam, target_nick, cls)
 
     def _maybe_report_cluster(
         self, target_steam: str, target_nick: str, cls: str
     ) -> None:
-        if not target_steam or cls == "other":
+        if not target_steam:
             return
         now = time.time()
         with self._lock:
-            recent = [
+            same = [
                 r
                 for r in self._reports
                 if r.get("target_steam") == target_steam
                 and r.get("class") == cls
+                and cls != "other"
                 and now - float(r["ts"]) <= REPORT_CLUSTER_SEC
             ]
-            by = {r.get("by_steam") for r in recent if r.get("by_steam")}
-        if len(by) < REPORT_CLUSTER_N:
+            any_cls = [
+                r
+                for r in self._reports
+                if r.get("target_steam") == target_steam
+                and now - float(r["ts"]) <= REPORT_CLUSTER_SEC
+            ]
+            by_same = {r.get("by_steam") for r in same if r.get("by_steam")}
+            by_any = {r.get("by_steam") for r in any_cls if r.get("by_steam")}
+        # Однотипные ≥3 ИЛИ любые ≥3 от разных людей
+        if len(by_same) >= REPORT_CLUSTER_N:
+            tag = cls
+            by = by_same
+        elif len(by_any) >= REPORT_CLUSTER_N:
+            tag = "mixed"
+            by = by_any
+        else:
             return
-        # already kicked before for cluster in window? → ban
         step = self._peek_step(target_steam, KIND_REPORT_CLUSTER)
         allow_ban = step > 0
         if step == 0:
@@ -912,9 +947,9 @@ class Automod:
             steam_id=target_steam,
             name=target_nick,
             kind=KIND_REPORT_CLUSTER,
-            reason=f"кластер !r ({cls})",
+            reason=f"кластер !r ({tag})",
             rule="§3 кластер !r",
-            evidence=f"reporters={len(by)} class={cls}",
+            evidence=f"reporters={len(by)} class={tag}",
             allow_ban=allow_ban,
             broadcast=f"{PREFIX}: {label} — кластер жалоб",
         )

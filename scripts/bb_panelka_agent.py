@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-AGENT_VERSION = "2026-12-08-automod-glaz-v1.8"
+AGENT_VERSION = "2026-12-08-automod-glaz-v1.9"
 
 # Automod module lives next to this file on the game host (/home/squad/).
 _AGENT_DIR = Path(__file__).resolve().parent
@@ -1117,7 +1117,7 @@ def maybe_handle_report(
 ) -> None:
     if not steam_id:
         return
-    if not _cmd_cooldown(_last_report, steam_id, 12.0):
+    if not _cmd_cooldown(_last_report, steam_id, 4.0):
         return
     if not reason:
         def _hint() -> str:
