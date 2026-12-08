@@ -1,3 +1,9 @@
+## v. 1.3.196 — 08.12.2026 · Discord · новый инвайт
+
+Кнопка Discord в шапке и подсказки бота → https://discord.gg/TwUtf5zfWB. На PB1/TPUB1 и TPUB2 обновлены MOTD и ServerMessages.
+
+Beta v.1.3.196
+
 ## v. 1.3.195 — 08.12.2026 · PB1 · канон автомода «Глаз бога»
 
 Спека: Kick → 1д → 3д → 7д; токсик All+Team; ролл+техника; кластер !r; ТК по нокам своих. Канон: `docs/PB1-AUTOMOD.md`.
