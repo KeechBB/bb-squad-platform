@@ -1211,6 +1211,13 @@ class Automod:
             return "roll_vehicle"
         if any(self._is_roll_refusal_reason(v) for v in variants):
             return "roll_vehicle"
+        # «спиздил технику» / украл тех — спор за технику (п.11.4), не мат
+        if any(
+            re.search(r"(?i)(?:спизд\w*|украл\w*|утащил\w*).{0,20}тех", v)
+            or re.search(r"(?i)тех.{0,20}(?:спизд\w*|украл\w*)", v)
+            for v in variants
+        ):
+            return "roll_vehicle"
         if any(SOLO_VEHICLE_RE.search(v) for v in variants) or re.search(
             r"(?i)(?:^|[\s.])(?:п\.?\s*11(?!\.4)|p\.?\s*11(?!\.4))(?:\b|$)",
             low,
