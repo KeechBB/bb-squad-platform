@@ -1278,6 +1278,13 @@ WOUND_RE = re.compile(
     re.I,
 )
 
+# Фаза подготовки UI = Match State WaitingToStart (п.11.5: кто сел первым)
+MATCH_STATE_RE = re.compile(
+    r"Match State Changed from \w+ to (?P<state>"
+    r"WaitingToStart|InProgress|WaitingPostMatch|LeavingMap|EnteringMap)\b",
+    re.I,
+)
+
 # Короткие имена оружия для улик (остальное — очищенный BP_*)
 _WEAPON_ALIASES = {
     "tw_338_sws": "снайперка TW .338 SWS",
@@ -1334,6 +1341,8 @@ class Automod:
         self._state = self._load_state()
         self._log_pos = 0
         self._started = False
+        # WaitingToStart = фаза подготовки; InProgress = матч
+        self._match_state = "InProgress"
         # steam -> list[(ts, victim_steam|nick)]
         self._tk_hits: dict[str, list[tuple[float, str]]] = {}
         # recent reports: list[{ts, target_steam, target_nick, by_steam, reason, class}]
@@ -1385,11 +1394,33 @@ class Automod:
         self._started = True
         if SQUAD_LOG.is_file():
             try:
+                self._seed_match_state()
                 self._log_pos = SQUAD_LOG.stat().st_size
             except Exception:
                 self._log_pos = 0
         t = threading.Thread(target=self._tail_loop, name="pb1-automod-tail", daemon=True)
         t.start()
+
+    def _seed_match_state(self) -> None:
+        """Последний Match State из хвоста лога (перед follow)."""
+        try:
+            size = SQUAD_LOG.stat().st_size
+            with SQUAD_LOG.open("rb") as fh:
+                fh.seek(max(0, size - 400_000))
+                chunk = fh.read().decode("utf-8", "replace")
+            state = None
+            for m in MATCH_STATE_RE.finditer(chunk):
+                state = m.group("state")
+            if state:
+                with self._lock:
+                    self._match_state = state
+        except Exception:
+            pass
+
+    def _in_preparation(self) -> bool:
+        """Фаза подготовки (WaitingToStart) — п.11.5, !r ROLL не действует."""
+        with self._lock:
+            return self._match_state == "WaitingToStart"
 
     # ----- persistence -------------------------------------------------------
 
@@ -2553,6 +2584,26 @@ class Automod:
             )
             return
 
+        # п.11.5: на фазе подготовки техника = кто сел первым; !r ROLL не принимаем
+        if cls == "roll_vehicle" and self._in_preparation():
+            if by_steam and not self._immune(by_steam):
+                self._warn(
+                    by_steam,
+                    "На подготовке !r за ROLL не действует (п.11.5: кто сел первым).",
+                )
+            self._append_log(
+                {
+                    "event": "report_roll_prep_ignored",
+                    "bySteam": by_steam,
+                    "byNick": (by_name or "")[:48],
+                    "targetSteam": target_steam,
+                    "targetNick": (target_nick or "")[:48],
+                    "reason": (reason or "")[:200],
+                    "matchState": "WaitingToStart",
+                }
+            )
+            return
+
         # Warn reporter every time (п.5)
         if by_steam and not self._immune(by_steam):
             self._warn(
@@ -2728,6 +2779,13 @@ class Automod:
         reporter_steam: str = "",
     ) -> None:
         if not has_report or not target_steam:
+            return
+        if self._in_preparation():
+            if reporter_steam:
+                self._warn(
+                    reporter_steam,
+                    "На подготовке !r за ROLL не действует (п.11.5: кто сел первым).",
+                )
             return
         info = self._roster_player(target_steam)
         vehicle = str(info.get("vehicle") or "").strip()
@@ -2944,6 +3002,12 @@ class Automod:
             self._on_log_line(line)
 
     def _on_log_line(self, line: str) -> None:
+        if "Match State Changed" in line:
+            ms = MATCH_STATE_RE.search(line)
+            if ms:
+                with self._lock:
+                    self._match_state = ms.group("state")
+            return
         if "Wound():" not in line:
             return
         m = WOUND_RE.search(line)
