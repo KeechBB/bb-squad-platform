@@ -805,7 +805,8 @@ def _fuzzy_against_stems(
     for stem in stems:
         if stem in w or stem in w1:
             return True
-        if len(stem) >= 4 and len(w1) >= 4:
+        # edit-distance только для стемов ≥5: иначе ВЕРТ≈черт, ложные кики
+        if len(stem) >= 5 and len(w1) >= 4:
             cap = 1 if max(len(stem), len(w1)) <= 6 else 2
             if abs(len(stem) - len(w1)) <= cap and _edit_distance(w1, stem, cap) <= cap:
                 return True
