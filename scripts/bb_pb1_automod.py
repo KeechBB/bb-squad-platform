@@ -40,6 +40,7 @@ KIND_TK = "tk"
 KIND_REPORT_CLUSTER = "report_cluster"
 KIND_ROLL_VEHICLE = "roll_vehicle"
 KIND_BAD_NICK = "bad_nick"
+KIND_REPORT_FLAME = "report_flame"  # мат в причине !r — только Kick, без бана
 
 PREFIX = "Глаз бога"
 
@@ -1040,8 +1041,8 @@ class Automod:
             return False
         step = self._ladder_step(steam_id, kind)
         days = LADDER_DAYS[step]
-        # Canon: ban only with reports
-        if days > 0 and not allow_ban:
+        # Canon: ban only with reports; мат в причине !r — никогда не бан
+        if kind == KIND_REPORT_FLAME or (days > 0 and not allow_ban):
             days = 0
             step = 0
 
@@ -1242,25 +1243,19 @@ class Automod:
         target_steam: str,
         reason: str,
     ) -> None:
-        # !r nick хуесос / ГАНДОН — орёт репортер → Kick РЕПОРТЕРУ, цель не трогаем
+        # !r nick хуесос / ГАНДОН — орёт репортер → только Kick РЕПОРТЕРУ (без бана)
         if self._reporter_flames_in_reason(reason):
             if by_steam and not self._immune(by_steam):
-                self._last_action.pop(f"{by_steam}:{KIND_TOXIC}", None)
-                step = self._peek_step(by_steam, KIND_TOXIC)
-                allow_ban = step > 0
+                self._last_action.pop(f"{by_steam}:{KIND_REPORT_FLAME}", None)
                 self._punish(
                     steam_id=by_steam,
                     name=by_name or by_steam,
-                    kind=KIND_TOXIC,
+                    kind=KIND_REPORT_FLAME,
                     reason="оскорбление в !r (мат в причине)",
                     rule="§1 токсик",
                     evidence=f"!r {target_nick} {reason}"[:200],
-                    allow_ban=allow_ban,
-                    broadcast=(
-                        f"{PREFIX}: бан {by_name} — оскорбление в чате"
-                        if allow_ban
-                        else f"{PREFIX}: Kick {by_name} — оскорбление в чате"
-                    ),
+                    allow_ban=False,
+                    broadcast=f"{PREFIX}: Kick {by_name} — оскорбление в !r",
                 )
             self._append_log(
                 {
