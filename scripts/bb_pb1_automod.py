@@ -314,7 +314,18 @@ CLUSTER_COUNT_CLASSES = frozenset(
         "cheat_ruin",
         "sl_no_mic",
         "toxic",
+        "toxic_voice",  # оск в войсе — только кластер, бот голос не слышит
     }
+)
+
+# Оскорбления в войсе/голосе — фиксируем только через !r (кластер ≥3)
+VOICE_INSULT_RE = re.compile(
+    r"(?i)(?:"
+    r"(?:оск|ock|оскорб\w*|мат|токсик\w*|разжиган\w*)\s*"
+    r"(?:в\s*)?(?:войс\w*|голос\w*|voice|микро|мике|discord|дискорд)|"
+    r"(?:войс\w*|голос\w*|voice|микро)\s*"
+    r"(?:оск|ock|оскорб\w*|мат|токсик\w*|ор\w*|руга)"
+    r")"
 )
 
 # Ник: leet / обфускация (ЕЬАТЬ → ебать)
@@ -884,6 +895,7 @@ CLUSTER_LABEL = {
     "roll_vehicle": "отказ от ролла / техника",
     "tk": "тимкилл",
     "toxic": "оскорбление / разжигание",
+    "toxic_voice": "оскорбление в войсе",
     "solo_vehicle": "соло техника",
     "cmd_ignore": "игнор приказов CMD",
     "cheat_ruin": "читы / баги / руин",
@@ -1088,6 +1100,9 @@ class Automod:
             low,
         ):
             return "cheat_ruin"
+        # Оск/мат в войсе — бот не слышит, только кластер !r
+        if any(VOICE_INSULT_RE.search(v) for v in variants):
+            return "toxic_voice"
         # п.7 / П7 / R7 / ОСК = жалоба НА оскорбление (не сам мат в причине)
         if re.search(
             r"(?i)(?:^|[\s.])(?:п\.?\s*7|p\.?\s*7|r\.?\s*7)(?:\b|$)",
@@ -1108,13 +1123,15 @@ class Automod:
         raw = (reason or "").strip()
         if not raw:
             return False
-        # Чистые коды жалобы — ок: !r nick ОСК / оскорбление / п.7
+        # Чистые коды жалобы — ок: !r nick ОСК / оскорбление / п.7 / оск в войсе
         if re.fullmatch(
             r"(?i)[\s.]*"
             r"(?:(?:п|p|r)\.?\s*7|оск|ock|оскорб\w*|мат|токсик\w*|разжиган\w*|hate)"
             r"[\s.]*",
             raw,
         ):
+            return False
+        if VOICE_INSULT_RE.search(raw):
             return False
         norm = _normalize_toxic(raw)
         norm_ph = _normalize_toxic(raw, phonetic=True)
