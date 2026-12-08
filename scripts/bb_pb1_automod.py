@@ -257,7 +257,8 @@ INSULT_RE = re.compile(
     r"проститут|куртизанк|блядун|выбляд[оа]?к|потаску[хш]|"
     r"свин[ьияе]|черт[иыа]?|чёрт[иыа]?|вонюч\w*|бездар\w*|поган\w*|"
     r"гнид[аыу]?|дыряв\w*|"
-    r"еблан|ебищ|"
+    r"еблан|еб[аеиоуыяі]*ищ|уеб[аеиоуыяі]*ищ|"
+    r"выбляд[оа]?к|"
     r"конченн?|урод\b|уродин|хуе?сос|хуйло"
     r")"
 )
@@ -621,11 +622,42 @@ _TRANSLIT_CHUNKS = (
 )
 
 
-def _normalize_toxic(text: str, *, phonetic: bool = False) -> str:
-    """Lowercase, leet, снять точки/шифр, translit, visual/phonetic."""
+# Латиница/юникод «похожие на кириллицу» вперемешку с русским (ебIаиiще)
+_MIXED_LOOKALIKE = str.maketrans(
+    {
+        "i": "и",
+        "ı": "и",
+        "í": "и",
+        "ì": "и",
+        "ï": "и",
+        "і": "и",  # укр.
+        "ї": "и",
+        "á": "а",
+        "à": "а",
+        "ä": "а",
+        "ó": "о",
+        "ò": "о",
+        "ö": "о",
+        "é": "е",
+        "è": "е",
+        "ü": "у",
+        "ý": "у",
+    }
+)
+
+
+def _normalize_toxic(text: str, *, phonetic: bool = False, leet_four: str = "а") -> str:
+    """Lowercase, leet, снять точки/шифр, translit, visual/phonetic.
+
+    leet_four: 'а' (SHLUH4→шлюха) или 'ч' (СУ4КА→сучка).
+    """
     t = (text or "").lower().replace("ё", "е")
     t = t.replace("ь", "").replace("ъ", "")  # миньет→минет, еьать→еать
-    t = t.translate(_NICK_LEET)  # SHLUH4 → shluha
+    t = t.translate(_MIXED_LOOKALIKE)  # ебIаиiще → ебиаиище
+    # Цифра 4: два смысла — «а» и «ч»; выбирает leet_four
+    if leet_four == "ч":
+        t = t.replace("4", "ч")
+    t = t.translate(_NICK_LEET)  # остальные leet; 4→а если ещё осталась
     # Ш.Л.Ю.Х.А / п*и*д*о*р → склеить буквы (пробелы слов не трогаем)
     t = re.sub(r"(?<=[a-zа-я])[.\-_*/\\|]+(?=[a-zа-я0-9])", "", t)
     t = t.replace("'", "").replace("`", "")
@@ -647,6 +679,19 @@ def _normalize_toxic(text: str, *, phonetic: bool = False) -> str:
     t = re.sub(r"(.)\1{2,}", r"\1\1", t)
     t = re.sub(r"\s+", " ", t).strip()
     return t
+
+
+def _toxic_norm_variants(text: str) -> list[str]:
+    """Все нормализации для скана: visual/phonetic × 4→а/4→ч."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for four in ("а", "ч"):
+        for phonetic in (False, True):
+            n = _normalize_toxic(text, phonetic=phonetic, leet_four=four)
+            if n and n not in seen:
+                seen.add(n)
+                out.append(n)
+    return out
 
 
 def _edit_distance(a: str, b: str, cap: int = 2) -> int:
@@ -744,33 +789,28 @@ def _fuzzy_hard_token(word: str) -> bool:
     return _fuzzy_against_stems(word, HARD_INSULT_STEMS, _HARD_SKELETONS)
 
 
+_HARD_LABEL_RE = re.compile(
+    r"(?i)(?:"
+    r"хуе?сос|хуйло|мудак|чмо\b|дебил|п[иые]?д+[аоуеы]?р|шлюх|долбо|долба|гандон|тварь|падл|уебок|"
+    r"свин[ьияе]|черт|чёрт|вонюч|бездар|гнид|дыряв|еблан|"
+    # ебище / ебIаиiще / уебище — гласные между еб и ищ
+    r"еб[аеиоуыяі]*ищ|уеб[аеиоуыяі]*ищ|"
+    r"выбляд[оа]?к|"
+    r"сос(?:ал\w*|али|ала)|отсос(?:ал\w*)?|посос[иь]|отсос[иь]"
+    r")"
+)
+
+
 def _scan_tokens(text: str, hard_only: bool = False) -> bool:
     raw = text or ""
     if not hard_only and INSULT_RE.search(raw):
         return True
-    # жёсткие ярлыки отдельным regex-хвостом
-    if hard_only and re.search(
-        r"(?i)(?:хуе?сос|хуйло|мудак|чмо\b|дебил|пид[ао]?р|шлюх|долбо|долба|гандон|тварь|падл|уебок|"
-        r"свин[ьияе]|черт|чёрт|вонюч|бездар|гнид|дыряв|еблан|ебищ|"
-        r"сос(?:ал\w*|али|ала)|отсос(?:ал\w*)?|посос[иь]|отсос[иь])",
-        raw,
-    ):
+    if hard_only and _HARD_LABEL_RE.search(raw):
         return True
-    variants = (
-        _normalize_toxic(raw, phonetic=False),
-        _normalize_toxic(raw, phonetic=True),
-    )
-    for norm in variants:
-        if not norm:
-            continue
+    for norm in _toxic_norm_variants(raw):
         if not hard_only and INSULT_RE.search(norm):
             return True
-        if hard_only and re.search(
-            r"(?i)(?:хуе?сос|хуйло|мудак|чмо\b|дебил|п[иые]?д+[аоуеы]?р|шлюх|долбо|долба|гандон|тварь|падл|уебок|"
-            r"свин[ьияе]|черт|чёрт|вонюч|бездар|гнид|дыряв|еблан|ебищ|"
-            r"сос(?:ал\w*|али|ала)|отсос(?:ал\w*)?|посос[иь]|отсос[иь])",
-            norm,
-        ):
+        if hard_only and _HARD_LABEL_RE.search(norm):
             return True
         checker = _fuzzy_hard_token if hard_only else _fuzzy_insult_token
         for w in re.findall(r"[a-zа-я0-9]{3,}", norm):
