@@ -1172,6 +1172,8 @@ class Automod:
         self._chat_frags: dict[str, list[tuple[float, str]]] = {}
         # team:squadId -> since_ts (oversized ТЕХ/ДРГ)
         self._squad_over_since: dict[str, float] = {}
+        # team:squadId -> уже варнули SL в этом окне 30с
+        self._squad_over_warned: set[str] = set()
         # team:squadId -> last disband ts
         self._squad_disband_ts: dict[str, float] = {}
         # action cooldown
@@ -1495,10 +1497,19 @@ class Automod:
                 live_keys.add(key)
                 if n <= limit:
                     self._squad_over_since.pop(key, None)
+                    self._squad_over_warned.discard(key)
                     continue
                 since = self._squad_over_since.get(key)
                 if since is None:
                     self._squad_over_since[key] = now
+                    self._warn_squad_sl_oversize(
+                        kind=kind,
+                        size=n,
+                        limit=limit,
+                        members=members,
+                        squad_name=sname,
+                    )
+                    self._squad_over_warned.add(key)
                     self._append_log(
                         {
                             "event": "squad_oversize_watch",
@@ -1511,6 +1522,24 @@ class Automod:
                         }
                     )
                     continue
+                # повторный warn SL примерно в середине окна 30с
+                if (
+                    key not in self._squad_over_warned
+                    or (now - since) >= SQUAD_OVERSIZE_SEC * 0.5
+                ):
+                    # один повторный пинг, если ещё не помечали mid-warn
+                    mid_key = f"{key}:mid"
+                    if mid_key not in self._squad_over_warned and (
+                        now - since
+                    ) >= SQUAD_OVERSIZE_SEC * 0.5:
+                        self._warn_squad_sl_oversize(
+                            kind=kind,
+                            size=n,
+                            limit=limit,
+                            members=members,
+                            squad_name=sname,
+                        )
+                        self._squad_over_warned.add(mid_key)
                 if now - since < SQUAD_OVERSIZE_SEC:
                     continue
                 last_db = float(self._squad_disband_ts.get(key) or 0)
@@ -1528,11 +1557,59 @@ class Automod:
                 )
                 self._squad_disband_ts[key] = now
                 self._squad_over_since.pop(key, None)
+                self._squad_over_warned.discard(key)
+                self._squad_over_warned.discard(f"{key}:mid")
 
         # отряды пропали / переименовались
         for key in list(self._squad_over_since.keys()):
             if key not in live_keys:
                 self._squad_over_since.pop(key, None)
+                self._squad_over_warned.discard(key)
+                self._squad_over_warned.discard(f"{key}:mid")
+
+    def _warn_squad_sl_oversize(
+        self,
+        *,
+        kind: str,
+        size: int,
+        limit: int,
+        members: list[dict[str, Any]],
+        squad_name: str,
+    ) -> None:
+        """WARN командиру: превышен лимит ТЕХ/ДРГ — 30с на исправление."""
+        label = "ТЕХ" if kind == "tech" else "ДРГ"
+        rule = "п.11.1" if kind == "tech" else "правила ДРГ"
+        msg = _safe(
+            f"{PREFIX}: {label} — макс {limit} игроков ({rule}). "
+            f"Сейчас {size}. Сократи за {int(SQUAD_OVERSIZE_SEC)}с, иначе расформ",
+            120,
+        )
+        sl = next(
+            (
+                m
+                for m in members
+                if (m or {}).get("isLeader")
+                and str((m or {}).get("steamId") or "").strip()
+            ),
+            None,
+        )
+        if not sl and members:
+            sl = members[0]
+        steam = str((sl or {}).get("steamId") or "").strip()
+        if not steam or self._immune(steam):
+            return
+        self._warn(steam, msg)
+        self._append_log(
+            {
+                "event": "squad_oversize_sl_warn",
+                "steamId": steam,
+                "name": str((sl or {}).get("name") or "")[:48],
+                "squadName": (squad_name or label)[:48],
+                "kind": kind,
+                "size": size,
+                "limit": limit,
+            }
+        )
 
     def _disband_oversize_squad(
         self,
