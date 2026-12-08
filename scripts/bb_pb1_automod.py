@@ -1540,14 +1540,25 @@ class Automod:
             by_same = {r.get("by_steam") for r in same if r.get("by_steam")}
             by_any = {r.get("by_steam") for r in any_cls if r.get("by_steam")}
         n_prog = len(by_any)
-        # Пока <3 — warn цели: сколько !r уже есть до кика
-        if 0 < n_prog < REPORT_CLUSTER_N and not self._immune(target_steam):
+        # Пока <3 — warn цели И всем отправителям: прогресс до кика
+        if 0 < n_prog < REPORT_CLUSTER_N:
             left = REPORT_CLUSTER_N - n_prog
             why = CLUSTER_LABEL.get(cls, "жалоба") if cls != "other" else "жалоба"
-            self._warn(
-                target_steam,
-                f"На вас !r {n_prog}/{REPORT_CLUSTER_N} ({why}). Ещё {left} — Kick",
+            nick = (target_nick or "игрок")[:24]
+            msg_target = (
+                f"На вас !r {n_prog}/{REPORT_CLUSTER_N} ({why}). Ещё {left} — Kick"
             )
+            msg_reporter = (
+                f"!r на {nick}: {n_prog}/{REPORT_CLUSTER_N} ({why}). Ещё {left} — Kick"
+            )
+            if not self._immune(target_steam):
+                self._warn(target_steam, msg_target)
+            warned_rep: list[str] = []
+            for sid in sorted(by_any):
+                if not sid or sid == target_steam or self._immune(sid):
+                    continue
+                self._warn(sid, msg_reporter)
+                warned_rep.append(sid)
             self._append_log(
                 {
                     "event": "report_progress_warn",
@@ -1556,6 +1567,7 @@ class Automod:
                     "n": n_prog,
                     "need": REPORT_CLUSTER_N,
                     "class": cls,
+                    "warnedReporters": warned_rep,
                 }
             )
         # Однотипные ≥3 ИЛИ любые ≥3 от разных людей
