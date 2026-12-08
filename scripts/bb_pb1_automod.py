@@ -939,7 +939,7 @@ class Automod:
             low,
         ):
             return "cheat_ruin"
-        # п.7 / П7 / R7 = разжигание (правило 7); оск/ock = оскорбление
+        # п.7 / П7 / R7 / ОСК = жалоба НА оскорбление (не сам мат в причине)
         if re.search(
             r"(?i)(?:^|[\s.])(?:п\.?\s*7|p\.?\s*7|r\.?\s*7)(?:\b|$)",
             low,
@@ -950,9 +950,36 @@ class Automod:
             low,
         ):
             return "toxic"
-        if INSULT_RE.search(low) or HATE_RE.search(low):
-            return "toxic"
+        # Голый мат в причине !r — это ор репортера, не класс «toxic» на цель
         return "other"
+
+    @staticmethod
+    def _reporter_flames_in_reason(reason: str) -> bool:
+        """Мат/ярлык в тексте !r = оскорбил репортер (kick ему), не цель."""
+        raw = (reason or "").strip()
+        if not raw:
+            return False
+        # Чистые коды жалобы — ок: !r nick ОСК / оскорбление / п.7
+        if re.fullmatch(
+            r"(?i)[\s.]*"
+            r"(?:(?:п|p|r)\.?\s*7|оск|ock|оскорб\w*|мат|токсик\w*|разжиган\w*|hate)"
+            r"[\s.]*",
+            raw,
+        ):
+            return False
+        norm = _normalize_toxic(raw)
+        norm_ph = _normalize_toxic(raw, phonetic=True)
+        if text_has_hard_insult(raw) or text_has_insult(raw):
+            return True
+        if (
+            FAMILY_INSULT_RE.search(raw)
+            or FAMILY_INSULT_RE.search(norm)
+            or FAMILY_INSULT_RE.search(norm_ph)
+        ):
+            return True
+        if HATE_RE.search(raw) or HATE_RE.search(norm):
+            return True
+        return False
 
     def _roster_player(self, steam_id: str = "", nick: str = "") -> dict[str, Any]:
         if not self._roster_fn:
@@ -1208,6 +1235,37 @@ class Automod:
         target_steam: str,
         reason: str,
     ) -> None:
+        # !r nick хуесос / ГАНДОН — орёт репортер → Kick РЕПОРТЕРУ, цель не трогаем
+        if self._reporter_flames_in_reason(reason):
+            if by_steam and not self._immune(by_steam):
+                self._last_action.pop(f"{by_steam}:{KIND_TOXIC}", None)
+                step = self._peek_step(by_steam, KIND_TOXIC)
+                allow_ban = step > 0
+                self._punish(
+                    steam_id=by_steam,
+                    name=by_name or by_steam,
+                    kind=KIND_TOXIC,
+                    reason="оскорбление в !r (мат в причине)",
+                    rule="§1 токсик",
+                    evidence=f"!r {target_nick} {reason}"[:200],
+                    allow_ban=allow_ban,
+                    broadcast=(
+                        f"{PREFIX}: бан {by_name} — оскорбление в чате"
+                        if allow_ban
+                        else f"{PREFIX}: Kick {by_name} — оскорбление в чате"
+                    ),
+                )
+            self._append_log(
+                {
+                    "event": "report_flame_reporter",
+                    "bySteam": by_steam,
+                    "byNick": (by_name or "")[:48],
+                    "targetNick": (target_nick or "")[:48],
+                    "reason": (reason or "")[:200],
+                }
+            )
+            return
+
         cls = self._classify_reason(reason)
         # !r на чужую команду: только оскорбления/разжигание. Остальное — игнор действий.
         cross_team = self._same_team(by_steam, target_steam) is False
@@ -1271,7 +1329,7 @@ class Automod:
                 min_hits=1,
             )
 
-        # Toxic / hate !r → Kick сразу; повтор на лестнице → бан
+        # !r nick ОСК / оскорбление / п.7 → Kick ЦЕЛИ (жалоба на его оскорбления)
         if cls == "toxic" and target_steam:
             step = self._peek_step(target_steam, KIND_TOXIC)
             allow_ban = step > 0
@@ -1279,7 +1337,7 @@ class Automod:
                 steam_id=target_steam,
                 name=target_nick,
                 kind=KIND_TOXIC,
-                reason="оскорбление/разжигание (!r)",
+                reason="оскорбление/разжигание (!r ОСК)",
                 rule="§1 токсик",
                 evidence=reason[:200],
                 allow_ban=allow_ban,
