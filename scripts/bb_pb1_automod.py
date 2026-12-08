@@ -1153,8 +1153,10 @@ class Automod:
         if not steam_id or self._immune(steam_id):
             return
         raw = (text or "").strip()
-        if not raw or raw.startswith("!"):
+        if not raw:
             return
+        # «!vasserman xyecoc» — не команда бота, а ор; !r/!roll режет агент до вызова.
+        # Не дропаем весь «!» — иначе латиница-мат после !ник не кикает.
         if VOID_OK.match(raw):
             return
 
