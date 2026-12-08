@@ -2,15 +2,16 @@
 
 import Script from "next/script";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Suspense, useEffect } from "react";
+import { Suspense, useEffect, useState } from "react";
+import {
+  COOKIE_CONSENT_KEY,
+  readCookieConsent,
+  type CookieConsentValue,
+} from "@/components/CookieConsentBanner";
 
 declare global {
   interface Window {
-    ym?: (
-      id: number,
-      method: string,
-      ...args: unknown[]
-    ) => void;
+    ym?: (id: number, method: string, ...args: unknown[]) => void;
   }
 }
 
@@ -29,13 +30,32 @@ function MetrikaHit({ id }: { id: number }) {
 }
 
 /**
- * Yandex Metrika counter. Enabled when NEXT_PUBLIC_YANDEX_METRIKA_ID is set.
- * SPA hits on App Router navigations.
+ * Yandex Metrika — только после согласия на аналитику (cookie banner = all).
  */
 export function YandexMetrika() {
   const raw = (process.env.NEXT_PUBLIC_YANDEX_METRIKA_ID || "").trim();
   const id = Number(raw);
-  if (!raw || !Number.isFinite(id) || id <= 0) return null;
+  const [allowed, setAllowed] = useState(false);
+
+  useEffect(() => {
+    const sync = () => setAllowed(readCookieConsent() === "all");
+    sync();
+    const onCustom = (e: Event) => {
+      const detail = (e as CustomEvent<{ value?: CookieConsentValue }>).detail;
+      setAllowed(detail?.value === "all");
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === COOKIE_CONSENT_KEY) sync();
+    };
+    window.addEventListener("bb-cookie-consent", onCustom as EventListener);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("bb-cookie-consent", onCustom as EventListener);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, []);
+
+  if (!raw || !Number.isFinite(id) || id <= 0 || !allowed) return null;
 
   return (
     <>

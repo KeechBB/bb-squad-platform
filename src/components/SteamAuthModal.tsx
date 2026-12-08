@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { signIn } from "next-auth/react";
 
 type Props = {
@@ -40,6 +41,18 @@ export function SteamAuthModal({
         </button>
         <h2 id="bb-auth-modal-title">{title}</h2>
         <p className="muted">{message}</p>
+        <p className="muted bb-auth-pd-note">
+          При входе сайт получит Steam ID, ник и аватар. Дальше — регистрация
+          профиля (имя, дата рождения) с отдельным согласием на обработку ПДн.{" "}
+          <Link href="/privacy" onClick={onClose}>
+            Политика
+          </Link>
+          {" · "}
+          <Link href="/consent" onClick={onClose}>
+            Согласие
+          </Link>
+          .
+        </p>
         <button
           type="button"
           className="btn primary"

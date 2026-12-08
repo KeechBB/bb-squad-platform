@@ -32,6 +32,8 @@ export function SiteFooter({ betaLabel }: Props) {
           <Link href="/public">Рейтинг паблика</Link>
           <Link href="/battle-pass">Battle Pass</Link>
           <Link href="/clans">Кланы</Link>
+          <Link href="/privacy">Политика ПДн</Link>
+          <Link href="/consent">Согласие ПДн</Link>
         </nav>
 
         <div className="site-footer-meta">
@@ -44,7 +46,10 @@ export function SiteFooter({ betaLabel }: Props) {
             © 2023–{YEAR} BlackBerry Squad · bb-squad.ru
           </p>
           <p className="site-footer-note">
-            На сайте используется Яндекс&nbsp;Метрика для статистики посещений.
+            Обработка персональных данных —{" "}
+            <Link href="/privacy">политика</Link> ·{" "}
+            <Link href="/consent">согласие</Link>. Яндекс&nbsp;Метрика — только
+            после согласия в cookie-баннере.
           </p>
         </div>
       </div>

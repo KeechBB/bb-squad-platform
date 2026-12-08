@@ -15,7 +15,8 @@ export default async function RegisterPage() {
         <p className="lead">
           Steam уже подтверждён
           {session.user.steamName ? ` (${session.user.steamName})` : ""}.
-          Ник подтянется из Steam — укажи имя и дату рождения.
+          Ник подтянется из Steam — укажи имя, дату рождения и отметь согласие
+          на обработку персональных данных.
         </p>
       </section>
       <RegisterForm />

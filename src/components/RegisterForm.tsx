@@ -1,15 +1,18 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { ageFromBirthDate, formatBirthDateInput } from "@/lib/validation";
+import { PD_CONSENT_VERSION } from "@/lib/personalData";
 
 export function RegisterForm() {
   const router = useRouter();
   const { data: session, update } = useSession();
   const [name, setName] = useState("");
   const [birthDate, setBirthDate] = useState("");
+  const [pdConsent, setPdConsent] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -23,6 +26,10 @@ export function RegisterForm() {
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
+    if (!pdConsent) {
+      setError("Нужно согласие на обработку персональных данных");
+      return;
+    }
     setLoading(true);
     try {
       const res = await fetch("/api/register", {
@@ -31,6 +38,8 @@ export function RegisterForm() {
         body: JSON.stringify({
           name,
           birthDate,
+          pdConsent: true,
+          pdConsentVersion: PD_CONSENT_VERSION,
         }),
       });
       const data = await res.json();
@@ -95,8 +104,35 @@ export function RegisterForm() {
           {previewAge != null ? `: ${previewAge} лет` : " (от 14 до 99)"}.
         </span>
       </label>
+
+      <label className="field pd-consent-field">
+        <span className="pd-consent-row">
+          <input
+            type="checkbox"
+            checked={pdConsent}
+            onChange={(e) => setPdConsent(e.target.checked)}
+            required
+          />
+          <span>
+            Согласен на{" "}
+            <Link href="/consent" target="_blank" rel="noreferrer">
+              обработку персональных данных
+            </Link>{" "}
+            (версия {PD_CONSENT_VERSION}). Политика:{" "}
+            <Link href="/privacy" target="_blank" rel="noreferrer">
+              /privacy
+            </Link>
+            .
+          </span>
+        </span>
+      </label>
+
       {error ? <p className="error">{error}</p> : null}
-      <button className="btn primary" type="submit" disabled={loading}>
+      <button
+        className="btn primary"
+        type="submit"
+        disabled={loading || !pdConsent}
+      >
         {loading ? "Сохраняем…" : "Создать аккаунт"}
       </button>
     </form>

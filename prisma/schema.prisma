@@ -149,6 +149,24 @@ model User {
   nickPatchStocks            NickPatchStock[]
   profileBgStocks            ProfileBgStock[]
   nickStyleStocks            NickStyleStock[]
+  personalDataConsents       PersonalDataConsent[]
+}
+
+/// Лог согласий на обработку ПДн (152-ФЗ, техническая фиксация).
+model PersonalDataConsent {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Версия текста согласия (например 2026-12-08)
+  version   String
+  /// register | profile | other
+  source    String   @default("register")
+  ip        String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([version])
 }
 
 /// Количественный инвентарь нашивок (можно несколько копий одной).

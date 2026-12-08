@@ -9,6 +9,7 @@ import { getSession } from "@/lib/auth";
 import { sessionIsClanMember } from "@/lib/clanAccess";
 import { getCurrentBetaLabel } from "@/lib/siteReleases";
 import { YandexMetrika } from "@/components/YandexMetrika";
+import { CookieConsentBanner } from "@/components/CookieConsentBanner";
 import { SiteFooter } from "@/components/SiteFooter";
 import { TouchCompact } from "@/components/TouchCompact";
 import { prisma } from "@/lib/prisma";
@@ -112,6 +113,7 @@ export default async function RootLayout({
           </header>
           <div className="shell">{children}</div>
           <SiteFooter betaLabel={betaLabel} />
+          <CookieConsentBanner />
           <YandexMetrika />
         </Providers>
       </body>
