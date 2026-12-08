@@ -14,6 +14,9 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bb_identity import MatchConfirm, load_bb_identity
+
 WINDOW_DAYS = 14
 MSK = timedelta(hours=3)
 SINCE = datetime(2026, 10, 12, 21, 0, 0)
@@ -190,34 +193,166 @@ def rolling_window():
     return since, until, label, start_msk.date().isoformat(), last.date().isoformat()
 
 
-def load_roster() -> list[str]:
-    try:
-        req = urllib.request.Request(
-            "https://bb-squad.ru/api/public/kit-tiers",
-            headers={"User-Agent": "bb-rifle-ladder"},
-        )
-        with urllib.request.urlopen(req, timeout=25) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        players = ((data.get("ranking") or {}).get("players")) or []
-        names = []
-        for p in players:
-            levels = p.get("levels") or []
-            kit = (levels[0] or {}).get("kit") if levels else None
-            nick = str(p.get("nick") or "").strip()
-            if nick and kit == "Стрелок":
-                names.append(nick)
-        if names:
-            return names
-    except Exception as exc:
-        print("roster api failed, fallback", exc)
-    return list(ROSTER)
-
-
 OUT_PATHS = [
     Path("/var/www/bb-squad-platform/data/kv-cache/data/rifle-ladder.json"),
     Path("/var/www/blackberry-kv/data/rifle-ladder.json"),
     Path("/var/www/blackberry-kv/public/data/rifle-ladder.json"),
 ]
+
+# Canon BB rifle pin — never drop Саня when kit-tiers API is down.
+# Plain nick `angel` = Steam 76561198941350361 (не ·8062 / не Алан).
+PINNED_RIFLE_NICKS = ("angel",)
+
+GOLD_RIFLE_CANDIDATES = (
+    Path("/var/backups/bb-runtime-gold/latest/kv-data/rifle-ladder.json"),
+    Path("/var/backups/bb-runtime-gold/FROZEN_2026-11-19_value-lock/kv-data/rifle-ladder.json"),
+)
+
+
+def _nicks_from_ladder(path: Path) -> list[str]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for p in data.get("players") or []:
+        nick = str((p or {}).get("nick") or "").strip()
+        if not nick:
+            continue
+        k = nick_key(nick)
+        if not k or k in seen:
+            continue
+        seen.add(k)
+        out.append(nick)
+    return out
+
+
+def previous_roster_nicks() -> list[str]:
+    """Best available previous rifle roster (prefer larger = non-collapsed)."""
+    candidates: list[tuple[int, str, list[str]]] = []
+    paths: list[Path] = list(OUT_PATHS) + list(GOLD_RIFLE_CANDIDATES)
+    root = Path("/var/backups/bb-runtime-gold")
+    if root.is_dir():
+        dated = sorted(
+            (p for p in root.glob("*/kv-data/rifle-ladder.json") if p.is_file()),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        paths.extend(dated[:8])
+    seen_paths: set[str] = set()
+    for path in paths:
+        key = str(path)
+        if key in seen_paths:
+            continue
+        seen_paths.add(key)
+        names = _nicks_from_ladder(path)
+        if len(names) >= 20:
+            candidates.append((len(names), key, names))
+    if not candidates:
+        return []
+    # Prefer biggest roster (healthy ~45–50), then live path order via first hits.
+    candidates.sort(key=lambda t: (-t[0], 0 if "kv-cache" in t[1] else 1))
+    best_n, best_path, best = candidates[0]
+    if "gold" in best_path or "backups" in best_path:
+        print("previous roster from", best_path, "n=", best_n)
+    return best
+
+
+def fetch_kit_tiers_rifle_roster() -> list[str]:
+    """Live kit-tiers «Стрелок» list. Retries — 503 must not wipe the ladder."""
+    import time
+
+    last_exc: Exception | None = None
+    for attempt in range(1, 4):
+        try:
+            req = urllib.request.Request(
+                "https://bb-squad.ru/api/public/kit-tiers",
+                headers={"User-Agent": "bb-rifle-ladder"},
+            )
+            with urllib.request.urlopen(req, timeout=40) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            players = ((data.get("ranking") or {}).get("players")) or []
+            names: list[str] = []
+            seen: set[str] = set()
+            for p in players:
+                levels = p.get("levels") or []
+                kit = (levels[0] or {}).get("kit") if levels else None
+                nick = str(p.get("nick") or "").strip()
+                if not nick or kit != "Стрелок":
+                    continue
+                k = nick_key(nick)
+                if not k or k in seen:
+                    continue
+                # ALPHA angel ·8062 is not BB rifle ladder material via BB filter later,
+                # but keep him out of pin collisions: roster may include him.
+                seen.add(k)
+                names.append(nick)
+            if names:
+                if attempt > 1:
+                    print("roster api ok on attempt", attempt, "n=", len(names))
+                return names
+            last_exc = RuntimeError("kit-tiers returned 0 rifle names")
+        except Exception as exc:  # noqa: BLE001 — network/API must soft-fail
+            last_exc = exc
+            print("roster api attempt", attempt, "failed:", exc)
+            time.sleep(2 * attempt)
+    if last_exc:
+        print("roster api failed after retries:", last_exc)
+    return []
+
+
+def load_roster() -> list[str]:
+    """
+    Roster for rifle growth.
+    NEVER replace a full previous ladder with the tiny hardcoded ROSTER on API 503 —
+    that dropped angel BB (and ~20 other BB стрелков) on 2026-12-07.
+    """
+    prev = previous_roster_nicks()
+    api = fetch_kit_tiers_rifle_roster()
+    if api:
+        # Soft union: keep previous BB rifle nicks if API briefly omits them.
+        # Kit change away from Стрелок still drops them on the next successful slim API.
+        if prev and len(api) + 5 < len(prev) * 0.7:
+            print(
+                "WARN api roster shrink",
+                len(api),
+                "<70% of previous",
+                len(prev),
+                "- merging previous",
+            )
+            merged: list[str] = []
+            seen: set[str] = set()
+            for nick in api + prev:
+                k = nick_key(nick)
+                if not k or k in seen:
+                    continue
+                seen.add(k)
+                merged.append(nick)
+            return merged
+        return api
+    if prev:
+        print("roster fallback: previous ladder n=", len(prev), "(not hardcoded ROSTER)")
+        return prev
+    print("WARN roster fallback: hardcoded ROSTER only (no previous ladder)")
+    return list(ROSTER)
+
+
+def pin_canon_rifle_nicks(roster: list[str], ident) -> list[str]:
+    """Ensure pinned BB nicks stay on the rifle board when they are clan members."""
+    have = {nick_key(n) for n in roster}
+    out = list(roster)
+    for nick in PINNED_RIFLE_NICKS:
+        k = nick_key(nick)
+        if k in have:
+            continue
+        if ident is not None and not ident.member_name(nick):
+            print("pin skip (not BB member)", nick)
+            continue
+        print("pin rifle nick", nick)
+        out.append(nick)
+        have.add(k)
+    return out
 
 
 def who(raw: str):
@@ -343,15 +478,35 @@ def level_of(value, worst, best, higher: bool) -> float:
 def main() -> None:
     global SINCE, UNTIL, TRACK
     SINCE, UNTIL, window_label, day_from, day_to = rolling_window()
+    ident = load_bb_identity()
+    prev_n = len(previous_roster_nicks())
     roster = load_roster()
+    if ident is not None:
+        bb_only = [n for n in roster if ident.member_name(n)]
+        if bb_only:
+            roster = bb_only
+            print("bb roster", len(roster))
+        else:
+            print("bb filter empty, kit roster")
+            ident = None
+    roster = pin_canon_rifle_nicks(roster, ident)
+    # Hard stop: never publish a tiny stub roster over a healthy previous board.
+    if prev_n >= 35 and len(roster) < max(25, int(prev_n * 0.55)):
+        print(
+            "ABORT rifle roster collapse",
+            len(roster),
+            "vs previous",
+            prev_n,
+            "- keeping previous ladder files untouched",
+        )
+        return
     TRACK = {nick_key(n): n for n in roster}
+    confirm = MatchConfirm(ident, set(TRACK))
     cw_windows, is_cw = cw_gate()
     bracket = load_bracket_rounds()
     print("window", window_label, "roster", len(roster), "cw_slots", len(cw_windows))
-    steam_to: dict[str, str] = {}
-    eos_to: dict[str, str] = {}
     files = logs()
-    for _srv, path in files:
+    for srv, path in files:
         with path.open("r", encoding="utf-8", errors="replace") as f:
             for line in f:
                 if "OnPossess" not in line:
@@ -362,11 +517,9 @@ def main() -> None:
                 pm = POSS.search(line)
                 if not pm:
                     continue
-                p = who(pm.group("nick"))
-                if not p:
-                    continue
-                steam_to[pm.group("steam")] = p
-                eos_to[pm.group("eos").lower()] = p
+                confirm.observe(ts, srv, pm.group("nick"), pm.group("steam"), pm.group("eos"))
+    steam_to = confirm.steam_to
+    eos_to = confirm.eos_to
 
     seen = set()
     events = []
@@ -591,6 +744,11 @@ def main() -> None:
             s["open"] = None
 
         for ts, kind, p, extra in evs:
+            if kind in ("spawn", "wound", "die", "inactive", "revive"):
+                folded = confirm.fold(m["t0"], m["t1"], m["srv"], p)
+                if not folded:
+                    continue
+                p = folded
             if kind == "spawn":
                 team_now[p] = team_of(extra)
                 if p in st:
@@ -689,7 +847,7 @@ def main() -> None:
             "week": (round(len(s["game_days"]) / (WINDOW_DAYS / 7), 2), len(s["game_days"])),
         }
         rows.append({
-            "nick": display,
+            "nick": ident.mask(key, display) if ident else display,
             "games": s["games"],
             "days": len(s["game_days"]),
             "raw": {k: {"v": v, "days": d, "ok": v is not None and d >= NEED_DAYS} for k, (v, d) in raw.items()},

@@ -182,6 +182,12 @@ bash scripts/sync_kv_cache.sh || true
 bash scripts/repair_train_live.sh || true
 # Restore critical runtime from last gold if sync wiped UI / public / months.
 bash scripts/ensure_runtime_gold.sh || true
+# Rifle growth builder: bb-jobs mirror must match platform (no stub ROSTER on 503).
+if [[ -f "$ROOT/scripts/build_rifle_ladder.py" ]]; then
+  mkdir -p /var/www/bb-jobs
+  cp -f "$ROOT/scripts/build_rifle_ladder.py" /var/www/bb-jobs/build_rifle_ladder.py || true
+  cp -f "$ROOT/scripts/rebuild_growth_ladders.py" /var/www/bb-jobs/rebuild_growth_ladders.py 2>/dev/null || true
+fi
 # Re-apply angel tag+steam heal AFTER gold (gold/sync must not leave plain angel boards).
 # Safe: only patches angel rows in training/players — no ladder/calendar wipe.
 bash scripts/ensure_angel_boards.sh || true

@@ -33,9 +33,12 @@ LADDERS = (
     Path("/var/www/bb-squad-platform/data/kv-cache/data/medic-ladder.json"),
     Path("/var/www/bb-squad-platform/data/kv-cache/data/lat-ladder.json"),
 )
-RIFLE = Path("/var/www/bb-jobs/build_rifle_ladder.py")
+# Canon builders live in platform/scripts. bb-jobs copy is synced on deploy;
+# prefer platform so roster-safety fixes ship with git pull.
+RIFLE = Path("/var/www/bb-squad-platform/scripts/build_rifle_ladder.py")
 MEDIC = Path("/var/www/bb-squad-platform/scripts/build_medic_ladder.py")
 LAT = Path("/var/www/bb-squad-platform/scripts/build_lat_ladder.py")
+RIFLE_JOBS_MIRROR = Path("/var/www/bb-jobs/build_rifle_ladder.py")
 
 TS = re.compile(r"\[(\d{4})\.(\d{2})\.(\d{2})-(\d{2})\.(\d{2})\.(\d{2}):(\d{3})\]")
 TAIL = 6 * 1024 * 1024
@@ -226,6 +229,14 @@ def ladders_need_refresh(now: datetime) -> list[str]:
 
 
 def rebuild() -> int:
+    # Keep bb-jobs mirror in sync (manual runs / old cron paths).
+    try:
+        if RIFLE.is_file():
+            RIFLE_JOBS_MIRROR.parent.mkdir(parents=True, exist_ok=True)
+            RIFLE_JOBS_MIRROR.write_bytes(RIFLE.read_bytes())
+            print("mirrored", RIFLE, "→", RIFLE_JOBS_MIRROR, flush=True)
+    except OSError as exc:
+        print("WARN rifle mirror skipped", exc, flush=True)
     steps = [
         [sys.executable, str(RIFLE)],
         [sys.executable, str(MEDIC)],
