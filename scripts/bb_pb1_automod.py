@@ -545,8 +545,30 @@ _NICK_BAN_WORDS = frozenset(
         "талибан",
         "террорист",
         "terrorist",
+        # анал / производные (целые токены)
+        "анал",
+        "аналы",
+        "анальн",
+        "анальный",
+        "анальная",
+        "анальное",
+        "анальные",
+        "anal",
+        "analsex",
+        "analniy",
+        "analnaya",
     }
 )
+
+# «анал»/anal в нике — но не канал/анализ/банальный/analysis…
+_NICK_ANAL_INNOCENT_RE = re.compile(
+    r"(?i)(?:"
+    r"канал|банальн|анализ|аналог|ананас|анатоли|"
+    r"analy|analog|analyst|canal|kanal|banana|anatomy|anatol"
+    r")"
+)
+_NICK_ANAL_HIT_RE = re.compile(r"(?i)(?:анал|anal)")
+
 NICK_BAN_MSG = "Ник не соответствует правилам сервера. Смените ник."
 
 VOID_OK = re.compile(
@@ -923,8 +945,18 @@ def _nick_token_forms(token: str) -> list[str]:
     return [f for f in forms if len(f) >= 2]
 
 
+def _nick_has_anal(form: str) -> bool:
+    """Ник содержит анал/anal (не канал/анализ/analysis)."""
+    f = (form or "").lower()
+    if not f or not _NICK_ANAL_HIT_RE.search(f):
+        return False
+    if _NICK_ANAL_INNOCENT_RE.search(f):
+        return False
+    return True
+
+
 def nick_is_forbidden(name: str) -> tuple[bool, str]:
-    """Только прямые целые слова: мат / slur / нацизм / террор. Без скрытых смыслов."""
+    """Прямые слова: мат / slur / нацизм / террор / анал*. Без скрытых смыслов."""
     raw = (name or "").strip()
     if not raw:
         return False, ""
@@ -941,6 +973,8 @@ def nick_is_forbidden(name: str) -> tuple[bool, str]:
         for form in _nick_token_forms(tok):
             if form in _NICK_BAN_WORDS:
                 return True, f"word:{form}"
+            if _nick_has_anal(form):
+                return True, f"anal:{form[:24]}"
     return False, ""
 
 
