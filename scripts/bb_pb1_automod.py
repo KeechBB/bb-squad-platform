@@ -418,6 +418,39 @@ VOID_OK = re.compile(
     r"(?i)^\s*(?:пиздец|бля+|блять|ёб+|еб+|нихуя|нахуй|нуб|лол|кек|ахах+)\s*[.!]*\s*$"
 )
 
+# Нытьё на технику/объекты игры — не оскорбление игрока
+GAME_OBJECT_RE = re.compile(
+    r"(?i)(?:"
+    r"мином[её]т|mortar|танк\w*|tank|бтр|бмп|stryker|heli|хели|вертол|"
+    r"logi|логи|техник\w*|машин\w*|фоб|fob|хаб|hab|мейн|main|"
+    r"тикет|ticket|раг|лаг\b|пинг|fps|баг\w*|сервер|карта|раунд|матч|"
+    r"спавн|респавн|артиллер|арта\b|гранат|мин[аы]\b|claymore|"
+    r"вражеск\w*|enemy"
+    r")"
+)
+GAME_VENT_MAT_RE = re.compile(
+    r"(?i)(?:ебан\w*|ёбан\w*|заеб\w*|заёб\w*|заебал|заёбал|бляд\w*|пиздец|нихуя|нахуй)"
+)
+
+
+def is_game_vent_complaint(text: str) -> bool:
+    """Мат про миномёт/танк/баг без адреса на человека — нытьё, не Kick."""
+    raw = (text or "").strip()
+    if not raw:
+        return False
+    if not GAME_OBJECT_RE.search(raw):
+        return False
+    if not GAME_VENT_MAT_RE.search(raw):
+        return False
+    # личные ярлыки (хуесос/пидор/…) — не нытьё
+    if re.search(
+        r"(?i)(?:хуе?сос|хуйло|пид[ао]?р|чмо\b|мудак|гандон|тварь|падл|"
+        r"шлюх|дебил|даун\b|уебок|гнид)",
+        raw,
+    ):
+        return False
+    return True
+
 
 _TRANSLIT_CHUNKS = (
     (r"shly?u+h+a*", "шлюха"),
@@ -1454,6 +1487,24 @@ class Automod:
         # «ник + мат» без «ты» — всё равно в адрес
         if not directed and insult and mentions_online_player(raw, online_nicks, name):
             directed = True
+        # «ебаный миномёт / как он заебал» — нытьё на игру, не оск игрока
+        if (
+            is_game_vent_complaint(raw)
+            and not family
+            and not hate
+            and not admin_hit
+            and not go_fuck
+            and not mentions_online_player(raw, online_nicks, name)
+        ):
+            self._append_log(
+                {
+                    "event": "chat_game_vent_skip",
+                    "steamId": steam_id,
+                    "name": (name or "")[:48],
+                    "text": raw[:200],
+                }
+            )
+            return
         # Жёсткий ярлык / родня / hate / дискредитация ЦМД·админов (п.4) —
         # Kick сразу. Мягкий мат — только в адрес.
         if not (
