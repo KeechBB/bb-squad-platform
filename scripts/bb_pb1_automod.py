@@ -235,7 +235,9 @@ INSULT_STEMS = SOFT_INSULT_STEMS + HARD_INSULT_STEMS
 # Regex: допускаем пропуск/лишнюю гласную внутри типичных мат-корней
 INSULT_RE = re.compile(
     r"(?i)(?:"
-    r"х+u?[уy]?[йиеяё]+|"  # хуй / hui mixed — also covered by normalize
+    # хуй / huy / hui — «у/u/y» обязателен (иначе ловит хиллз→хи, бекищев→хе)
+    r"х+(?:u|[уy])+[йиеяёлн]*|"
+    r"h+u+[iyеяё]*|"
     r"ху+[йиеяёлн]|"
     r"хер[нaа]?|"
     r"п[иые]?з+д|"
