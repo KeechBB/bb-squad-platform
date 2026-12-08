@@ -33,6 +33,10 @@ TK_BURST_SEC = 30  # автокик: 2+ нока с интервалом ≤30с
 TK_KICK_N = 2
 ACTION_CD_SEC = 15.0  # anti double-fire per steam+kind
 TOXIC_CD_SEC = 10.0
+# Отказ от ролла: !r только в течение 1 мин после !roll репортера;
+# если цель уже >1 мин в той же технике — не кикать (давно занял).
+ROLL_REPORT_WINDOW_SEC = 60
+VEHICLE_OCCUPY_GRACE_SEC = 60
 
 # Escalation kind keys
 KIND_TOXIC = "toxic"
@@ -903,6 +907,8 @@ class Automod:
         self._reports: list[dict[str, Any]] = []
         # rolls: steam -> list[(ts, n)]
         self._rolls: dict[str, list[tuple[float, int]]] = {}
+        # steam -> (since_ts, vehicle_name) — когда впервые увидели в этой технике
+        self._vehicle_since: dict[str, tuple[float, str]] = {}
         # action cooldown
         self._last_action: dict[str, float] = {}
         self._roster_fn: PlayerLookup | None = None
@@ -1095,10 +1101,40 @@ class Automod:
         except Exception:
             return {}
 
+    def _track_vehicle_occupancy(self, players: dict[str, dict[str, Any]]) -> None:
+        """Запоминаем, с какого момента игрок в конкретной технике."""
+        now = time.time()
+        seen: set[str] = set()
+        with self._lock:
+            for sid, info in list(players.items()):
+                steam = str((info or {}).get("steamId") or sid or "").strip()
+                if not steam:
+                    continue
+                seen.add(steam)
+                vehicle = str((info or {}).get("vehicle") or "").strip()
+                in_veh = bool(vehicle) and vehicle.upper() not in (
+                    "N/A",
+                    "NA",
+                    "NONE",
+                    "-",
+                    "",
+                )
+                if not in_veh:
+                    self._vehicle_since.pop(steam, None)
+                    continue
+                prev = self._vehicle_since.get(steam)
+                if not prev or prev[1] != vehicle:
+                    self._vehicle_since[steam] = (now, vehicle)
+            # оффлайн — сброс
+            for steam in list(self._vehicle_since.keys()):
+                if steam not in seen:
+                    self._vehicle_since.pop(steam, None)
+
     def scan_roster(self, players: dict[str, dict[str, Any]] | None) -> int:
         """Kick за запрещённый ник (п.1). Возвращает число киков."""
         if not players:
             return 0
+        self._track_vehicle_occupancy(players)
         now = time.time()
         kicked = 0
         for sid, info in list(players.items()):
@@ -1525,8 +1561,29 @@ class Automod:
         in_vehicle = bool(vehicle) and vehicle.upper() not in ("N/A", "NA", "NONE", "-")
         name = str(info.get("name") or target_nick or "")[:48]
         now = time.time()
+
+        # Обновим таймер техники по текущему roster (если scan ещё не видел)
+        if in_vehicle:
+            with self._lock:
+                prev = self._vehicle_since.get(target_steam)
+                if not prev or prev[1] != vehicle:
+                    self._vehicle_since[target_steam] = (now, vehicle)
+        else:
+            with self._lock:
+                self._vehicle_since.pop(target_steam, None)
+
         with self._lock:
-            my_rolls = [(t, n) for t, n in self._rolls.get(target_steam, []) if now - t < 600]
+            # !r за отказ — только ≤1 мин после ролла репортера
+            reporter_rolls = []
+            if reporter_steam:
+                reporter_rolls = [
+                    (t, n)
+                    for t, n in self._rolls.get(reporter_steam, [])
+                    if now - t <= ROLL_REPORT_WINDOW_SEC
+                ]
+            my_rolls = [
+                (t, n) for t, n in self._rolls.get(target_steam, []) if now - t < 600
+            ]
             others = []
             for sid, hist in self._rolls.items():
                 if sid == target_steam:
@@ -1534,6 +1591,40 @@ class Automod:
                 for t, n in hist:
                     if now - t < 600:
                         others.append((sid, t, n))
+            occupy = self._vehicle_since.get(target_steam)
+
+        if not reporter_rolls:
+            if reporter_steam:
+                self._warn(
+                    reporter_steam,
+                    "Отказ от ролла: !r только в течение 1 мин после своего !roll",
+                )
+            return
+
+        # Давно сидит в той же технике (>1 мин) — скорее занял до ролла, не кикаем
+        if (
+            in_vehicle
+            and occupy
+            and occupy[1] == vehicle
+            and now - float(occupy[0]) > VEHICLE_OCCUPY_GRACE_SEC
+        ):
+            if reporter_steam:
+                self._warn(
+                    reporter_steam,
+                    "Цель уже >1 мин в технике — отказ от ролла не применяется",
+                )
+            self._append_log(
+                {
+                    "event": "roll_skip_long_occupy",
+                    "steamId": target_steam,
+                    "name": name,
+                    "vehicle": vehicle,
+                    "occupySec": int(now - float(occupy[0])),
+                    "reason": (reason or "")[:120],
+                }
+            )
+            return
+
         won = False
         lost_to_reporter = False
         if my_rolls:
@@ -1567,13 +1658,19 @@ class Automod:
             detail = "проиграл ролл" if my_rolls else "без ролла"
         else:
             detail = "без ролла"
+        occupy_sec = (
+            int(now - float(occupy[0])) if occupy and occupy[1] == vehicle else 0
+        )
         self._punish(
             steam_id=target_steam,
             name=name,
             kind=KIND_ROLL_VEHICLE,
             reason=f"техника {detail} (п.11.4)",
             rule="§2 ролл+техника",
-            evidence=f"vehicle={vehicle or 'N/A'}; lost_to_reporter={lost_to_reporter}; {reason[:100]}",
+            evidence=(
+                f"vehicle={vehicle or 'N/A'}; occupy={occupy_sec}s; "
+                f"lost_to_reporter={lost_to_reporter}; {reason[:100]}"
+            ),
             allow_ban=False,
             broadcast=f"{PREFIX}: Kick {name} — техника без ролла (п.11.4)",
         )
