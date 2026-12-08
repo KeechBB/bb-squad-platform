@@ -430,9 +430,14 @@ def mentions_online_player(
     return False
 
 ROLL_REASON_RE = re.compile(
-    r"(?i)(?:без\s*ролл|отказ\s*от\s*ролл|не\s*ролл|не\s*заролл|"
+    r"(?i)(?:"
+    r"без\s*рол|"
+    r"отказ\s*от\s*рол|"  # ролл / рола / ролу
+    r"не\s*рол|не\s*зарол|"
     r"забрал\s*тех|украл\s*тех|без\s*!?\s*roll|no\s*roll|"
-    r"техник[ау]\s*без|ролл\s*проигр|проиграл\s*ролл|не\s*раскат)"
+    r"техник[ау]\s*без|рол+\s*проигр|проиграл\s*рол|не\s*раскат|"
+    r"не\s*выполнил\s*рол|игнор\s*рол"
+    r")"
 )
 
 MINE_ARTY_RE = re.compile(
@@ -817,6 +822,7 @@ class Automod:
                 target_nick=target_nick,
                 reason=reason,
                 has_report=True,
+                reporter_steam=by_steam or "",
             )
 
         # ТК + !r: достаточно 1 нока в окне (без репорта порог всё ещё ≥2)
@@ -888,14 +894,13 @@ class Automod:
         target_nick: str,
         reason: str,
         has_report: bool,
+        reporter_steam: str = "",
     ) -> None:
         if not has_report or not target_steam:
             return
         info = self._roster_player(target_steam)
         vehicle = str(info.get("vehicle") or "").strip()
-        if not vehicle or vehicle.upper() in ("N/A", "NA", "NONE", "-"):
-            # also count ≥2 roll reports even if left vehicle briefly — still need in vehicle per canon
-            return
+        in_vehicle = bool(vehicle) and vehicle.upper() not in ("N/A", "NA", "NONE", "-")
         name = str(info.get("name") or target_nick or "")[:48]
         now = time.time()
         with self._lock:
@@ -908,25 +913,42 @@ class Automod:
                     if now - t < 600:
                         others.append((sid, t, n))
         won = False
+        lost_to_reporter = False
         if my_rolls:
             my_best = max(n for _, n in my_rolls)
-            # if anyone rolled higher in window, target lost
             higher = [o for o in others if o[2] > my_best]
             won = not higher
+            if reporter_steam:
+                for sid, _t, n in others:
+                    if sid == reporter_steam and n > my_best:
+                        lost_to_reporter = True
+                        break
         else:
             won = False
 
+        # В технике без выигранного ролла — Kick.
+        # Или явно проиграл ролл репортеру (даже если уже вышел из техники).
         if won:
             return
+        if not in_vehicle and not lost_to_reporter and my_rolls:
+            # роллился, не проиграл конкретно репортеру, не в технике — только warn репортеру уже был
+            return
+        if not in_vehicle and not my_rolls and not lost_to_reporter:
+            return
 
-        detail = "без ролла" if not my_rolls else "проиграл ролл"
+        if not my_rolls:
+            detail = "без ролла"
+        elif lost_to_reporter or (my_rolls and not won):
+            detail = "проиграл ролл"
+        else:
+            detail = "без ролла"
         self._punish(
             steam_id=target_steam,
             name=name,
             kind=KIND_ROLL_VEHICLE,
             reason=f"техника {detail} (п.11.4)",
             rule="§2 ролл+техника",
-            evidence=f"vehicle={vehicle}; {reason[:120]}",
+            evidence=f"vehicle={vehicle or 'N/A'}; lost_to_reporter={lost_to_reporter}; {reason[:100]}",
             allow_ban=False,
             broadcast=f"{PREFIX}: Kick {name} — техника без ролла (п.11.4)",
         )
