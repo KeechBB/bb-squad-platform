@@ -323,10 +323,12 @@ GO_FUCK_RE = re.compile(
 
 HATE_RE = re.compile(
     r"(?i)(?:"
-    # расизм / этнические slur (не путать с «неграмотный»)
-    r"жид\b|хач(?:и|ей|ам|ами|ах|а|у|ом|е)?\b|чурк\w*|"
-    r"нигер|ниггер|nigga|nigger|nig+ah?|"
-    r"\bнегр(?:ы|ов|а|у|ом|е|ами|ах)?\b|негроид\w*|черножоп\w*|чернож\w*|"
+    # расизм / этнические slur (не путать с «неграмотный»; «чёрный юмор» маскируется)
+    r"жид\b|хач(?:и|ей|ам|ами|ах|а|у|ом|е)?\b|чурк\w*|чурбан\w*|"
+    r"нигер|ниггер|nigga|nigger|nig+ah?|\bblackie\b|\bcoons?\b|"
+    r"\bнегр(?:ы|ов|а|у|ом|е|ами|ах)?\b|негроид\w*|"
+    r"черножоп\w*|чернож\w*|черномаз\w*|"
+    r"\bчерн(?:ый|ая|ые|ого|ому|ым|ыми|ых)\b|\bблэк(?:и|ов|а)?\b|"
     r"пиндос|хохол\b|москал|кацап|"
     r"убить\s+всех|смерть\s+(?:всем|рус|укра|евре)|"
     # призыв к суициду / KYS
@@ -676,6 +678,16 @@ _THEFT_MAT_RE = re.compile(
 )
 # «не ахуевайте» / «охуели» — мягкий «не борзей», не ярлык (хуесос)
 _COLLOQUIAL_AHUY_RE = re.compile(r"(?i)[ао]хуе(?:ть|л[аои]?|ли|в\w*)")
+# «чёрный юмор / рынок / цвет» — не расизм
+_INNOCENT_BLACK_RE = re.compile(
+    r"(?i)(?:"
+    r"черн(?:ый|ая|ое|ые|ую)\s*"
+    r"(?:юмор|рынок|список|цвет|квадрат|фон|дым|порох|хлеб|перец|"
+    r"ящик|ход|день|кот|кофе|чай|экран|метал|флаг|скин|камуфл|краск|пиксель)|"
+    r"(?:цвет|скин|камуфл|краск|покрас)\w*[^\n]{0,24}черн(?:ый|ое|ую|ые)|"
+    r"(?:в|на)\s*черн(?:ый|ое|ую|ом)\b"
+    r")"
+)
 
 
 def _mask_theft_mat(text: str) -> str:
@@ -687,6 +699,11 @@ def _mask_soft_mat_noise(text: str) -> str:
     """Снять мягкий мат-шум перед сканом оскорблений."""
     t = _mask_theft_mat(text)
     return _COLLOQUIAL_AHUY_RE.sub(" ", t)
+
+
+def _mask_innocent_black(text: str) -> str:
+    """Убрать бытовое «чёрный …» перед hate-сканом."""
+    return _INNOCENT_BLACK_RE.sub(" ", text or "")
 
 
 def text_has_insult(text: str) -> bool:
@@ -1613,7 +1630,12 @@ class Automod:
         )
         if not directed and mentions_online_player(raw, online_nicks, name):
             directed = True
-        hate = bool(HATE_RE.search(raw) or HATE_RE.search(norm))
+        hate_scan = _mask_innocent_black(raw)
+        hate = bool(
+            HATE_RE.search(hate_scan)
+            or HATE_RE.search(_normalize_toxic(hate_scan))
+            or HATE_RE.search(_normalize_toxic(hate_scan, phonetic=True))
+        )
         # п.4 только если админ/цмд рядом со слюром в одном сообщении / spaced,
         # либо явный старт «админ»/«цмд» + хвост сосал (не любой старый «админ» в буфере)
         spaced_scan = _mask_soft_mat_noise(spaced)
