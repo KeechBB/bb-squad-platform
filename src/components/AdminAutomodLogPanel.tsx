@@ -257,8 +257,13 @@ export function AdminAutomodLogPanel() {
                 ) : null}
               </p>
               {row.evidence ? (
-                <p className="journal-msg-body muted" style={{ marginTop: 4 }}>
-                  Улика: {row.evidence}
+                <p
+                  className="journal-msg-body muted"
+                  style={{ marginTop: 4, whiteSpace: "pre-line" }}
+                >
+                  {row.action === "tk_hit"
+                    ? row.evidence
+                    : `Улика: ${row.evidence}`}
                 </p>
               ) : null}
             </article>

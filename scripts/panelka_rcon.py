@@ -728,6 +728,35 @@ def read_automod_log(limit=500):
                     }
                 )
             elif event == "tk_hit":
+                summary = str(row.get("summary") or "").strip()
+                count = row.get("count")
+                need = row.get("need") or 3
+                burst_c = row.get("burstCount")
+                burst_n = row.get("burstNeed") or 2
+                if count is not None:
+                    reason = f"ТК-улика {int(count)}/{int(need)}"
+                    if burst_c is not None:
+                        reason += f" · быстрые {int(burst_c)}/{int(burst_n)}"
+                else:
+                    reason = "ТК-улика"
+                if not summary:
+                    victim = row.get("victim") or "—"
+                    weapon = (
+                        row.get("weaponHuman")
+                        or row.get("weapon")
+                        or "—"
+                    )
+                    team = row.get("team") or "—"
+                    squad = row.get("squad") or ""
+                    where = f"отряд «{squad}»" if squad else f"команда {team}"
+                    when = clock or "—"
+                    summary = (
+                        f"Когда: {when} МСК\n"
+                        f"Кто бил: {(row.get('name') or '—')}\n"
+                        f"Кого нокнул: {victim}\n"
+                        f"Где: {where}\n"
+                        f"Оружие: {weapon}"
+                    )
                 _push(
                     {
                         "event": "tk_hit",
@@ -737,13 +766,9 @@ def read_automod_log(limit=500):
                         "key": "PB1",
                         "steamId": str(row.get("steamId") or ""),
                         "name": (row.get("name") or "")[:48],
-                        "reason": "ТК-нок (улика)",
+                        "reason": reason[:120],
                         "rule": "§4 ТК",
-                        "evidence": (
-                            f"victim={row.get('victim') or '—'}; "
-                            f"weapon={row.get('weapon') or '—'}; "
-                            f"team={row.get('team') or '—'}"
-                        )[:400],
+                        "evidence": summary[:500],
                         "duration": "",
                         "ladderStep": None,
                         "byNick": "Глаз бога",

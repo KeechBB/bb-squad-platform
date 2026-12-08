@@ -1195,6 +1195,49 @@ WOUND_RE = re.compile(
     r".*?caused by\s+(?P<weapon>\S+)",
     re.I,
 )
+
+# Короткие имена оружия для улик (остальное — очищенный BP_*)
+_WEAPON_ALIASES = {
+    "tw_338_sws": "снайперка TW .338 SWS",
+    "ffv551_rocket_proj2": "ракета FFV551",
+    "ffv551": "ракета FFV551",
+    "rpg7": "РПГ-7",
+    "m4": "M4",
+    "ak74": "АК-74",
+    "akm": "АКМ",
+    "svd": "СВД",
+    "mosin": "Мосин",
+    "sks": "СКС",
+    "m249": "M249",
+    "pkm": "ПКМ",
+    "rpk": "РПК",
+    "m240": "M240",
+    "frag": "осколочная граната",
+    "grenade": "граната",
+    "knife": "нож",
+    "bayonet": "штык",
+    "g3": "G3",
+    "famas": "FAMAS",
+    "l85": "L85",
+    "scar": "SCAR",
+}
+
+
+def human_weapon(raw: str) -> str:
+    """BP_TW_338_SWS_C_123 → читаемое имя для улик."""
+    s = (raw or "").strip()
+    if not s:
+        return "неизвестно"
+    key = s
+    key = re.sub(r"_C_\d+$", "", key, flags=re.I)
+    key = re.sub(r"^BP_", "", key, flags=re.I)
+    key = re.sub(r"_+", "_", key).strip("_")
+    low = key.lower()
+    for needle, label in _WEAPON_ALIASES.items():
+        if needle in low:
+            return label
+    nice = key.replace("_", " ").strip()
+    return nice or s[:48]
 TS_RE = re.compile(
     r"^\[(\d{4})\.(\d{2})\.(\d{2})-(\d{2})\.(\d{2})\.(\d{2}):(\d{3})\]"
 )
@@ -2840,16 +2883,44 @@ class Automod:
             self._tk_hits[ksteam] = [
                 (t, v) for t, v in hits if now - t <= TK_ACCUM_SEC
             ]
+            n_all = len(self._tk_hits[ksteam])
+            n_burst = sum(
+                1 for t, _ in self._tk_hits[ksteam] if now - t <= TK_BURST_SEC
+            )
 
         kname = str(killer.get("name") or "")[:48] or ksteam
+        vname = victim_nick or str(victim.get("name") or "—")
+        wh = human_weapon(weapon)
+        clock = datetime.now(MSK).strftime("%H:%M:%S")
+        sqid = str(killer.get("squadId") or "").strip()
+        where = (
+            f"отряд #{sqid}, команда {kt}" if sqid else f"команда {kt}"
+        )
+        # Кик: 3 за матч ИЛИ 2 за ≤30с — в улике оба счётчика
+        summary = (
+            f"ТК-улика {n_all}/{TK_ACCUM_KICK_N} "
+            f"(быстрые {n_burst}/{TK_KICK_N} за {TK_BURST_SEC}с)\n"
+            f"Когда: {clock} МСК\n"
+            f"Кто бил: {kname}\n"
+            f"Кого нокнул: {vname}\n"
+            f"Где: {where}\n"
+            f"Оружие: {wh}"
+        )
         self._append_log(
             {
                 "event": "tk_hit",
                 "steamId": ksteam,
                 "name": kname,
-                "victim": victim_nick,
+                "victim": vname[:48],
                 "weapon": weapon[:80],
+                "weaponHuman": wh[:80],
                 "team": kt,
+                "squad": sqid[:16],
+                "count": n_all,
+                "need": TK_ACCUM_KICK_N,
+                "burstCount": n_burst,
+                "burstNeed": TK_KICK_N,
+                "summary": summary,
             }
         )
         # ≥3 за матч (любой интервал) или ≥2 с интервалом ≤30с
