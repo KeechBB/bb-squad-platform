@@ -452,8 +452,7 @@ async def handle_pc_answer(update, context, flow, text: str) -> None:
     if not steam:
         db.clear_pc_flow(tg_id)
         await message.reply_text(
-            "Не вижу SteamID в боте — анкету некуда привязать. "
-            "Напиши кадровику или заполни на сайте: https://bb-squad.ru/survey/pc"
+            "Не вижу SteamID в боте — анкету некуда привязать. Напиши кадровику."
         )
         return
 
@@ -488,8 +487,7 @@ async def handle_pc_answer(update, context, flow, text: str) -> None:
         )
         return
     await message.reply_text(
-        f"Не смог сохранить на Plaza ({err}). Попробуй позже /pc "
-        "или форму: https://bb-squad.ru/survey/pc"
+        f"Не смог сохранить на Plaza ({err}). Попробуй позже /pc."
     )
 
 
@@ -502,8 +500,7 @@ async def cmd_pc(update, context) -> None:
     if row is None or row["step"] != db.STEP_DONE:
         await message.reply_text(
             "Опрос ПК — для принятых в клан через этого бота.\n"
-            "Если ты уже в BB, но бот тебя не знает — форма на сайте:\n"
-            "https://bb-squad.ru/survey/pc"
+            "Если ты уже в BB, но бот тебя не знает — напиши кадровику."
         )
         return
     steam = (row["steam_id"] or "").strip()
@@ -545,7 +542,7 @@ async def broadcast_pc_survey(bot, hr_message) -> None:
         f"— уже в опросе (пропуск): {skip}\n"
         f"— не дошло в ЛС: {fail}\n"
         f"Всего в базе done: {len(targets)}\n\n"
-        f"Кто без бота — форма https://bb-squad.ru/survey/pc\n"
+        f"Кто без ЛС с ботом — пусть напишет /pc после /start.\n"
         f"Таблица: кнопка «Таблица ПК».",
         reply_markup=hr_markup(),
     )
@@ -1768,8 +1765,7 @@ async def hr_button(update, context, text: str) -> None:
         await message.reply_text(
             f"Разослать опрос ПК в личку {n} принятым (step=done, есть Steam)?\n"
             "Напиши «да» для старта или «нет» для отмены.\n\n"
-            "Кто не писал боту / без ЛС — пусть заполнят "
-            "https://bb-squad.ru/survey/pc",
+            "Кто без ЛС — пусть откроет бота и напишет /pc.",
             reply_markup=hr_markup(),
         )
         return
