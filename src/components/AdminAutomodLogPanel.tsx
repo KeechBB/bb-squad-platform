@@ -5,6 +5,7 @@ import {
   PlayerModModal,
   type RosterPerson,
 } from "@/components/AdminPanelka";
+import { ListPager, pageSlice } from "@/components/ListPager";
 import "@/app/admin/panelka/panelka.css";
 
 type AutomodEntry = {
@@ -24,6 +25,8 @@ type AutomodEntry = {
   byNick?: string;
 };
 
+const PAGE_SIZE = 100;
+
 const ACTION_LABEL: Record<string, string> = {
   kick: "Кик",
   ban: "Бан",
@@ -36,11 +39,32 @@ function actionLabel(action: string): string {
   return ACTION_LABEL[action] || action || "действие";
 }
 
+/** YYYY-MM-DD по МСК */
+function todayMskYmd(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Moscow",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+function normalizeEntryDate(raw: string): string {
+  const s = (raw || "").trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const m = s.match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
+  if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+  return s;
+}
+
 export function AdminAutomodLogPanel() {
+  const today = useMemo(() => todayMskYmd(), []);
   const [entries, setEntries] = useState<AutomodEntry[]>([]);
   const [q, setQ] = useState("");
   const [qApplied, setQApplied] = useState("");
   const [action, setAction] = useState<string>("");
+  const [date, setDate] = useState<string>("");
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -55,7 +79,7 @@ export function AdminAutomodLogPanel() {
       setErr(null);
     }
     try {
-      const res = await fetch("/api/admin/panelka?op=automod-log&limit=800", {
+      const res = await fetch("/api/admin/panelka?op=automod-log&limit=1000", {
         cache: "no-store",
       });
       const data = (await res.json()) as {
@@ -84,8 +108,10 @@ export function AdminAutomodLogPanel() {
 
   const filtered = useMemo(() => {
     const needle = qApplied.trim().toLowerCase();
+    const day = date.trim();
     return entries.filter((row) => {
       if (action && row.action !== action) return false;
+      if (day && normalizeEntryDate(row.date) !== day) return false;
       if (!needle) return true;
       const blob = [
         row.name,
@@ -101,7 +127,20 @@ export function AdminAutomodLogPanel() {
         .toLowerCase();
       return blob.includes(needle);
     });
-  }, [entries, action, qApplied]);
+  }, [entries, action, qApplied, date]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [action, qApplied, date]);
+
+  const sliced = useMemo(
+    () => pageSlice(filtered, page, PAGE_SIZE),
+    [filtered, page]
+  );
+
+  useEffect(() => {
+    if (page !== sliced.page) setPage(sliced.page);
+  }, [page, sliced.page]);
 
   function applySearch(e: FormEvent) {
     e.preventDefault();
@@ -165,6 +204,26 @@ export function AdminAutomodLogPanel() {
             autoComplete="off"
           />
         </label>
+        <label className="field" style={{ margin: 0, minWidth: 150 }}>
+          <span>Дата</span>
+          <input
+            type="date"
+            value={date}
+            max={today}
+            onChange={(e) => setDate(e.target.value)}
+            aria-label="Фильтр по дате"
+          />
+        </label>
+        {date ? (
+          <button
+            type="button"
+            className="btn"
+            onClick={() => setDate("")}
+            title="Сбросить дату"
+          >
+            Все даты
+          </button>
+        ) : null}
         <div className="attend-mode-toggle" role="group" aria-label="Тип">
           {(
             [
@@ -196,7 +255,10 @@ export function AdminAutomodLogPanel() {
         <div className="journal-window-head">
           <span>Глаз бога · лог автомода PB1</span>
           <span className="muted">
-            {filtered.length ? `${filtered.length} записей` : "пусто"}
+            {filtered.length
+              ? `${filtered.length} записей · стр. ${sliced.page}/${sliced.pageCount}`
+              : "пусто"}
+            {date ? ` · ${date}` : ""}
             {qApplied ? ` · «${qApplied}»` : ""}
           </span>
         </div>
@@ -207,7 +269,7 @@ export function AdminAutomodLogPanel() {
               появятся здесь.
             </p>
           ) : null}
-          {filtered.map((row) => (
+          {sliced.rows.map((row) => (
             <article
               key={row.id}
               className={`journal-msg journal-msg-cat-admin`}
@@ -269,6 +331,14 @@ export function AdminAutomodLogPanel() {
             </article>
           ))}
         </div>
+        <ListPager
+          page={sliced.page}
+          pageCount={sliced.pageCount}
+          total={sliced.total}
+          pageSize={PAGE_SIZE}
+          onChange={setPage}
+          label="Страницы лога автомода"
+        />
       </div>
 
       {card ? (
