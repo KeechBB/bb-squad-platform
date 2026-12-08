@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-AGENT_VERSION = "2026-12-08-automod-glaz-v3.46"
+AGENT_VERSION = "2026-12-08-automod-glaz-v3.47"
 
 # Automod module lives next to this file on the game host (/home/squad/).
 _AGENT_DIR = Path(__file__).resolve().parent
@@ -1724,7 +1724,44 @@ def _bind_pb1_automod() -> None:
         action_log=append_action,
     )
     _pb1_automod.AUTOMOD.start_log_tail()
-    _admins_log("automod: Глаз бога bound+tail PB1")
+    _start_pb1_roster_scan_loop()
+    _admins_log("automod: Глаз бога bound+tail+roster-scan PB1")
+
+
+_PB1_ROSTER_SCAN_STARTED = False
+
+
+def _start_pb1_roster_scan_loop() -> None:
+    """Фон: ListPlayers+ListSquads каждые ~10с — ТЕХ/ДРГ лимиты и ники без панели."""
+    global _PB1_ROSTER_SCAN_STARTED
+    if _PB1_ROSTER_SCAN_STARTED or _pb1_automod is None:
+        return
+    _PB1_ROSTER_SCAN_STARTED = True
+
+    def _loop() -> None:
+        while True:
+            try:
+                time.sleep(10)
+                worker = WORKERS.get("PB1")
+                if not worker:
+                    continue
+
+                def _fetch() -> tuple[str, str]:
+                    return (
+                        source_rcon("PB1", "ListPlayers", timeout=5.0),
+                        source_rcon("PB1", "ListSquads", timeout=5.0),
+                    )
+
+                players_text, squads_text = worker.submit(P1, _fetch, timeout=14)
+                players = _pb1_automod.parse_roster_blob(players_text or "")
+                if players:
+                    _pb1_automod.AUTOMOD.scan_roster(players, squads_text or "")
+            except Exception as exc:
+                _admins_log(f"pb1-roster-scan-loop err={exc}")
+
+    threading.Thread(
+        target=_loop, name="pb1-roster-scan-loop", daemon=True
+    ).start()
 
 
 def stop_legacy_chat_bots() -> None:
