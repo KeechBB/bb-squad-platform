@@ -730,7 +730,7 @@ def read_automod_log(limit=500):
             elif event == "tk_hit":
                 summary = str(row.get("summary") or "").strip()
                 count = row.get("count")
-                need = row.get("need") or 3
+                need = row.get("need") or 4
                 burst_c = row.get("burstCount")
                 burst_n = row.get("burstNeed") or 2
                 if count is not None:
