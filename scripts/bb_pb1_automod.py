@@ -28,7 +28,8 @@ LADDER_DAYS = (0, 1, 3, 7)  # 0 = kick only step
 REPEAT_WINDOW_SEC = 30 * 24 * 3600
 REPORT_CLUSTER_N = 3
 REPORT_CLUSTER_SEC = 5 * 60
-TK_WINDOW_SEC = 5 * 60
+TK_WINDOW_SEC = 5 * 60  # окно улик в логе (для !r)
+TK_BURST_SEC = 30  # автокик: 2+ нока с интервалом ≤30с
 TK_KICK_N = 2
 ACTION_CD_SEC = 15.0  # anti double-fire per steam+kind
 TOXIC_CD_SEC = 10.0
@@ -1326,13 +1327,14 @@ class Automod:
                 reporter_steam=by_steam or "",
             )
 
-        # ТК + !r: достаточно 1 нока в окне (без репорта порог всё ещё ≥2)
+        # ТК + !r: ≥2 нока своих в логе за 5 мин (интервал любой) → Kick/бан
         if cls == "tk" and target_steam:
             self._maybe_tk_kick(
                 target_steam,
                 target_nick or target_steam,
                 allow_ban=True,
-                min_hits=1,
+                min_hits=TK_KICK_N,
+                require_burst=False,
             )
 
         # !r nick ОСК / оскорбление / п.7 → Kick ЦЕЛИ (жалоба на его оскорбления)
@@ -1478,23 +1480,36 @@ class Automod:
         name: str,
         allow_ban: bool,
         min_hits: int | None = None,
+        require_burst: bool = True,
     ) -> None:
+        """Авто: ≥2 нока с интервалом ≤30с. По !r: ≥2 нока за 5 мин (без требования burst)."""
         need = TK_KICK_N if min_hits is None else max(1, int(min_hits))
         now = time.time()
         with self._lock:
             hits = [(t, v) for t, v in self._tk_hits.get(steam_id, []) if now - t <= TK_WINDOW_SEC]
             self._tk_hits[steam_id] = hits
             n = len(hits)
+            times = sorted(t for t, _ in hits)
         if n < need:
             return
-        note = " + !r" if need < TK_KICK_N else ""
+        if require_burst:
+            burst = any(
+                times[i] - times[i - 1] <= TK_BURST_SEC for i in range(1, len(times))
+            )
+            if not burst:
+                return
+            note = f", интервал ≤{TK_BURST_SEC}с"
+            evidence = f"n={n} burst<={TK_BURST_SEC}s window={TK_WINDOW_SEC}s"
+        else:
+            note = " + !r"
+            evidence = f"n={n} window={TK_WINDOW_SEC}s min={need} via=!r"
         self._punish(
             steam_id=steam_id,
             name=name,
             kind=KIND_TK,
-            reason=f"ТК ({n} своих ноков в логе{note})",
+            reason=f"ТК ({n} своих ноков{note})",
             rule="§4 ТК",
-            evidence=f"n={n} window={TK_WINDOW_SEC}s min={need}",
+            evidence=evidence,
             allow_ban=allow_ban,
             broadcast=f"{PREFIX}: Kick {name} — ТК ({n} своих ноков{note})",
         )
@@ -1568,7 +1583,8 @@ class Automod:
                 "team": kt,
             }
         )
-        self._maybe_tk_kick(ksteam, kname, allow_ban=False)
+        # Автокик только за «очередь» ТК: 2+ с интервалом ≤30с
+        self._maybe_tk_kick(ksteam, kname, allow_ban=False, require_burst=True)
 
 
 def _safe(s: str, limit: int = 180) -> str:
