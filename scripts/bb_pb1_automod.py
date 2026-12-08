@@ -1174,6 +1174,9 @@ class Automod:
         self._squad_over_since: dict[str, float] = {}
         # team:squadId -> уже варнули SL в этом окне 30с
         self._squad_over_warned: set[str] = set()
+        # team:squadId -> since_ts (запрещённое имя отряда)
+        self._squad_badname_since: dict[str, float] = {}
+        self._squad_badname_warned: set[str] = set()
         # team:squadId -> last disband ts
         self._squad_disband_ts: dict[str, float] = {}
         # action cooldown
@@ -1479,6 +1482,7 @@ class Automod:
         self._remember_roster(players)
         self._track_vehicle_occupancy(players)
         self._scan_squad_limits(players, squads_text or "")
+        self._scan_squad_forbidden_names(players, squads_text or "")
         now = time.time()
         kicked = 0
         for sid, info in list(players.items()):
@@ -1605,6 +1609,200 @@ class Automod:
                 self._squad_over_warned.discard(key)
                 self._squad_over_warned.discard(f"{key}:mid")
 
+    def _scan_squad_forbidden_names(
+        self, players: dict[str, dict[str, Any]], squads_text: str
+    ) -> None:
+        """Имя отряда: мат / оск / нацизм / террор → warn SL → 30с → расформ."""
+        names = parse_list_squads(squads_text)
+        buckets: dict[str, dict[str, list[dict[str, Any]]]] = {}
+        for info in players.values():
+            tid = str((info or {}).get("teamId") or "").strip()
+            sq = str((info or {}).get("squadId") or "").strip()
+            if tid not in ("1", "2") or not sq.isdigit() or sq in ("0",):
+                continue
+            buckets.setdefault(tid, {}).setdefault(sq, []).append(info)
+
+        now = time.time()
+        live_keys: set[str] = set()
+        for tid, sqmap in buckets.items():
+            for sqid, members in sqmap.items():
+                sname = (names.get(tid) or {}).get(sqid) or ""
+                if not sname.strip():
+                    continue
+                # ТЕХ/ДРГ — отдельные правила лимита, не «запрет имени»
+                if classify_special_squad(sname):
+                    continue
+                bad, evidence = nick_is_forbidden(sname)
+                key = f"{tid}:{sqid}"
+                live_keys.add(key)
+                if not bad:
+                    self._squad_badname_since.pop(key, None)
+                    self._squad_badname_warned.discard(key)
+                    self._squad_badname_warned.discard(f"{key}:mid")
+                    continue
+                since = self._squad_badname_since.get(key)
+                if since is None:
+                    self._squad_badname_since[key] = now
+                    self._warn_squad_sl_badname(
+                        members=members,
+                        squad_name=sname,
+                        evidence=evidence,
+                    )
+                    self._squad_badname_warned.add(key)
+                    self._append_log(
+                        {
+                            "event": "squad_badname_watch",
+                            "teamId": tid,
+                            "squadId": sqid,
+                            "squadName": sname[:48],
+                            "evidence": evidence[:80],
+                        }
+                    )
+                    continue
+                mid_key = f"{key}:mid"
+                if (
+                    mid_key not in self._squad_badname_warned
+                    and (now - since) >= SQUAD_OVERSIZE_SEC * 0.5
+                ):
+                    self._warn_squad_sl_badname(
+                        members=members,
+                        squad_name=sname,
+                        evidence=evidence,
+                    )
+                    self._squad_badname_warned.add(mid_key)
+                if now - since < SQUAD_OVERSIZE_SEC:
+                    continue
+                last_db = float(self._squad_disband_ts.get(key) or 0)
+                if now - last_db < SQUAD_DISBAND_CD_SEC:
+                    continue
+                self._disband_badname_squad(
+                    team_id=tid,
+                    squad_id=sqid,
+                    squad_name=sname,
+                    members=members,
+                    evidence=evidence,
+                    since=since,
+                )
+                self._squad_disband_ts[key] = now
+                self._squad_badname_since.pop(key, None)
+                self._squad_badname_warned.discard(key)
+                self._squad_badname_warned.discard(mid_key)
+
+        for key in list(self._squad_badname_since.keys()):
+            if key not in live_keys:
+                self._squad_badname_since.pop(key, None)
+                self._squad_badname_warned.discard(key)
+                self._squad_badname_warned.discard(f"{key}:mid")
+
+    def _squad_sl(self, members: list[dict[str, Any]]) -> dict[str, Any] | None:
+        sl = next(
+            (
+                m
+                for m in members
+                if (m or {}).get("isLeader")
+                and str((m or {}).get("steamId") or "").strip()
+            ),
+            None,
+        )
+        if not sl and members:
+            sl = members[0]
+        return sl
+
+    def _warn_squad_sl_badname(
+        self,
+        *,
+        members: list[dict[str, Any]],
+        squad_name: str,
+        evidence: str,
+    ) -> None:
+        msg = _safe(
+            f"{PREFIX}: имя отряда запрещено (мат/оск/нацизм/террор). "
+            f"Переименуй «{(squad_name or '')[:20]}» за {int(SQUAD_OVERSIZE_SEC)}с, "
+            f"иначе расформ",
+            120,
+        )
+        sl = self._squad_sl(members)
+        steam = str((sl or {}).get("steamId") or "").strip()
+        if not steam or self._immune(steam):
+            return
+        self._warn(steam, msg)
+        self._append_log(
+            {
+                "event": "squad_badname_sl_warn",
+                "steamId": steam,
+                "name": str((sl or {}).get("name") or "")[:48],
+                "squadName": (squad_name or "")[:48],
+                "evidence": (evidence or "")[:80],
+            }
+        )
+
+    def _disband_badname_squad(
+        self,
+        *,
+        team_id: str,
+        squad_id: str,
+        squad_name: str,
+        members: list[dict[str, Any]],
+        evidence: str,
+        since: float,
+    ) -> None:
+        reason = "имя отряда запрещено — расформирован"
+        warn = _safe(f"{PREFIX}: {reason}. Смени название при создании", 120)
+        bcast = _safe(
+            f"{PREFIX}: расформ «{(squad_name or '')[:28]}» "
+            f"(T{team_id}/SQ{squad_id}) — запрещ. имя / {int(SQUAD_OVERSIZE_SEC)}с",
+            180,
+        )
+        for info in members:
+            steam = str((info or {}).get("steamId") or "").strip()
+            if steam and not self._immune(steam):
+                self._warn(steam, warn)
+        if self._rcon_fn:
+            try:
+                self._rcon_fn(
+                    AUTOMOD_KEY, f"AdminDisbandSquad {team_id} {squad_id}"
+                )
+            except Exception:
+                pass
+        if self._announce_fn:
+            try:
+                self._announce_fn(AUTOMOD_KEY, bcast)
+            except Exception:
+                pass
+        try:
+            if self._action_fn:
+                self._action_fn(
+                    {
+                        "kind": "disband",
+                        "steamId": "",
+                        "name": (squad_name or "")[:48],
+                        "reason": f"{PREFIX} · {reason}"[:200],
+                        "byNick": PREFIX,
+                        "bySteamId": "automod",
+                        "source": "automod",
+                        "rule": "§1 имя отряда",
+                        "evidence": (
+                            f"team={team_id} squad={squad_id} "
+                            f"name={squad_name[:40]} ev={evidence[:60]} "
+                            f"over_sec={int(time.time() - since)}"
+                        ),
+                    }
+                )
+        except Exception:
+            pass
+        self._append_log(
+            {
+                "event": "squad_disband_badname",
+                "teamId": team_id,
+                "squadId": squad_id,
+                "squadName": (squad_name or "")[:48],
+                "evidence": (evidence or "")[:80],
+                "members": [
+                    str((m or {}).get("steamId") or "") for m in members
+                ][:12],
+            }
+        )
+
     def _warn_squad_sl_oversize(
         self,
         *,
@@ -1622,17 +1820,7 @@ class Automod:
             f"Сейчас {size}. Сократи за {int(SQUAD_OVERSIZE_SEC)}с, иначе расформ",
             120,
         )
-        sl = next(
-            (
-                m
-                for m in members
-                if (m or {}).get("isLeader")
-                and str((m or {}).get("steamId") or "").strip()
-            ),
-            None,
-        )
-        if not sl and members:
-            sl = members[0]
+        sl = self._squad_sl(members)
         steam = str((sl or {}).get("steamId") or "").strip()
         if not steam or self._immune(steam):
             return
