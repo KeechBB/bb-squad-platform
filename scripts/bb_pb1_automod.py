@@ -387,7 +387,8 @@ VOICE_INSULT_RE = re.compile(
     r")"
 )
 
-# Ник: leet / обфускация (ЕЬАТЬ → ебать)
+# Ник / имя отряда: только ЦЕЛЫЕ прямые слова (мат, slur, нацизм, террор).
+# Без фонетики, fuzzy, подстрок и «скрытых смыслов».
 _NICK_LEET = str.maketrans(
     {
         "0": "о",
@@ -403,40 +404,134 @@ _NICK_LEET = str.maketrans(
         "€": "е",
     }
 )
-_NICK_EXTRA_STEMS = (
-    "ебать",
-    "ебат",
-    "ебл",
-    "ёбать",
-    "fuck",
-    "fucker",
-    "fucking",
-    "motherfuck",
-    "shit",
-    "bitch",
-    "cunt",
-    "asshole",
-    "faggot",
-    "retard",
-    "whore",
-    "slut",
-    "dick",
-    "cock",
-    "pussy",
-    "nigger",
-    "nigga",
-    "hitler",
-    "гитлер",
-    "nazi",
-    "наци",
-    "свастик",
-    "swastik",
-    "игил",
-    "isis",
-    "taliban",
-    "талибан",
+_NICK_BAN_WORDS = frozenset(
+    {
+        # мат / ярлыки (полные слова)
+        "хуй",
+        "хуя",
+        "хуе",
+        "хуи",
+        "хуйня",
+        "хуйло",
+        "хуесос",
+        "пизда",
+        "пиздец",
+        "пезда",
+        "ебать",
+        "ебал",
+        "ебан",
+        "ебло",
+        "ебла",
+        "еблан",
+        "заеб",
+        "блядь",
+        "бляди",
+        "блядина",
+        "сука",
+        "сучка",
+        "мудак",
+        "мудила",
+        "мразь",
+        "чмо",
+        "дебил",
+        "даун",
+        "идиот",
+        "дурак",
+        "кретин",
+        "лошара",
+        "пидор",
+        "пидар",
+        "пидр",
+        "пидрас",
+        "пидорас",
+        "пидарас",
+        "педик",
+        "гомик",
+        "долбоеб",
+        "далбоеб",
+        "долбаеб",
+        "гандон",
+        "говно",
+        "тварь",
+        "падла",
+        "шлюха",
+        "шлюшка",
+        "шалава",
+        "профурсетка",
+        "давалка",
+        "проститутка",
+        "блядун",
+        "потаскуха",
+        "уебок",
+        "уебище",
+        "ебись",
+        "нахуй",
+        "нахер",
+        # EN
+        "fuck",
+        "fucker",
+        "fucking",
+        "motherfucker",
+        "shit",
+        "bitch",
+        "cunt",
+        "asshole",
+        "faggot",
+        "fag",
+        "retard",
+        "whore",
+        "slut",
+        "dick",
+        "cock",
+        "pussy",
+        "hui",
+        "huy",
+        "huila",
+        "huylo",
+        "huesos",
+        "blyat",
+        "blyad",
+        "pidor",
+        "pidar",
+        "pidoras",
+        "mudak",
+        "debil",
+        # расизм / slur (целиком)
+        "nigger",
+        "nigga",
+        "нигер",
+        "ниггер",
+        "негр",
+        "негры",
+        "хач",
+        "хачи",
+        "чурка",
+        "чурки",
+        "жид",
+        "жиды",
+        "черномазый",
+        "черножопый",
+        "хохол",
+        "москаль",
+        "кацап",
+        "пиндос",
+        # нацизм / террор
+        "hitler",
+        "гитлер",
+        "nazi",
+        "наци",
+        "нацист",
+        "нацизм",
+        "свастика",
+        "swastika",
+        "игил",
+        "isis",
+        "taliban",
+        "талибан",
+        "террорист",
+        "terrorist",
+    }
 )
-_NICK_ALL_STEMS = INSULT_STEMS + _NICK_EXTRA_STEMS
 NICK_BAN_MSG = "Ник не соответствует правилам сервера. Смените ник."
 
 VOID_OK = re.compile(
@@ -727,94 +822,43 @@ def text_has_hard_insult(text: str) -> bool:
     return _scan_tokens(_mask_soft_mat_noise(text), hard_only=True)
 
 
-def _nick_base(name: str) -> str:
-    """Сырой ник без клан-тега, lower, leet, без ь/ъ (обфускация)."""
+def _nick_plain(name: str) -> str:
+    """Ник/имя отряда без клан-тега, lower, ё→е. Без фонетики."""
     n = re.sub(r"^\[[^\]]*\]\s*", "", (name or "").strip())
-    n = n.lower().replace("ё", "е").translate(_NICK_LEET)
-    n = n.replace("ь", "").replace("ъ", "")
-    return n
+    return n.lower().replace("ё", "е")
 
 
-def _normalize_nick(name: str, *, phonetic: bool = False) -> str:
-    n = _nick_base(name)
-    n = n.translate(_PHONETIC if phonetic else _VISUAL)
-    n = re.sub(r"[^a-zа-я0-9\s]+", "", n)
-    n = re.sub(r"(.)\1{2,}", r"\1\1", n)
-    n = re.sub(r"\s+", " ", n).strip()
-    return n
-
-
-def _nick_stem(stem: str) -> str:
-    """Стем для ника: без ь/ъ (как в normalize ника)."""
-    return (stem or "").lower().replace("ё", "е").replace("ь", "").replace("ъ", "")
-
-
-# стемы без мягкого знака — «еьать»→«еат» vs «ебат»
-_NICK_STEMS_STRIPPED = tuple(
-    sorted({_nick_stem(s) for s in _NICK_ALL_STEMS if len(_nick_stem(s)) >= 4})
-)
-
-
-def _nick_token_bad(word: str) -> bool:
-    """Токен ника ≈ мат-стем (1 правка, общая основа согласных)."""
-    w = re.sub(r"(.)\1+", r"\1", (word or "").lower())
-    if len(w) < 3:
-        return False
-    if _fuzzy_against_stems(w, _NICK_ALL_STEMS, _INSULT_SKELETONS | _HARD_SKELETONS):
-        return True
-    for stem in _NICK_STEMS_STRIPPED:
-        if stem in w or (len(w) >= 4 and w in stem):
-            return True
-        if abs(len(stem) - len(w)) > 1:
-            continue
-        if _edit_distance(w, stem, 1) > 1:
-            continue
-        sk_w = _consonant_skeleton(w)
-        sk_s = _consonant_skeleton(stem)
-        if not sk_w or not sk_s:
-            continue
-        # общая согласная основа: т⊂бт для еат/ебат; отсекает alex/шлюх
-        if sk_w == sk_s or sk_w in sk_s or sk_s in sk_w:
-            return True
-        if len(sk_w) >= 2 and len(sk_s) >= 2 and _edit_distance(sk_w, sk_s, 1) <= 1:
-            return True
-    return False
+def _nick_token_forms(token: str) -> list[str]:
+    """Варианты токена: как есть, leet, без хвостовых цифр."""
+    t = (token or "").strip().lower().replace("ё", "е")
+    if not t:
+        return []
+    forms = {t, t.translate(_NICK_LEET)}
+    bare = re.sub(r"\d+$", "", t)
+    if bare and bare != t:
+        forms.add(bare)
+        forms.add(bare.translate(_NICK_LEET))
+    return [f for f in forms if len(f) >= 2]
 
 
 def nick_is_forbidden(name: str) -> tuple[bool, str]:
-    """Мат / нацизм / террор в нике (RU/EN, латиница/кириллица, завуалировано)."""
+    """Только прямые целые слова: мат / slur / нацизм / террор. Без скрытых смыслов."""
     raw = (name or "").strip()
     if not raw:
         return False, ""
     if "1488" in re.sub(r"\D", "", raw):
         return True, "hate:1488"
-    variants = (
-        raw.lower(),
-        _normalize_nick(raw, phonetic=False),
-        _normalize_nick(raw, phonetic=True),
-    )
-    for norm in variants:
-        if not norm:
-            continue
-        if HATE_RE.search(norm):
-            return True, f"hate:{norm[:40]}"
-        if INSULT_RE.search(norm):
-            return True, f"insult:{norm[:40]}"
-        glued = norm.replace(" ", "")
-        for stem in _NICK_STEMS_STRIPPED:
-            if len(stem) >= 4 and stem in glued:
-                return True, f"sub:{stem}"
-        for stem in _NICK_ALL_STEMS:
-            st = _nick_stem(stem) if len(stem) >= 4 else stem
-            if len(st) >= 4 and st in glued:
-                return True, f"sub:{st}"
-        for w in re.findall(r"[a-zа-я0-9]{3,}", norm):
-            if _nick_token_bad(w):
-                return True, f"tok:{w}"
-        # целиком без пробелов одним токеном (ЕЬАТЬкопать)
-        if len(glued) >= 4 and glued not in re.findall(r"[a-zа-я0-9]{3,}", norm):
-            if _nick_token_bad(glued):
-                return True, f"tok:{glued[:24]}"
+    plain = _nick_plain(raw)
+    # токены по разделителям; целиком ник без разделителей — отдельный токен
+    parts = re.findall(r"[a-zа-я0-9]+", plain, flags=re.I)
+    glued = re.sub(r"[^a-zа-я0-9]+", "", plain, flags=re.I)
+    tokens = list(parts)
+    if glued and glued not in tokens:
+        tokens.append(glued)
+    for tok in tokens:
+        for form in _nick_token_forms(tok):
+            if form in _NICK_BAN_WORDS:
+                return True, f"word:{form}"
     return False, ""
 
 
