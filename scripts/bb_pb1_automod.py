@@ -452,6 +452,32 @@ def is_game_vent_complaint(text: str) -> bool:
     return True
 
 
+# «ебаный гений / охуенный игрок» — мат как усилитель похвалы
+MAT_PRAISE_RE = re.compile(
+    r"(?i)(?:"
+    r"(?:ебан\w*|ёбан\w*|охуен\w*|ахуен\w*|пиздат\w*|заеб\w*ист\w*)\s+"
+    r"(?:гени\w*|красав\w*|красавчик|монстр\w*|бог\b|имба|машина|пушк\w*|"
+    r"звер\w*|топ\b|легенд\w*|мастер\w*|про\b|кибер\w*|ивент\w*)|"
+    r"(?:гени\w*|красав\w*|монстр\w*|имба|легенд\w*)\s+"
+    r"(?:ебан\w*|ёбан\w*|охуен\w*|ахуен\w*|пиздат\w*)"
+    r")"
+)
+
+
+def is_mat_praise(text: str) -> bool:
+    """Мат + позитив = похвала, не оскорбление."""
+    raw = (text or "").strip()
+    if not raw or not MAT_PRAISE_RE.search(raw):
+        return False
+    if re.search(
+        r"(?i)(?:хуе?сос|хуйло|пид[ао]?р|чмо\b|мудак|гандон|тварь|падл|"
+        r"шлюх|дебил|даун\b|уебок|гнид|еблан)",
+        raw,
+    ):
+        return False
+    return True
+
+
 _TRANSLIT_CHUNKS = (
     (r"shly?u+h+a*", "шлюха"),
     (r"shly?u+h+", "шлюх"),
@@ -1487,9 +1513,9 @@ class Automod:
         # «ник + мат» без «ты» — всё равно в адрес
         if not directed and insult and mentions_online_player(raw, online_nicks, name):
             directed = True
-        # «ебаный миномёт / как он заебал» — нытьё на игру, не оск игрока
+        # «ебаный миномёт» — нытьё; «ебаный гений» — похвала. Не Kick.
         if (
-            is_game_vent_complaint(raw)
+            (is_game_vent_complaint(raw) or is_mat_praise(raw))
             and not family
             and not hate
             and not admin_hit
@@ -1498,7 +1524,11 @@ class Automod:
         ):
             self._append_log(
                 {
-                    "event": "chat_game_vent_skip",
+                    "event": (
+                        "chat_mat_praise_skip"
+                        if is_mat_praise(raw)
+                        else "chat_game_vent_skip"
+                    ),
                     "steamId": steam_id,
                     "name": (name or "")[:48],
                     "text": raw[:200],
