@@ -363,6 +363,8 @@ _TRANSLIT_CHUNKS = (
     (r"\bmama\b", "мама"),
     (r"pid[ao]?r+a*s*", "пидорас"),
     (r"huesos+", "хуесос"),
+    (r"xyecos+", "хуесос"),
+    (r"xyecoc+", "хуесос"),
     (r"blyat+", "блять"),
     (r"\b(?:cyka|suka)\b", "сука"),
     (r"uebok+", "уебок"),

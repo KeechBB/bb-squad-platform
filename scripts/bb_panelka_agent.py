@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-AGENT_VERSION = "2026-12-08-automod-glaz-v3.6"
+AGENT_VERSION = "2026-12-08-automod-glaz-v3.7"
 
 # Automod module lives next to this file on the game host (/home/squad/).
 _AGENT_DIR = Path(__file__).resolve().parent
@@ -643,6 +643,32 @@ def parse_report_command(text: str) -> tuple[str, str] | None:
     return target, reason
 
 
+def _is_known_bot_command(text: str) -> bool:
+    """Известные !команды бота — токсик-скан для них не нужен (!r сам режет мат)."""
+    bang = _normalize_bang(text)
+    low = bang.lower().strip()
+    if not low.startswith("!"):
+        return False
+    head = low.split(None, 1)[0]
+    if head in (
+        "!help",
+        "!roll",
+        "!дудонька",
+        "!пиво",
+        "!пить",
+        "!r",
+        "!report",
+    ):
+        return True
+    if head in GG_COMMAND_HEADS or low in GG_COMMAND_HEADS:
+        return True
+    if head in SKIP_COMMAND_HEADS or low in SKIP_COMMAND_HEADS:
+        return True
+    if is_admins_command(text):
+        return True
+    return False
+
+
 def append_action(row: dict[str, Any]) -> None:
     try:
         line = json.dumps(row, ensure_ascii=False)
@@ -1230,12 +1256,14 @@ def handle_chat(key: str, body: str, worker: KeyWorker) -> None:
     plain = text.strip()
     channel_raw = match.group(1)
 
-    # PB1 «Глаз бога»: токсик All/Team (не команды)
+    # PB1 «Глаз бога»: токсик All/Team.
+    # Раньше любой «!» выключал скан → «!vasserman xyecoc» проскакивал
+    # (это не !r, а ор в чат). Сканим всё, кроме известных команд бота.
     if (
         key == "PB1"
         and _pb1_automod is not None
         and channel_raw in ("ChatAll", "ChatTeam")
-        and not plain.startswith("!")
+        and not _is_known_bot_command(text)
         and plain not in ("+", "＋", "-", "−", "—", "–")
     ):
         nicks = _automod_online_nicks(key)
