@@ -40,25 +40,154 @@ KIND_ROLL_VEHICLE = "roll_vehicle"
 
 PREFIX = "Глаз бога"
 
-# --- toxicity -----------------------------------------------------------------
+# --- toxicity (опечатки / Т9 / латиница-«похожие») ---------------------------
 
-# Strong insults (need directed context unless already "ты X")
+# Визуальные подмены внутри кириллицы (а/a, е/e, о/o, с/c, х/x, р/p…)
+_VISUAL = str.maketrans(
+    {
+        "a": "а",
+        "e": "е",
+        "o": "о",
+        "p": "р",
+        "c": "с",
+        "x": "х",
+        "y": "у",
+        "k": "к",
+        "b": "в",
+        "m": "м",
+        "t": "т",
+        "h": "н",
+        "ё": "е",
+    }
+)
+# Фонетика латиницы целиком: pidoras → пидорас
+_PHONETIC = str.maketrans(
+    {
+        "a": "а",
+        "b": "б",
+        "c": "к",
+        "d": "д",
+        "e": "е",
+        "f": "ф",
+        "g": "г",
+        "h": "х",
+        "i": "и",
+        "k": "к",
+        "l": "л",
+        "m": "м",
+        "n": "н",
+        "o": "о",
+        "p": "п",
+        "r": "р",
+        "s": "с",
+        "t": "т",
+        "u": "у",
+        "v": "в",
+        "w": "в",
+        "x": "х",
+        "y": "й",
+        "z": "з",
+    }
+)
+
+_VOWELS = set("аеёиоуыэюяaeiouy")
+
+# Канон-стемы + частые кривые написания (после normalize)
+INSULT_STEMS = (
+    # хуй*
+    "хуй",
+    "хуя",
+    "хуе",
+    "хуи",
+    "хуйл",
+    "хуйло",
+    "хуесос",
+    "хер",
+    "херн",
+    # пизд*
+    "пизд",
+    "пезд",
+    "пиздец",
+    # еб*
+    "ебал",
+    "ебан",
+    "ебло",
+    "ебла",
+    "уеб",
+    "уебок",
+    "заеб",
+    "бляд",
+    "блят",
+    "блять",
+    # сука
+    "сука",
+    "сучка",
+    "сучк",
+    # оскорбления
+    "мудак",
+    "мудил",
+    "мраз",
+    "мразь",
+    "чмо",
+    "дебил",
+    "даун",
+    "идиот",
+    "дурак",
+    "дура",
+    "тупой",
+    "тупая",
+    "кретин",
+    "лох",
+    "лошара",
+    # пидор* (и кривые)
+    "пидор",
+    "пидар",
+    "пидр",
+    "пидрас",
+    "пидорас",
+    "пидарас",
+    "пидрорас",
+    "педик",
+    "гомик",
+    "долбоеб",
+    "далбоеб",
+    "долбаеб",
+    # прочее
+    "гандон",
+    "гандал",
+    "говн",
+    "говно",
+    "тварь",
+    "падла",
+    "шлюх",
+    "шалав",
+    "кончен",
+    "урод",
+    "уродин",
+)
+
+# Regex: допускаем пропуск/лишнюю гласную внутри типичных мат-корней
 INSULT_RE = re.compile(
     r"(?i)(?:"
-    r"хуй|хуе|хуё|хуи|хуя|хуйл|хер\b|херн|"
-    r"пизд|пезд|"
-    r"еба[нлттш]|ёба[нлттш]|ебл[ао]|ёбл[ао]|ебан|ёбан|уеб|уёб|заеб|заёб|"
-    r"бляд|блят|сука\b|сучк|"
-    r"мудак|мудил|мраз|чмо\b|дебил|даун\b|идиот|дурак|дура\b|туп(ой|ая|ые)|кретин|лох\b|лошар|"
-    r"пидор|пидар|пидр|педик|гомик|"
-    r"долбо[её]б|далбо[её]б|долба[её]б|"
-    r"гандон|ганд[оа]л|говн|срал\b|срать|"
+    r"х+u?[уy]?[йиеяё]+|"  # хуй / hui mixed — also covered by normalize
+    r"ху+[йиеяёлн]|"
+    r"хер[нaа]?|"
+    r"п[иые]?з+д|"
+    r"п[еиы]?з+д|"
+    r"еб+а?[нлттш]|ёб+а?[нлттш]|ебл[ао]|уеб|уёб|заеб|заёб|"
+    r"бляд|блят|"
+    r"с+у+ч*к+а?|"
+    r"муд[ао]к|мудил|мраз|чмо\b|дебил|даун\b|идиот|дурак|дура\b|туп(ой|ая|ые)|кретин|лох\b|лошар|"
+    # пид(о/а/? )р(ас)? — пидор / пидар / пидр / пидрас / пидорас / пидрорас
+    r"п[иые]?д+[аоуеы]?р+[аоуеы]?с?|"
+    r"педик|гомик|"
+    r"долбо[её]?б|далбо[её]?б|долба[её]?б|"
+    r"ганд[оа]н|ганд[оа]л|говн|"
     r"твар[ьи]|падл[ао]|шлюх|шалав|"
-    r"конченн|урод\b|уродин|хуесос|хуйло"
+    r"конченн?|урод\b|уродин|хуе?сос|хуйло"
     r")"
 )
 
-# Directed address markers
 DIRECT_RE = re.compile(
     r"(?i)(?:\bты\b|\bтебя\b|\bтебе\b|\bтобой\b|\bтвой\b|\bтвоя\b|\bтвоё\b|\bтвое\b|"
     r"\bвы\b|\bваши?\b|\bвас\b|\bвам\b|\bвами\b|"
@@ -67,7 +196,6 @@ DIRECT_RE = re.compile(
     r"мать\s+ебал|маму\s+ебал|ебал\s+мать|ебал\s+маму)"
 )
 
-# Family / nation / religion hate — kick if directed or clearly targeting people
 HATE_RE = re.compile(
     r"(?i)(?:"
     r"жид\b|хач\b|чурк|нигер|ниггер|nigga|nigger|"
@@ -76,10 +204,114 @@ HATE_RE = re.compile(
     r")"
 )
 
-# Soft undirected — ignore alone
 VOID_OK = re.compile(
     r"(?i)^\s*(?:пиздец|бля+|блять|ёб+|еб+|нихуя|нахуй|нуб|лол|кек|ахах+)\s*[.!]*\s*$"
 )
+
+
+def _normalize_toxic(text: str, *, phonetic: bool = False) -> str:
+    """Lowercase, ё→е, strip junk, collapse letter spam; visual or phonetic latin."""
+    t = (text or "").lower().replace("ё", "е")
+    t = t.translate(_PHONETIC if phonetic else _VISUAL)
+    # drop punctuation often used to bypass (п.и.д.о.р / п*и*д*о*р)
+    t = re.sub(r"[^a-zа-я0-9\s]+", "", t)
+    # суууука / пииидор → суука / пиидор (max 2), later fuzzy collapses
+    t = re.sub(r"(.)\1{2,}", r"\1\1", t)
+    t = re.sub(r"\s+", " ", t).strip()
+    return t
+
+
+def _edit_distance(a: str, b: str, cap: int = 2) -> int:
+    if abs(len(a) - len(b)) > cap:
+        return cap + 1
+    if a == b:
+        return 0
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        row_min = i
+        for j, cb in enumerate(b, 1):
+            ins = cur[j - 1] + 1
+            delete = prev[j] + 1
+            sub = prev[j - 1] + (0 if ca == cb else 1)
+            v = min(ins, delete, sub)
+            cur.append(v)
+            if v < row_min:
+                row_min = v
+        if row_min > cap:
+            return cap + 1
+        prev = cur
+    return prev[-1]
+
+
+def _consonant_skeleton(word: str) -> str:
+    w = re.sub(r"(.)\1+", r"\1", (word or "").lower())
+    return "".join(c for c in w if c.isalpha() and c not in _VOWELS)
+
+
+# Скелеты согласных для устойчивых мат-корней (после normalize)
+_INSULT_SKELETONS = {
+    "пдрс",  # пидорас / пидрас / пидарас
+    "пдр",  # пидор / пидар / пидр
+    "пдк",  # педик
+    "хсс",  # хуесос
+    "хйл",  # хуйло
+    "мдк",  # мудак
+    "мдл",  # мудил
+    "дбл",  # дебил
+    "дрк",  # дурак
+    "гндн",  # гандон
+    "длбб",  # долбоеб (д л б б)
+    "ск",  # сука — short, only with directed + word len
+}
+
+
+def _fuzzy_insult_token(word: str) -> bool:
+    w = (word or "").lower()
+    if len(w) < 3:
+        return False
+    # collapse spam inside token
+    w = re.sub(r"(.)\1{2,}", r"\1\1", w)
+    w1 = re.sub(r"(.)\1+", r"\1", w)  # суука→сука, пиидор→пидор
+
+    for stem in INSULT_STEMS:
+        if stem in w or stem in w1:
+            return True
+        # edit distance for near-miss T9 (пидрас↔пидорас)
+        if len(stem) >= 4 and len(w1) >= 4:
+            cap = 1 if max(len(stem), len(w1)) <= 6 else 2
+            if abs(len(stem) - len(w1)) <= cap and _edit_distance(w1, stem, cap) <= cap:
+                return True
+
+    sk = _consonant_skeleton(w1)
+    if sk in _INSULT_SKELETONS:
+        # short skeletons need longer word to avoid FP
+        if len(sk) <= 2:
+            return len(w1) >= 4
+        return True
+    return False
+
+
+def text_has_insult(text: str) -> bool:
+    raw = text or ""
+    if INSULT_RE.search(raw):
+        return True
+    variants = (
+        _normalize_toxic(raw, phonetic=False),
+        _normalize_toxic(raw, phonetic=True),
+    )
+    for norm in variants:
+        if not norm:
+            continue
+        if INSULT_RE.search(norm):
+            return True
+        for w in re.findall(r"[a-zа-я0-9]{3,}", norm):
+            if _fuzzy_insult_token(w):
+                return True
+        glued = norm.replace(" ", "")
+        if len(glued) >= 4 and _fuzzy_insult_token(glued):
+            return True
+    return False
 
 ROLL_REASON_RE = re.compile(
     r"(?i)(?:без\s*ролл|отказ\s*от\s*ролл|не\s*ролл|не\s*заролл|"
@@ -379,14 +611,14 @@ class Automod:
                     directed = True
                     break
 
-        hate = bool(HATE_RE.search(raw))
-        insult = bool(INSULT_RE.search(raw))
+        norm = _normalize_toxic(raw)
+        # directed also on normalized text (ты/вы after lookalike fix)
+        if not directed:
+            directed = bool(DIRECT_RE.search(norm))
+        hate = bool(HATE_RE.search(raw) or HATE_RE.search(norm))
+        insult = text_has_insult(raw)
         if not ((directed and insult) or (directed and hate) or hate):
             return
-        # undirected hate-word alone still kick if hate (nation/religion)
-        if hate and not directed and not insult:
-            # require directed for borderline; pure slur still kick
-            pass
 
         label = "разжигание/оскорбление" if hate else "оскорбление в чате"
         self._punish(
