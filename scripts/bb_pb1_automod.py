@@ -28,9 +28,11 @@ LADDER_DAYS = (0, 1, 3, 7)  # 0 = kick only step
 REPEAT_WINDOW_SEC = 30 * 24 * 3600
 REPORT_CLUSTER_N = 3
 REPORT_CLUSTER_SEC = 5 * 60
-TK_WINDOW_SEC = 5 * 60  # окно улик в логе (для !r)
+TK_WINDOW_SEC = 5 * 60  # окно улик в логе (для !r / burst)
 TK_BURST_SEC = 30  # автокик: 2+ нока с интервалом ≤30с
 TK_KICK_N = 2
+TK_ACCUM_SEC = 3 * 3600  # накопление ТК за матч/сессию
+TK_ACCUM_KICK_N = 3  # ≥3 ТК — кик при любом интервале
 ACTION_CD_SEC = 15.0  # anti double-fire per steam+kind
 TOXIC_CD_SEC = 10.0
 # Отказ от ролла: !r только в течение 1 мин после !roll репортера;
@@ -1126,13 +1128,11 @@ CLUSTER_LABEL = {
     "other": "кластер жалоб",
 }
 
+# Исключение ТК: только мины и артиллерия/миномёты (не гранаты, не РПГ)
 MINE_ARTY_RE = re.compile(
     r"(?i)(?:"
-    r"mine|claymore|tm62|tm62m|ied|c4|satchel|explosive|"
-    r"rgd5|f1frag|m67|grenade|"
-    r"mortar|hellcannon|artillery|howitzer|bm21|grad|ilas|"
-    r"heli.?rocket|s5|s8|tow|kornet|metis|javelin|spike|"
-    r"rpg7|rpg29|carlgustav|m3maa|smaw|at4"
+    r"mine|claymore|tm[\-_]?62\w*|ied|c4|satchel|"
+    r"mortar|hellcannon|artillery|howitzer|bm[\-_]?21|grad|ilas"
     r")"
 )
 
@@ -2131,14 +2131,41 @@ class Automod:
         min_hits: int | None = None,
         require_burst: bool = True,
     ) -> None:
-        """Авто: ≥2 нока с интервалом ≤30с. По !r: ≥2 нока за 5 мин (без требования burst)."""
+        """Авто: ≥3 ТК за матч (любой интервал) ИЛИ ≥2 с интервалом ≤30с.
+        По !r: ≥min_hits за окно (без burst). Мины/арта не считаются."""
         need = TK_KICK_N if min_hits is None else max(1, int(min_hits))
         now = time.time()
         with self._lock:
-            hits = [(t, v) for t, v in self._tk_hits.get(steam_id, []) if now - t <= TK_WINDOW_SEC]
-            self._tk_hits[steam_id] = hits
-            n = len(hits)
-            times = sorted(t for t, _ in hits)
+            # копим за сессию; для burst смотрим короткое окно
+            all_hits = [
+                (t, v)
+                for t, v in self._tk_hits.get(steam_id, [])
+                if now - t <= TK_ACCUM_SEC
+            ]
+            self._tk_hits[steam_id] = all_hits
+            n_all = len(all_hits)
+            recent = [(t, v) for t, v in all_hits if now - t <= TK_WINDOW_SEC]
+            n_recent = len(recent)
+            times_recent = sorted(t for t, _ in recent)
+
+        # ≥3 ТК за матч — кик даже с большим интервалом
+        if require_burst and n_all >= TK_ACCUM_KICK_N:
+            note = f", накоплено ≥{TK_ACCUM_KICK_N}"
+            evidence = f"n={n_all} accum>={TK_ACCUM_KICK_N} window={TK_ACCUM_SEC}s"
+            self._punish(
+                steam_id=steam_id,
+                name=name,
+                kind=KIND_TK,
+                reason=f"ТК ({n_all} своих ноков{note})",
+                rule="§4 ТК",
+                evidence=evidence,
+                allow_ban=allow_ban,
+                broadcast=f"{PREFIX}: Kick {name} — ТК ({n_all} своих ноков{note})",
+            )
+            return
+
+        n = n_recent
+        times = times_recent
         if n < need:
             return
         if require_burst:
@@ -2219,7 +2246,9 @@ class Automod:
         with self._lock:
             hits = self._tk_hits.setdefault(ksteam, [])
             hits.append((now, vsteam))
-            self._tk_hits[ksteam] = [(t, v) for t, v in hits if now - t <= TK_WINDOW_SEC]
+            self._tk_hits[ksteam] = [
+                (t, v) for t, v in hits if now - t <= TK_ACCUM_SEC
+            ]
 
         kname = str(killer.get("name") or "")[:48] or ksteam
         self._append_log(
@@ -2232,7 +2261,7 @@ class Automod:
                 "team": kt,
             }
         )
-        # Автокик только за «очередь» ТК: 2+ с интервалом ≤30с
+        # ≥3 за матч (любой интервал) или ≥2 с интервалом ≤30с
         self._maybe_tk_kick(ksteam, kname, allow_ban=False, require_burst=True)
 
 
