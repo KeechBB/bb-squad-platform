@@ -418,14 +418,11 @@ def joined_ym_hint(steam_id: str) -> str:
         conn.close()
 
 
-def export_pc_survey_csv() -> bytes:
-    """CSV всех членов BB + ответы PcSurvey (BOM для Excel)."""
-    import csv
-    import io
-
+def list_pc_survey_roster() -> list[dict[str, Any]]:
+    """Весь состав BB + ответы PcSurvey (filled=True/False)."""
     target = clan()
     if not target:
-        return "\ufeffКлан BB не найден\r\n".encode("utf-8-sig")
+        return []
     conn, extras = _connect()
     try:
         cur = conn.cursor(cursor_factory=extras.RealDictCursor)
@@ -444,13 +441,61 @@ def export_pc_survey_csv() -> bytes:
             JOIN "User" u ON u.id = cm."userId"
             LEFT JOIN "PcSurvey" s ON s."userId" = u.id
             WHERE cm."clanId" = %s
-            ORDER BY cm.role, cm."joinedAt"
+            ORDER BY
+              CASE WHEN s.cpu IS NULL OR s.cpu = '' THEN 1 ELSE 0 END,
+              lower(COALESCE(u.nick, u."steamName", '')),
+              cm."joinedAt"
             """,
             (target["id"],),
         )
-        rows = cur.fetchall() or []
+        raw = cur.fetchall() or []
     finally:
         conn.close()
+
+    out: list[dict[str, Any]] = []
+    for r in raw:
+        joined = (r.get("joined_ym") or "").strip()
+        if not joined and r.get("joined_at"):
+            d = r["joined_at"]
+            try:
+                joined = f"{int(d.month):02d}.{d.year}"
+            except Exception:
+                joined = ""
+        updated = ""
+        if r.get("updated_at"):
+            try:
+                updated = r["updated_at"].isoformat()
+            except Exception:
+                updated = str(r["updated_at"])
+        cpu = (r.get("cpu") or "").strip()
+        out.append(
+            {
+                "nick": (r.get("nick") or "").strip() or "—",
+                "name": (r.get("name") or "").strip(),
+                "steam_id": (r.get("steam_id") or "").strip(),
+                "clan_role": (r.get("clan_role") or "").strip(),
+                "filled": bool(cpu),
+                "cpu": cpu,
+                "gpu": (r.get("gpu") or "").strip(),
+                "fps": (r.get("fps") or "").strip(),
+                "ram_amount": (r.get("ram_amount") or "").strip(),
+                "ram_type": (r.get("ram_type") or "").strip(),
+                "joined_ym": joined,
+                "squad_hours": (r.get("squad_hours") or "").strip(),
+                "updated_at": updated,
+            }
+        )
+    return out
+
+
+def export_pc_survey_csv() -> bytes:
+    """CSV всех членов BB + ответы PcSurvey (BOM для Excel)."""
+    import csv
+    import io
+
+    rows = list_pc_survey_roster()
+    if not rows and not clan():
+        return "\ufeffКлан BB не найден\r\n".encode("utf-8-sig")
 
     buf = io.StringIO()
     w = csv.writer(buf)
@@ -472,38 +517,79 @@ def export_pc_survey_csv() -> bytes:
         ]
     )
     for r in rows:
-        filled = bool(r.get("cpu"))
-        joined = (r.get("joined_ym") or "").strip()
-        if not joined and r.get("joined_at"):
-            d = r["joined_at"]
-            try:
-                joined = f"{int(d.month):02d}.{d.year}"
-            except Exception:
-                joined = ""
-        updated = ""
-        if r.get("updated_at"):
-            try:
-                updated = r["updated_at"].isoformat()
-            except Exception:
-                updated = str(r["updated_at"])
         w.writerow(
             [
-                r.get("nick") or "",
-                r.get("name") or "",
-                r.get("steam_id") or "",
-                r.get("clan_role") or "",
-                "да" if filled else "нет",
-                r.get("cpu") or "",
-                r.get("gpu") or "",
-                r.get("fps") or "",
-                r.get("ram_amount") or "",
-                r.get("ram_type") or "",
-                joined,
-                r.get("squad_hours") or "",
-                updated,
+                r["nick"],
+                r["name"],
+                r["steam_id"],
+                r["clan_role"],
+                "да" if r["filled"] else "нет",
+                r["cpu"],
+                r["gpu"],
+                r["fps"],
+                r["ram_amount"],
+                r["ram_type"],
+                r["joined_ym"],
+                r["squad_hours"],
+                r["updated_at"],
             ]
         )
     return ("\ufeff" + buf.getvalue()).encode("utf-8-sig")
+
+
+def format_pc_status_chunks(max_len: int = 3500) -> list[str]:
+    """Тексты для HR: сводка, не сдали, сдали с железом. Режет под лимит TG."""
+    rows = list_pc_survey_roster()
+    filled = [r for r in rows if r["filled"]]
+    missing = [r for r in rows if not r["filled"]]
+    chunks: list[str] = []
+
+    head = (
+        f"📋 Статус опроса ПК\n"
+        f"Состав BB: {len(rows)}\n"
+        f"✅ Сдали: {len(filled)}\n"
+        f"❌ Не сдали: {len(missing)}"
+    )
+    chunks.append(head)
+
+    if missing:
+        lines = ["❌ Не сдали:"]
+        for r in missing:
+            lines.append(f"· {r['nick']}")
+        chunks.extend(_chunk_lines(lines, max_len))
+    else:
+        chunks.append("❌ Не сдали: никого — все сдали.")
+
+    if filled:
+        lines = ["✅ Сдали (железо):"]
+        for r in filled:
+            ram = " ".join(x for x in (r["ram_amount"], r["ram_type"]) if x).strip() or "—"
+            lines.append(
+                f"· {r['nick']}\n"
+                f"  CPU {r['cpu'] or '—'} · GPU {r['gpu'] or '—'} · "
+                f"FPS {r['fps'] or '—'} · ОЗУ {ram}\n"
+                f"  Вступление {r['joined_ym'] or '—'} · SQ {r['squad_hours'] or '—'} ч"
+            )
+        chunks.extend(_chunk_lines(lines, max_len))
+    else:
+        chunks.append("✅ Сдали: пока никого.")
+
+    return chunks
+
+
+def _chunk_lines(lines: list[str], max_len: int) -> list[str]:
+    out: list[str] = []
+    buf = ""
+    for line in lines:
+        add = line if not buf else buf + "\n" + line
+        if len(add) > max_len and buf:
+            out.append(buf)
+            buf = line
+        else:
+            buf = add
+    if buf:
+        out.append(buf)
+    return out
 
 
 def sri_assign(steam_id: str, reason: str = "recruit") -> dict[str, Any]:

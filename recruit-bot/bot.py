@@ -91,6 +91,7 @@ HR_BUTTONS = {
     "Выгрузить базу",
     "Опрос ПК",
     "Таблица ПК",
+    "Статус ПК",
 }
 
 PC_ASK = {
@@ -371,7 +372,7 @@ def hr_markup():
             ["Сменить ник", "Кто на регистрации"],
             ["Заявки", "Шлак"],
             ["Выгрузить базу", "Таблица ПК"],
-            ["Опрос ПК"],
+            ["Опрос ПК", "Статус ПК"],
             ["Назначить куратора", "Снять куратора"],
         ],
         resize_keyboard=True,
@@ -1412,6 +1413,15 @@ async def on_text(update, context) -> None:
         context.user_data.pop("hr_mode", None)
         await hr_button(update, context, "Поиск по нику")
         return
+    if db.is_hr(user.id) and text.lower() in (
+        "статус пк",
+        "кто сдал пк",
+        "кто не сдал пк",
+        "опрос пк статус",
+    ):
+        context.user_data.pop("hr_mode", None)
+        await hr_button(update, context, "Статус ПК")
+        return
     if db.is_hr(user.id) and text in HR_BUTTONS:
         context.user_data.pop("hr_mode", None)
         await hr_button(update, context, text)
@@ -1758,6 +1768,20 @@ async def hr_button(update, context, text: str) -> None:
             caption="ПК клана (Plaza). Открой в Excel. Пустые = ещё не сдали.",
             reply_markup=hr_markup(),
         )
+        return
+    if text == "Статус ПК":
+        try:
+            chunks = await asyncio.to_thread(site.format_pc_status_chunks)
+        except Exception as e:
+            await message.reply_text(
+                f"Не собрал статус ПК: {type(e).__name__}",
+                reply_markup=hr_markup(),
+            )
+            return
+        for i, chunk in enumerate(chunks):
+            kw = {"reply_markup": hr_markup()} if i == len(chunks) - 1 else {}
+            await message.reply_text(chunk, **kw)
+            await asyncio.sleep(0.05)
         return
     if text == "Опрос ПК":
         n = len(db.list_pc_broadcast_targets())
