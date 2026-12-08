@@ -39,6 +39,8 @@ EN: fucker, shit, bitch, cunt, asshole, nigger, faggot, retard, whore, slut. Tra
 
 гей / gay / faggot, гомосек, педик, петух/петушара, **сын двух отцов/пап**, «два отца/папы» — Kick **говорящему** / репортеру (не цели !r).
 
+`KYS` / kill yourself / убей себя / сдохни — Kick сразу. Translit: `CHMO`→чмо.
+
 ---
 
 ## Нацизм / террор (hate + ники)
