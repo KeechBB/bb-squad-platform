@@ -29,7 +29,7 @@ REPEAT_WINDOW_SEC = 30 * 24 * 3600
 REPORT_CLUSTER_N = 3
 REPORT_CLUSTER_SEC = 5 * 60
 TK_WINDOW_SEC = 5 * 60  # окно улик в логе (для !r / burst)
-TK_BURST_SEC = 60  # автокик: 2+ нока с интервалом ≤60с (было 30)
+TK_BURST_SEC = 30  # автокик: 2+ нока с интервалом ≤30с
 TK_KICK_N = 2
 TK_ACCUM_SEC = 3 * 3600  # накопление ТК за матч/сессию
 TK_ACCUM_KICK_N = 4  # ≥4 ТК — кик при любом интервале
@@ -2914,7 +2914,7 @@ class Automod:
         min_hits: int | None = None,
         require_burst: bool = True,
     ) -> None:
-        """Авто: ≥4 ТК за матч (любой интервал) ИЛИ ≥2 с интервалом ≤60с.
+        """Авто: ≥4 ТК за матч (любой интервал) ИЛИ ≥2 с интервалом ≤30с.
         По !r: ≥min_hits за окно (без burst). Мины/арта не считаются."""
         need = TK_KICK_N if min_hits is None else max(1, int(min_hits))
         now = time.time()
@@ -3051,7 +3051,7 @@ class Automod:
         where = (
             f"отряд #{sqid}, команда {kt}" if sqid else f"команда {kt}"
         )
-        # Кик: 4 за матч ИЛИ 2 за ≤60с — в улике оба счётчика
+        # Кик: 4 за матч ИЛИ 2 за ≤30с — в улике оба счётчика
         summary = (
             f"ТК-улика {n_all}/{TK_ACCUM_KICK_N} "
             f"(быстрые {n_burst}/{TK_KICK_N} за {TK_BURST_SEC}с)\n"
