@@ -1045,8 +1045,14 @@ class Automod:
             step = 0
 
         action = "kick" if days <= 0 else "ban"
-        msg = _safe(broadcast, 180)
-        why = _safe(f"{PREFIX}: {reason}", 100)
+        nick = (name or "")[:48]
+        if action == "ban":
+            # Срок всегда в жёлтом сообщении и в причине бана
+            msg = _safe(f"{PREFIX}: бан {days}д {nick} — {reason}", 180)
+            why = _safe(f"{PREFIX}: бан {days}д · {reason}", 100)
+        else:
+            msg = _safe(broadcast or f"{PREFIX}: Kick {nick} — {reason}", 180)
+            why = _safe(f"{PREFIX}: {reason}", 100)
 
         # Kick/ban FIRST, then yellow broadcast — otherwise announce steals RCON
         # and AdminKick can be dropped (seen: bambozy 07:16 broadcast-only).
