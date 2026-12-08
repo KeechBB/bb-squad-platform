@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-AGENT_VERSION = "2026-12-08-automod-glaz-v1.9"
+AGENT_VERSION = "2026-12-08-automod-glaz-v2.0"
 
 # Automod module lives next to this file on the game host (/home/squad/).
 _AGENT_DIR = Path(__file__).resolve().parent
@@ -1442,6 +1442,18 @@ def do_roster(key: str, light: bool = True) -> dict[str, Any]:
                 return stale
         worker._roster_cache = (time.time(), data)
         _metric("roster_ok", key=key, ms=ms)
+        if key == "PB1" and _pb1_automod is not None:
+            try:
+                blob = str(data.get("players") or "")
+                players = _pb1_automod.parse_roster_blob(blob)
+                threading.Thread(
+                    target=_pb1_automod.AUTOMOD.scan_roster,
+                    args=(players,),
+                    name="pb1-nick-scan",
+                    daemon=True,
+                ).start()
+            except Exception as exc:
+                _admins_log(f"{key} nick-scan-fail err={exc}")
         return data
     except Exception as exc:
         _metric("roster_fail", key=key)

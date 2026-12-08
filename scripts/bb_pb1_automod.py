@@ -38,6 +38,7 @@ KIND_TOXIC = "toxic"
 KIND_TK = "tk"
 KIND_REPORT_CLUSTER = "report_cluster"
 KIND_ROLL_VEHICLE = "roll_vehicle"
+KIND_BAD_NICK = "bad_nick"
 
 PREFIX = "Глаз бога"
 
@@ -221,9 +222,67 @@ HATE_RE = re.compile(
     r"(?i)(?:"
     r"жид\b|хач\b|чурк|нигер|ниггер|nigga|nigger|"
     r"пиндос|хохол\b|москал|кацап|"
-    r"убить\s+всех|смерть\s+(?:всем|рус|укра|евре)"
+    r"убить\s+всех|смерть\s+(?:всем|рус|укра|евре)|"
+    # нацизм / террор (ники и чат)
+    r"hitler|гитлер|hitlerr|nazi|нацист|нацизм|свастик|swastik|"
+    r"sieg\s*heil|heil\s*hitler|1488|white\s*power|zyklon|"
+    r"\bis+is\b|игил|daesh|al[\s\-]?qaeda|аль[\s\-]?каид|"
+    r"taliban|талибан|bin[\s\-]?laden|бен[\s\-]?ладен|"
+    r"террор(?:ист)?|terrorist"
     r")"
 )
+
+# Ник: leet / обфускация (ЕЬАТЬ → ебать)
+_NICK_LEET = str.maketrans(
+    {
+        "0": "о",
+        "1": "и",
+        "3": "е",
+        "4": "а",
+        "5": "с",
+        "6": "б",
+        "7": "т",
+        "8": "в",
+        "@": "а",
+        "$": "с",
+        "€": "е",
+    }
+)
+_NICK_EXTRA_STEMS = (
+    "ебать",
+    "ебат",
+    "ебл",
+    "ёбать",
+    "fuck",
+    "fucker",
+    "fucking",
+    "motherfuck",
+    "shit",
+    "bitch",
+    "cunt",
+    "asshole",
+    "faggot",
+    "retard",
+    "whore",
+    "slut",
+    "dick",
+    "cock",
+    "pussy",
+    "nigger",
+    "nigga",
+    "hitler",
+    "гитлер",
+    "nazi",
+    "наци",
+    "свастик",
+    "swastik",
+    "игил",
+    "isis",
+    "taliban",
+    "талибан",
+)
+_NICK_ALL_STEMS = INSULT_STEMS + _NICK_EXTRA_STEMS
+NICK_BAN_MSG = "Ник не соответствует правилам сервера. Смените ник."
 
 VOID_OK = re.compile(
     r"(?i)^\s*(?:пиздец|бля+|блять|ёб+|еб+|нихуя|нахуй|нуб|лол|кек|ахах+)\s*[.!]*\s*$"
@@ -380,6 +439,97 @@ def text_has_hard_insult(text: str) -> bool:
     return _scan_tokens(text, hard_only=True)
 
 
+def _nick_base(name: str) -> str:
+    """Сырой ник без клан-тега, lower, leet, без ь/ъ (обфускация)."""
+    n = re.sub(r"^\[[^\]]*\]\s*", "", (name or "").strip())
+    n = n.lower().replace("ё", "е").translate(_NICK_LEET)
+    n = n.replace("ь", "").replace("ъ", "")
+    return n
+
+
+def _normalize_nick(name: str, *, phonetic: bool = False) -> str:
+    n = _nick_base(name)
+    n = n.translate(_PHONETIC if phonetic else _VISUAL)
+    n = re.sub(r"[^a-zа-я0-9\s]+", "", n)
+    n = re.sub(r"(.)\1{2,}", r"\1\1", n)
+    n = re.sub(r"\s+", " ", n).strip()
+    return n
+
+
+def _nick_stem(stem: str) -> str:
+    """Стем для ника: без ь/ъ (как в normalize ника)."""
+    return (stem or "").lower().replace("ё", "е").replace("ь", "").replace("ъ", "")
+
+
+# стемы без мягкого знака — «еьать»→«еат» vs «ебат»
+_NICK_STEMS_STRIPPED = tuple(
+    sorted({_nick_stem(s) for s in _NICK_ALL_STEMS if len(_nick_stem(s)) >= 4})
+)
+
+
+def _nick_token_bad(word: str) -> bool:
+    """Токен ника ≈ мат-стем (1 правка, общая основа согласных)."""
+    w = re.sub(r"(.)\1+", r"\1", (word or "").lower())
+    if len(w) < 3:
+        return False
+    if _fuzzy_against_stems(w, _NICK_ALL_STEMS, _INSULT_SKELETONS | _HARD_SKELETONS):
+        return True
+    for stem in _NICK_STEMS_STRIPPED:
+        if stem in w or (len(w) >= 4 and w in stem):
+            return True
+        if abs(len(stem) - len(w)) > 1:
+            continue
+        if _edit_distance(w, stem, 1) > 1:
+            continue
+        sk_w = _consonant_skeleton(w)
+        sk_s = _consonant_skeleton(stem)
+        if not sk_w or not sk_s:
+            continue
+        # общая согласная основа: т⊂бт для еат/ебат; отсекает alex/шлюх
+        if sk_w == sk_s or sk_w in sk_s or sk_s in sk_w:
+            return True
+        if len(sk_w) >= 2 and len(sk_s) >= 2 and _edit_distance(sk_w, sk_s, 1) <= 1:
+            return True
+    return False
+
+
+def nick_is_forbidden(name: str) -> tuple[bool, str]:
+    """Мат / нацизм / террор в нике (RU/EN, латиница/кириллица, завуалировано)."""
+    raw = (name or "").strip()
+    if not raw:
+        return False, ""
+    if "1488" in re.sub(r"\D", "", raw):
+        return True, "hate:1488"
+    variants = (
+        raw.lower(),
+        _normalize_nick(raw, phonetic=False),
+        _normalize_nick(raw, phonetic=True),
+    )
+    for norm in variants:
+        if not norm:
+            continue
+        if HATE_RE.search(norm):
+            return True, f"hate:{norm[:40]}"
+        if INSULT_RE.search(norm):
+            return True, f"insult:{norm[:40]}"
+        glued = norm.replace(" ", "")
+        for stem in _NICK_STEMS_STRIPPED:
+            if len(stem) >= 4 and stem in glued:
+                return True, f"sub:{stem}"
+        for stem in _NICK_ALL_STEMS:
+            st = _nick_stem(stem) if len(stem) >= 4 else stem
+            if len(st) >= 4 and st in glued:
+                return True, f"sub:{st}"
+        for w in re.findall(r"[a-zа-я0-9]{3,}", norm):
+            if _nick_token_bad(w):
+                return True, f"tok:{w}"
+        # целиком без пробелов одним токеном (ЕЬАТЬкопать)
+        if len(glued) >= 4 and glued not in re.findall(r"[a-zа-я0-9]{3,}", norm):
+            if _nick_token_bad(glued):
+                return True, f"tok:{glued[:24]}"
+    return False, ""
+
+
 def _plain_nick(nick: str) -> str:
     n = re.sub(r"^\[[^\]]+\]\s*", "", (nick or "").strip())
     n = re.sub(r"\s+", "", n)
@@ -500,6 +650,7 @@ class Automod:
         self._rcon_fn: Callable[[str, str], str] | None = None
         self._announce_fn: Callable[[str, str], None] | None = None
         self._action_fn: Callable[[dict[str, Any]], None] | None = None
+        self._nick_kick_ts: dict[str, float] = {}
 
     def bind(
         self,
@@ -643,6 +794,38 @@ class Automod:
             return self._roster_fn(steam_id or nick) or {}
         except Exception:
             return {}
+
+    def scan_roster(self, players: dict[str, dict[str, Any]] | None) -> int:
+        """Kick за запрещённый ник (п.1). Возвращает число киков."""
+        if not players:
+            return 0
+        now = time.time()
+        kicked = 0
+        for sid, info in list(players.items()):
+            steam = str((info or {}).get("steamId") or sid or "").strip()
+            name = str((info or {}).get("name") or "").strip()
+            if not steam or self._immune(steam):
+                continue
+            bad, evidence = nick_is_forbidden(name)
+            if not bad:
+                continue
+            last = float(self._nick_kick_ts.get(steam) or 0)
+            if now - last < 45:
+                continue
+            self._nick_kick_ts[steam] = now
+            ok = self._punish(
+                steam_id=steam,
+                name=name[:48],
+                kind=KIND_BAD_NICK,
+                reason=NICK_BAN_MSG,
+                rule="§1 никнейм",
+                evidence=f"{evidence}; nick={name[:48]}",
+                allow_ban=False,
+                broadcast=f"{PREFIX}: Kick {name[:48]} — {NICK_BAN_MSG}",
+            )
+            if ok:
+                kicked += 1
+        return kicked
 
     def _punish(
         self,
