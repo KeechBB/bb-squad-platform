@@ -292,6 +292,9 @@ HATE_RE = re.compile(
     r"жид\b|хач\b|чурк|нигер|ниггер|nigga|nigger|"
     r"пиндос|хохол\b|москал|кацап|"
     r"убить\s+всех|смерть\s+(?:всем|рус|укра|евре)|"
+    # гомофобия / ущемление ЛГБТ (в !r и чате — ор репортера/спикера)
+    r"\bгей\b|\bгеи\b|\bгею\b|\bгеями\b|\bgay\b|\bfag\b|fagg?ot|"
+    r"гомосек|педик\b|лесбиянк\w*\s*еб|"
     # нацизм / террор (ники и чат)
     r"hitler|гитлер|hitlerr|nazi|нацист|нацизм|свастик|swastik|"
     r"sieg\s*heil|heil\s*hitler|1488|white\s*power|zyklon|"
@@ -299,6 +302,19 @@ HATE_RE = re.compile(
     r"taliban|талибан|bin[\s\-]?laden|бен[\s\-]?ладен|"
     r"террор(?:ист)?|terrorist"
     r")"
+)
+
+# В кластер !r считаем только реальные пункты правил — не «гей»/прочий мусор
+CLUSTER_COUNT_CLASSES = frozenset(
+    {
+        "roll_vehicle",
+        "solo_vehicle",
+        "tk",
+        "cmd_ignore",
+        "cheat_ruin",
+        "sl_no_mic",
+        "toxic",
+    }
 )
 
 # Ник: leet / обфускация (ЕЬАТЬ → ебать)
@@ -1487,6 +1503,24 @@ class Automod:
             )
 
         now = time.time()
+        # «other» (не пункт правил) — не копим в кластер и не прогресс 1/3
+        if cls == "other":
+            if by_steam and not self._immune(by_steam):
+                self._warn(
+                    by_steam,
+                    "Укажите причину из правил (соло-тех, отказ ролла, ТК, CMD…)",
+                )
+            self._append_log(
+                {
+                    "event": "report_other_ignored",
+                    "bySteam": by_steam,
+                    "targetSteam": target_steam,
+                    "targetNick": (target_nick or "")[:48],
+                    "reason": (reason or "")[:200],
+                }
+            )
+            return
+
         with self._lock:
             self._reports.append(
                 {
@@ -1547,6 +1581,8 @@ class Automod:
     ) -> None:
         if not target_steam:
             return
+        if cls not in CLUSTER_COUNT_CLASSES:
+            return
         now = time.time()
         with self._lock:
             same = [
@@ -1554,13 +1590,14 @@ class Automod:
                 for r in self._reports
                 if r.get("target_steam") == target_steam
                 and r.get("class") == cls
-                and cls != "other"
+                and r.get("class") in CLUSTER_COUNT_CLASSES
                 and now - float(r["ts"]) <= REPORT_CLUSTER_SEC
             ]
             any_cls = [
                 r
                 for r in self._reports
                 if r.get("target_steam") == target_steam
+                and r.get("class") in CLUSTER_COUNT_CLASSES
                 and now - float(r["ts"]) <= REPORT_CLUSTER_SEC
             ]
             by_same = {r.get("by_steam") for r in same if r.get("by_steam")}
@@ -1569,7 +1606,7 @@ class Automod:
         # Пока <3 — warn цели И всем отправителям: прогресс до кика
         if 0 < n_prog < REPORT_CLUSTER_N:
             left = REPORT_CLUSTER_N - n_prog
-            why = CLUSTER_LABEL.get(cls, "жалоба") if cls != "other" else "жалоба"
+            why = CLUSTER_LABEL.get(cls, "жалоба")
             nick = (target_nick or "игрок")[:24]
             msg_target = (
                 f"На вас !r {n_prog}/{REPORT_CLUSTER_N} ({why}). Ещё {left} — Kick"
