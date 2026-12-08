@@ -30,7 +30,8 @@ REPORT_CLUSTER_N = 3
 REPORT_CLUSTER_SEC = 5 * 60
 TK_WINDOW_SEC = 5 * 60
 TK_KICK_N = 2
-ACTION_CD_SEC = 45.0  # anti double-fire per steam+kind
+ACTION_CD_SEC = 15.0  # anti double-fire per steam+kind
+TOXIC_CD_SEC = 10.0
 
 # Escalation kind keys
 KIND_TOXIC = "toxic"
@@ -191,9 +192,17 @@ INSULT_RE = re.compile(
 DIRECT_RE = re.compile(
     r"(?i)(?:\bты\b|\bтебя\b|\bтебе\b|\bтобой\b|\bтвой\b|\bтвоя\b|\bтвоё\b|\bтвое\b|"
     r"\bвы\b|\bваши?\b|\bвас\b|\bвам\b|\bвами\b|"
+    r"\bтвою\b|\bтвоего\b|\bтвоей\b|"
     r"иди\s+нахуй|пошёл\s+нахуй|пошел\s+нахуй|нахуй\s+иди|"
-    r"ёб\s+твою|еб\s+твою|мать\s+твою|маму\s+твою|"
-    r"мать\s+ебал|маму\s+ебал|ебал\s+мать|ебал\s+маму)"
+    r"ёб\w*\s+твою|еб\w*\s+твою|мать\s+твою|маму\s+твою|"
+    r"мать\s+ебал|маму\s+ебал|ебал\s+мать|ебал\s+маму|"
+    r"сын\s+шлюх|дочь\s+шлюх)"
+)
+
+# Оскорбление семьи — считаем «в адрес», даже без «ты»
+FAMILY_INSULT_RE = re.compile(
+    r"(?i)(?:мать|маму|матер|матъ|матЬ|сын\s+шлюх|дочь\s+шлюх|ебал\s+тво|"
+    r"твою\s+мат|твою\s+мам)"
 )
 
 HATE_RE = re.compile(
@@ -313,6 +322,56 @@ def text_has_insult(text: str) -> bool:
             return True
     return False
 
+
+def _plain_nick(nick: str) -> str:
+    n = re.sub(r"^\[[^\]]+\]\s*", "", (nick or "").strip())
+    n = re.sub(r"\s+", "", n)
+    return _normalize_toxic(n)
+
+
+def mentions_online_player(
+    text: str, online_nicks: list[str] | None, self_name: str = ""
+) -> bool:
+    """True if message names someone online (опечатки: васерман≈vasserman)."""
+    if not online_nicks:
+        return False
+    raw = text or ""
+    norms = (
+        _normalize_toxic(raw, phonetic=False),
+        _normalize_toxic(raw, phonetic=True),
+    )
+    self_plain = _plain_nick(self_name)
+    self_ph = _normalize_toxic(self_plain, phonetic=True)
+    tokens: set[str] = set()
+    for norm in norms:
+        tokens.update(re.findall(r"[a-zа-я0-9]{3,}", norm))
+        tokens.add(norm.replace(" ", ""))
+
+    for nick in online_nicks:
+        plain = _plain_nick(nick)
+        if len(plain) < 3:
+            continue
+        plain_ph = _normalize_toxic(plain, phonetic=True)
+        if plain in (self_plain, self_ph) or plain_ph in (self_plain, self_ph):
+            continue
+        for hay in norms:
+            if plain and plain in hay:
+                return True
+            if plain_ph and plain_ph in hay:
+                return True
+        for tok in tokens:
+            if len(tok) < 4:
+                continue
+            for target in (plain, plain_ph):
+                if len(target) < 4:
+                    continue
+                cap = 2 if max(len(tok), len(target)) >= 7 else 1
+                if abs(len(tok) - len(target)) <= cap and _edit_distance(
+                    tok, target, cap
+                ) <= cap:
+                    return True
+    return False
+
 ROLL_REASON_RE = re.compile(
     r"(?i)(?:без\s*ролл|отказ\s*от\s*ролл|не\s*ролл|не\s*заролл|"
     r"забрал\s*тех|украл\s*тех|без\s*!?\s*roll|no\s*roll|"
@@ -428,7 +487,8 @@ class Automod:
         key = f"{steam_id}:{kind}"
         now = time.time()
         prev = self._last_action.get(key, 0.0)
-        if now - prev < ACTION_CD_SEC:
+        cd = TOXIC_CD_SEC if kind == KIND_TOXIC else ACTION_CD_SEC
+        if now - prev < cd:
             return False
         self._last_action[key] = now
         return True
@@ -598,25 +658,22 @@ class Automod:
         if VOID_OK.match(raw):
             return
 
-        directed = bool(DIRECT_RE.search(raw))
-        if not directed and online_nicks:
-            low = raw.lower()
-            for nick in online_nicks:
-                n = (nick or "").strip()
-                if len(n) < 3:
-                    continue
-                # strip clan tags for match
-                plain = re.sub(r"^\[[^\]]+\]\s*", "", n).strip()
-                if plain and plain.lower() in low and plain.lower() != (name or "").lower():
-                    directed = True
-                    break
-
         norm = _normalize_toxic(raw)
-        # directed also on normalized text (ты/вы after lookalike fix)
-        if not directed:
-            directed = bool(DIRECT_RE.search(norm))
+        norm_ph = _normalize_toxic(raw, phonetic=True)
+        directed = bool(
+            DIRECT_RE.search(raw)
+            or DIRECT_RE.search(norm)
+            or DIRECT_RE.search(norm_ph)
+            or FAMILY_INSULT_RE.search(raw)
+            or FAMILY_INSULT_RE.search(norm)
+        )
+        if not directed and mentions_online_player(raw, online_nicks, name):
+            directed = True
         hate = bool(HATE_RE.search(raw) or HATE_RE.search(norm))
         insult = text_has_insult(raw)
+        # «ник + мат» без «ты» — всё равно в адрес
+        if not directed and insult and mentions_online_player(raw, online_nicks, name):
+            directed = True
         if not ((directed and insult) or (directed and hate) or hate):
             return
 
