@@ -33,6 +33,11 @@ TK_BURST_SEC = 30  # автокик: 2+ нока с интервалом ≤30с
 TK_KICK_N = 2
 TK_ACCUM_SEC = 3 * 3600  # накопление ТК за матч/сессию
 TK_ACCUM_KICK_N = 3  # ≥3 ТК — кик при любом интервале
+# Лимиты отрядов: ТЕХ ≤4, ДРГ ≤5; превышение ≥30с → расформ + warn
+SQUAD_OVERSIZE_SEC = 30.0
+SQUAD_TECH_MAX = 4
+SQUAD_DRG_MAX = 5
+SQUAD_DISBAND_CD_SEC = 60.0
 ACTION_CD_SEC = 15.0  # anti double-fire per steam+kind
 TOXIC_CD_SEC = 10.0
 # Отказ от ролла: !r только в течение 1 мин после !roll репортера;
@@ -1165,6 +1170,10 @@ class Automod:
         self._vehicle_since: dict[str, tuple[float, str]] = {}
         # склейка коротких фрагментов чата: СО + САЛ → сосал
         self._chat_frags: dict[str, list[tuple[float, str]]] = {}
+        # team:squadId -> since_ts (oversized ТЕХ/ДРГ)
+        self._squad_over_since: dict[str, float] = {}
+        # team:squadId -> last disband ts
+        self._squad_disband_ts: dict[str, float] = {}
         # action cooldown
         self._last_action: dict[str, float] = {}
         self._roster_fn: PlayerLookup | None = None
@@ -1420,11 +1429,16 @@ class Automod:
                 if steam not in seen:
                     self._vehicle_since.pop(steam, None)
 
-    def scan_roster(self, players: dict[str, dict[str, Any]] | None) -> int:
-        """Kick за запрещённый ник (п.1). Возвращает число киков."""
+    def scan_roster(
+        self,
+        players: dict[str, dict[str, Any]] | None,
+        squads_text: str = "",
+    ) -> int:
+        """Kick за запрещённый ник (п.1) + расформ переполненных ТЕХ/ДРГ."""
         if not players:
             return 0
         self._track_vehicle_occupancy(players)
+        self._scan_squad_limits(players, squads_text or "")
         now = time.time()
         kicked = 0
         for sid, info in list(players.items()):
@@ -1452,6 +1466,146 @@ class Automod:
             if ok:
                 kicked += 1
         return kicked
+
+    def _scan_squad_limits(
+        self, players: dict[str, dict[str, Any]], squads_text: str
+    ) -> None:
+        """ТЕХ >4 / ДРГ >5 в течение 30с → AdminDisbandSquad + Warn с причиной."""
+        names = parse_list_squads(squads_text)
+        # team -> squadId -> [players]
+        buckets: dict[str, dict[str, list[dict[str, Any]]]] = {}
+        for info in players.values():
+            tid = str((info or {}).get("teamId") or "").strip()
+            sq = str((info or {}).get("squadId") or "").strip()
+            if tid not in ("1", "2") or not sq.isdigit() or sq in ("0",):
+                continue
+            buckets.setdefault(tid, {}).setdefault(sq, []).append(info)
+
+        now = time.time()
+        live_keys: set[str] = set()
+        for tid, sqmap in buckets.items():
+            for sqid, members in sqmap.items():
+                sname = (names.get(tid) or {}).get(sqid) or ""
+                kind = classify_special_squad(sname)
+                if not kind:
+                    continue
+                limit = SQUAD_TECH_MAX if kind == "tech" else SQUAD_DRG_MAX
+                n = len(members)
+                key = f"{tid}:{sqid}"
+                live_keys.add(key)
+                if n <= limit:
+                    self._squad_over_since.pop(key, None)
+                    continue
+                since = self._squad_over_since.get(key)
+                if since is None:
+                    self._squad_over_since[key] = now
+                    self._append_log(
+                        {
+                            "event": "squad_oversize_watch",
+                            "teamId": tid,
+                            "squadId": sqid,
+                            "squadName": sname[:48],
+                            "kind": kind,
+                            "size": n,
+                            "limit": limit,
+                        }
+                    )
+                    continue
+                if now - since < SQUAD_OVERSIZE_SEC:
+                    continue
+                last_db = float(self._squad_disband_ts.get(key) or 0)
+                if now - last_db < SQUAD_DISBAND_CD_SEC:
+                    continue
+                self._disband_oversize_squad(
+                    team_id=tid,
+                    squad_id=sqid,
+                    squad_name=sname,
+                    kind=kind,
+                    size=n,
+                    limit=limit,
+                    members=members,
+                    since=since,
+                )
+                self._squad_disband_ts[key] = now
+                self._squad_over_since.pop(key, None)
+
+        # отряды пропали / переименовались
+        for key in list(self._squad_over_since.keys()):
+            if key not in live_keys:
+                self._squad_over_since.pop(key, None)
+
+    def _disband_oversize_squad(
+        self,
+        *,
+        team_id: str,
+        squad_id: str,
+        squad_name: str,
+        kind: str,
+        size: int,
+        limit: int,
+        members: list[dict[str, Any]],
+        since: float,
+    ) -> None:
+        label = "ТЕХ" if kind == "tech" else "ДРГ"
+        rule = "п.11.1" if kind == "tech" else "правила ДРГ"
+        reason = f"{label} макс {limit} чел — отряд расформирован ({rule})"
+        warn = _safe(f"{PREFIX}: {reason}", 120)
+        bcast = _safe(
+            f"{PREFIX}: расформ «{squad_name or label}» "
+            f"(T{team_id}/SQ{squad_id}) — {size}>{limit} / {int(SQUAD_OVERSIZE_SEC)}с",
+            180,
+        )
+        # Warn всем в отряде (обязательно с причиной), затем расформ
+        for info in members:
+            steam = str((info or {}).get("steamId") or "").strip()
+            if steam and not self._immune(steam):
+                self._warn(steam, warn)
+        if self._rcon_fn:
+            try:
+                self._rcon_fn(
+                    AUTOMOD_KEY, f"AdminDisbandSquad {team_id} {squad_id}"
+                )
+            except Exception:
+                pass
+        if self._announce_fn:
+            try:
+                self._announce_fn(AUTOMOD_KEY, bcast)
+            except Exception:
+                pass
+        try:
+            if self._action_fn:
+                self._action_fn(
+                    {
+                        "kind": "disband",
+                        "steamId": "",
+                        "name": (squad_name or label)[:48],
+                        "reason": f"{PREFIX} · {reason}"[:200],
+                        "byNick": PREFIX,
+                        "bySteamId": "automod",
+                        "source": "automod",
+                        "rule": rule,
+                        "evidence": (
+                            f"team={team_id} squad={squad_id} size={size} "
+                            f"limit={limit} over_sec={int(time.time() - since)}"
+                        ),
+                    }
+                )
+        except Exception:
+            pass
+        self._append_log(
+            {
+                "event": "squad_disband_oversize",
+                "teamId": team_id,
+                "squadId": squad_id,
+                "squadName": (squad_name or "")[:48],
+                "kind": kind,
+                "size": size,
+                "limit": limit,
+                "members": [
+                    str((m or {}).get("steamId") or "") for m in members
+                ][:12],
+            }
+        )
 
     def _punish(
         self,
@@ -2270,8 +2424,44 @@ def _safe(s: str, limit: int = 180) -> str:
     return t[:limit]
 
 
+_LIST_SQUAD_RE = re.compile(
+    r"ID:\s*(\d+)\s*\|\s*Name:\s*(.*?)\s*\|\s*Size:\s*(\d+)\s*\|\s*Locked:\s*(True|False)",
+    re.I,
+)
+_LIST_TEAM_RE = re.compile(
+    r"Team ID:\s*(\d+)\s*\((.+?)\)\s*-\s*Tickets:\s*(\d+)", re.I
+)
+
+
+def parse_list_squads(text: str) -> dict[str, dict[str, str]]:
+    """ListSquads → teamId -> {squadId: name}."""
+    teams: dict[str, dict[str, str]] = {"1": {}, "2": {}}
+    cur: str | None = None
+    for line in (text or "").splitlines():
+        tm = _LIST_TEAM_RE.search(line)
+        if tm:
+            cur = tm.group(1)
+            continue
+        sm = _LIST_SQUAD_RE.search(line)
+        if sm and cur in teams:
+            teams[cur][sm.group(1)] = (sm.group(2) or "").strip()
+    return teams
+
+
+def classify_special_squad(name: str) -> str | None:
+    """'tech' | 'drg' | None — по имени отряда."""
+    n = (name or "").lower().replace("ё", "е").strip()
+    n = re.sub(r"^\[[^\]]*\]\s*", "", n)
+    n = re.sub(r"\s+", "", n)
+    if re.fullmatch(r"(?:тех|teh|tech|техника)\d*", n):
+        return "tech"
+    if re.fullmatch(r"(?:дрг|drg)\d*", n):
+        return "drg"
+    return None
+
+
 def parse_roster_blob(blob: str) -> dict[str, dict[str, Any]]:
-    """steam -> {steamId, name, teamId, vehicle}"""
+    """steam -> {steamId, name, teamId, squadId, isLeader, vehicle}"""
     out: dict[str, dict[str, Any]] = {}
     for block in re.split(r"\n(?=ID:\s*\d+)", blob or ""):
         if "steam:" not in block:
@@ -2279,14 +2469,19 @@ def parse_roster_blob(blob: str) -> dict[str, dict[str, Any]]:
         sm = re.search(r"steam:\s*(7656\d+)", block, re.I)
         nm = re.search(r"Name:\s*(.+?)(?:\s*\|\s*Team|\s*$)", block, re.I | re.M)
         tm = re.search(r"Team ID:\s*(\d+|N/A)", block, re.I)
+        sq = re.search(r"Squad ID:\s*(\d+|N/A)", block, re.I)
+        ld = re.search(r"Is Leader:\s*(True|False)", block, re.I)
         vm = re.search(r"Vehicle:\s*([^\n|]+)", block, re.I)
         if not sm:
             continue
         sid = sm.group(1)
+        squad_raw = (sq.group(1) if sq else "").strip()
         out[sid] = {
             "steamId": sid,
             "name": (nm.group(1).strip() if nm else "")[:48],
             "teamId": (tm.group(1) if tm else ""),
+            "squadId": squad_raw if squad_raw.isdigit() else "",
+            "isLeader": bool(ld and ld.group(1).lower() == "true"),
             "vehicle": (vm.group(1).strip() if vm else "N/A"),
         }
     return out
