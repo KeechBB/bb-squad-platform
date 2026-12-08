@@ -38,6 +38,8 @@ SQUAD_OVERSIZE_SEC = 30.0
 SQUAD_TECH_MAX = 4
 SQUAD_DRG_MAX = 5
 SQUAD_DISBAND_CD_SEC = 60.0
+# Повторное кривое имя после расформа → сразу расформ + kick создателя
+SQUAD_BADNAME_REPEAT_SEC = 60 * 60
 ACTION_CD_SEC = 15.0  # anti double-fire per steam+kind
 TOXIC_CD_SEC = 10.0
 # Отказ от ролла: !r только в течение 1 мин после !roll репортера;
@@ -51,6 +53,7 @@ KIND_TK = "tk"
 KIND_REPORT_CLUSTER = "report_cluster"
 KIND_ROLL_VEHICLE = "roll_vehicle"
 KIND_BAD_NICK = "bad_nick"
+KIND_BAD_SQUAD_NAME = "bad_squad_name"
 KIND_REPORT_FLAME = "report_flame"  # мат в причине !r — только Kick, без бана
 
 PREFIX = "Глаз бога"
@@ -1177,6 +1180,8 @@ class Automod:
         # team:squadId -> since_ts (запрещённое имя отряда)
         self._squad_badname_since: dict[str, float] = {}
         self._squad_badname_warned: set[str] = set()
+        # steam SL → время последнего расформа за кривое имя
+        self._squad_badname_offenders: dict[str, float] = {}
         # team:squadId -> last disband ts
         self._squad_disband_ts: dict[str, float] = {}
         # action cooldown
@@ -1612,8 +1617,9 @@ class Automod:
     def _scan_squad_forbidden_names(
         self, players: dict[str, dict[str, Any]], squads_text: str
     ) -> None:
-        """Имя отряда: мат / оск / нацизм / террор → warn SL → 30с → расформ."""
-        names = parse_list_squads(squads_text)
+        """Имя отряда: мат / оск / нацизм / террор → warn SL → 30с → расформ.
+        Повтор после недавнего расформа тем же SL → сразу расформ + kick."""
+        meta = parse_list_squads_meta(squads_text)
         buckets: dict[str, dict[str, list[dict[str, Any]]]] = {}
         for info in players.values():
             tid = str((info or {}).get("teamId") or "").strip()
@@ -1623,10 +1629,17 @@ class Automod:
             buckets.setdefault(tid, {}).setdefault(sq, []).append(info)
 
         now = time.time()
+        # чистим старых нарушителей
+        self._squad_badname_offenders = {
+            s: t
+            for s, t in self._squad_badname_offenders.items()
+            if now - t <= SQUAD_BADNAME_REPEAT_SEC
+        }
         live_keys: set[str] = set()
         for tid, sqmap in buckets.items():
             for sqid, members in sqmap.items():
-                sname = (names.get(tid) or {}).get(sqid) or ""
+                info_meta = (meta.get(tid) or {}).get(sqid) or {}
+                sname = str(info_meta.get("name") or "")
                 if not sname.strip():
                     continue
                 # ТЕХ/ДРГ — отдельные правила лимита, не «запрет имени»
@@ -1636,6 +1649,38 @@ class Automod:
                 key = f"{tid}:{sqid}"
                 live_keys.add(key)
                 if not bad:
+                    self._squad_badname_since.pop(key, None)
+                    self._squad_badname_warned.discard(key)
+                    self._squad_badname_warned.discard(f"{key}:mid")
+                    continue
+                sl = self._squad_sl(members)
+                creator = str(info_meta.get("creatorSteam") or "").strip()
+                offender = creator or str((sl or {}).get("steamId") or "").strip()
+                repeat = bool(
+                    offender
+                    and not self._immune(offender)
+                    and (now - float(self._squad_badname_offenders.get(offender) or 0))
+                    <= SQUAD_BADNAME_REPEAT_SEC
+                )
+                if repeat:
+                    last_db = float(self._squad_disband_ts.get(key) or 0)
+                    if now - last_db < SQUAD_DISBAND_CD_SEC:
+                        continue
+                    self._disband_badname_squad(
+                        team_id=tid,
+                        squad_id=sqid,
+                        squad_name=sname,
+                        members=members,
+                        evidence=evidence,
+                        since=now,
+                        kick_steam=offender,
+                        kick_name=str(
+                            (sl or {}).get("name")
+                            or info_meta.get("creatorName")
+                            or offender
+                        )[:48],
+                    )
+                    self._squad_disband_ts[key] = now
                     self._squad_badname_since.pop(key, None)
                     self._squad_badname_warned.discard(key)
                     self._squad_badname_warned.discard(f"{key}:mid")
@@ -1745,12 +1790,29 @@ class Automod:
         members: list[dict[str, Any]],
         evidence: str,
         since: float,
+        kick_steam: str = "",
+        kick_name: str = "",
     ) -> None:
-        reason = "имя отряда запрещено — расформирован"
-        warn = _safe(f"{PREFIX}: {reason}. Смени название при создании", 120)
+        repeat_kick = bool(kick_steam and not self._immune(kick_steam))
+        reason = (
+            "повтор запрещ. имени отряда — расформ + kick"
+            if repeat_kick
+            else "имя отряда запрещено — расформирован"
+        )
+        warn = _safe(
+            f"{PREFIX}: {reason}. Не создавай отряд с матом/нацизмом/террором",
+            120,
+        )
         bcast = _safe(
-            f"{PREFIX}: расформ «{(squad_name or '')[:28]}» "
-            f"(T{team_id}/SQ{squad_id}) — запрещ. имя / {int(SQUAD_OVERSIZE_SEC)}с",
+            (
+                f"{PREFIX}: Auto-kick {kick_name or kick_steam} — повтор запрещ. имени отряда"
+                if repeat_kick
+                else (
+                    f"{PREFIX}: расформ «{(squad_name or '')[:28]}» "
+                    f"(T{team_id}/SQ{squad_id}) — запрещ. имя / "
+                    f"{int(SQUAD_OVERSIZE_SEC)}с"
+                )
+            ),
             180,
         )
         for info in members:
@@ -1764,17 +1826,37 @@ class Automod:
                 )
             except Exception:
                 pass
-        if self._announce_fn:
+        # запомнить SL/создателя как нарушителя (для следующего раза)
+        mark = kick_steam or str(
+            ((self._squad_sl(members) or {}).get("steamId")) or ""
+        ).strip()
+        if mark and not self._immune(mark):
+            self._squad_badname_offenders[mark] = time.time()
+        if repeat_kick:
+            self._punish(
+                steam_id=kick_steam,
+                name=(kick_name or kick_steam)[:48],
+                kind=KIND_BAD_SQUAD_NAME,
+                reason="повтор запрещённого имени отряда",
+                rule="§1 имя отряда",
+                evidence=(
+                    f"team={team_id} squad={squad_id} "
+                    f"name={squad_name[:40]} ev={evidence[:60]} repeat=1"
+                ),
+                allow_ban=False,
+                broadcast=bcast,
+            )
+        elif self._announce_fn:
             try:
                 self._announce_fn(AUTOMOD_KEY, bcast)
             except Exception:
                 pass
         try:
-            if self._action_fn:
+            if self._action_fn and not repeat_kick:
                 self._action_fn(
                     {
                         "kind": "disband",
-                        "steamId": "",
+                        "steamId": mark,
                         "name": (squad_name or "")[:48],
                         "reason": f"{PREFIX} · {reason}"[:200],
                         "byNick": PREFIX,
@@ -1792,11 +1874,17 @@ class Automod:
             pass
         self._append_log(
             {
-                "event": "squad_disband_badname",
+                "event": (
+                    "squad_disband_badname_kick"
+                    if repeat_kick
+                    else "squad_disband_badname"
+                ),
                 "teamId": team_id,
                 "squadId": squad_id,
                 "squadName": (squad_name or "")[:48],
                 "evidence": (evidence or "")[:80],
+                "kickSteam": kick_steam,
+                "offender": mark,
                 "members": [
                     str((m or {}).get("steamId") or "") for m in members
                 ][:12],
@@ -2734,11 +2822,26 @@ _LIST_SQUAD_RE = re.compile(
 _LIST_TEAM_RE = re.compile(
     r"Team ID:\s*(\d+)\s*\((.+?)\)\s*-\s*Tickets:\s*(\d+)", re.I
 )
+_LIST_SQUAD_CREATOR_RE = re.compile(
+    r"Creator Name:\s*(.*?)\s*\|\s*Creator Online IDs:.*?steam:\s*(7656\d+)",
+    re.I,
+)
 
 
 def parse_list_squads(text: str) -> dict[str, dict[str, str]]:
     """ListSquads → teamId -> {squadId: name}."""
-    teams: dict[str, dict[str, str]] = {"1": {}, "2": {}}
+    meta = parse_list_squads_meta(text)
+    return {
+        tid: {sid: str((info or {}).get("name") or "") for sid, info in sm.items()}
+        for tid, sm in meta.items()
+    }
+
+
+def parse_list_squads_meta(
+    text: str,
+) -> dict[str, dict[str, dict[str, str]]]:
+    """ListSquads → teamId -> squadId -> {name, creatorSteam, creatorName}."""
+    teams: dict[str, dict[str, dict[str, str]]] = {"1": {}, "2": {}}
     cur: str | None = None
     for line in (text or "").splitlines():
         tm = _LIST_TEAM_RE.search(line)
@@ -2746,8 +2849,14 @@ def parse_list_squads(text: str) -> dict[str, dict[str, str]]:
             cur = tm.group(1)
             continue
         sm = _LIST_SQUAD_RE.search(line)
-        if sm and cur in teams:
-            teams[cur][sm.group(1)] = (sm.group(2) or "").strip()
+        if not (sm and cur in teams):
+            continue
+        cm = _LIST_SQUAD_CREATOR_RE.search(line)
+        teams[cur][sm.group(1)] = {
+            "name": (sm.group(2) or "").strip(),
+            "creatorSteam": (cm.group(2) if cm else ""),
+            "creatorName": (cm.group(1).strip() if cm else ""),
+        }
     return teams
 
 
