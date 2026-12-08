@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-AGENT_VERSION = "2026-12-08-automod-glaz-v3.18"
+AGENT_VERSION = "2026-12-08-automod-glaz-v3.19"
 
 # Automod module lives next to this file on the game host (/home/squad/).
 _AGENT_DIR = Path(__file__).resolve().parent
@@ -1304,12 +1304,16 @@ def handle_chat(key: str, body: str, worker: KeyWorker) -> None:
         and not _is_known_bot_command(text)
         and plain not in ("+", "＋", "-", "−", "—", "–")
     ):
+        sid = steam_id
+        # Иногда в Chat-логе нет steam: — резолвим по нику, иначе токсик молча skip
+        if not sid:
+            sid = _resolve_nick_steam(key, name)
         nicks = _automod_online_nicks(key)
         threading.Thread(
             target=_pb1_automod.AUTOMOD.on_chat,
             kwargs={
                 "channel": channel_raw,
-                "steam_id": steam_id,
+                "steam_id": sid,
                 "name": name,
                 "text": text,
                 "online_nicks": nicks,

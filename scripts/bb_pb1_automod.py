@@ -1362,8 +1362,14 @@ class Automod:
     ) -> None:
         if channel not in ("ChatAll", "ChatTeam", "всем", "команда"):
             return
-        if not steam_id or self._immune(steam_id):
+        sid = (steam_id or "").strip()
+        if not sid and name:
+            # fallback: найти steam по нику в roster
+            info = self._roster_player("", name)
+            sid = str((info or {}).get("steamId") or "").strip()
+        if not sid or self._immune(sid):
             return
+        steam_id = sid
         raw = (text or "").strip()
         if not raw:
             return
