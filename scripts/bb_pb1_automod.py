@@ -199,10 +199,23 @@ DIRECT_RE = re.compile(
     r"сын\s+шлюх|дочь\s+шлюх)"
 )
 
-# Оскорбление семьи — считаем «в адрес», даже без «ты»
+# Оскорбление семьи / родни — сразу Kick, даже без «ты»
 FAMILY_INSULT_RE = re.compile(
-    r"(?i)(?:мать|маму|матер|матъ|матЬ|сын\s+шлюх|дочь\s+шлюх|ебал\s+тво|"
-    r"твою\s+мат|твою\s+мам)"
+    r"(?i)(?:"
+    r"(?:мать|маму|матер|матъ|мамуля|мамаша)\s*(?:твою|твоя|твоей|шлюх|еб|ёб)|"
+    r"(?:шлюх[ауи]|ебал|ёбал|ебу)\s*(?:мать|маму|матер|матъ)|"
+    r"мать\s+шлюх|маму\s+шлюх|сын\s+шлюх|дочь\s+шлюх|"
+    r"ебал\s+тво|ёбал\s+тво|твою\s+мат|твою\s+мам|"
+    r"\bмать\b.*\bшлюх|\bшлюх.*\bмать"
+    r")"
+)
+
+# «Иди нахуй» и варианты — всегда в адрес
+GO_FUCK_RE = re.compile(
+    r"(?i)(?:"
+    r"(?:иди|идите|пош[её]л|пош[её]л|пошла|пошли|свали|вали)\s*на+х+у+й|"
+    r"на+х+у+й\s*(?:иди|идите|пош[её]л|пошла)"
+    r")"
 )
 
 HATE_RE = re.compile(
@@ -660,30 +673,48 @@ class Automod:
 
         norm = _normalize_toxic(raw)
         norm_ph = _normalize_toxic(raw, phonetic=True)
+        family = bool(
+            FAMILY_INSULT_RE.search(raw)
+            or FAMILY_INSULT_RE.search(norm)
+            or FAMILY_INSULT_RE.search(norm_ph)
+        )
+        go_fuck = bool(
+            GO_FUCK_RE.search(raw)
+            or GO_FUCK_RE.search(norm)
+            or GO_FUCK_RE.search(norm_ph)
+        )
         directed = bool(
             DIRECT_RE.search(raw)
             or DIRECT_RE.search(norm)
             or DIRECT_RE.search(norm_ph)
-            or FAMILY_INSULT_RE.search(raw)
-            or FAMILY_INSULT_RE.search(norm)
+            or family
+            or go_fuck
         )
         if not directed and mentions_online_player(raw, online_nicks, name):
             directed = True
         hate = bool(HATE_RE.search(raw) or HATE_RE.search(norm))
-        insult = text_has_insult(raw)
+        insult = text_has_insult(raw) or family or go_fuck
         # «ник + мат» без «ты» — всё равно в адрес
         if not directed and insult and mentions_online_player(raw, online_nicks, name):
             directed = True
         if not ((directed and insult) or (directed and hate) or hate):
             return
 
-        label = "разжигание/оскорбление" if hate else "оскорбление в чате"
+        if family:
+            label = "оскорбление родни"
+        elif hate:
+            label = "разжигание/оскорбление"
+        else:
+            label = "оскорбление в чате"
+        # родня — без кулдауна (сразу Kick)
+        if family:
+            self._last_action.pop(f"{steam_id}:{KIND_TOXIC}", None)
         self._punish(
             steam_id=steam_id,
             name=name,
             kind=KIND_TOXIC,
             reason=label,
-            rule="§1 токсик",
+            rule="§1 токсик" if not family else "§1 родня",
             evidence=raw[:200],
             allow_ban=False,  # no report → kick only
             broadcast=f"{PREFIX}: Kick {name} — {label}",
