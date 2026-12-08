@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-AGENT_VERSION = "2026-12-08-automod-glaz-v3.47"
+AGENT_VERSION = "2026-12-08-automod-glaz-v3.48"
 
 # Automod module lives next to this file on the game host (/home/squad/).
 _AGENT_DIR = Path(__file__).resolve().parent
@@ -1695,14 +1695,23 @@ def _bind_pb1_automod() -> None:
         n = (needle or "").strip()
         if n in players:
             return players[n]
+        nick_key = getattr(_pb1_automod.AUTOMOD, "_nick_key", None)
+        want = nick_key(n) if callable(nick_key) else re.sub(
+            r"[^a-zа-я0-9]+", "", re.sub(r"^\[[^\]]*\]\s*", "", n.lower())
+        )
         low = n.lower()
         nick_eq = getattr(_pb1_automod, "nicks_equivalent", None)
         fuzzy: dict[str, Any] = {}
         for p in players.values():
             nm = (p.get("name") or "").lower()
             plain = re.sub(r"^\[[^\]]+\]\s*", "", nm).strip()
-            plain = re.sub(r"\s+", "", plain)
-            if nm == low or plain == low or (low and (low in nm or nm in low)):
+            plain_key = re.sub(r"[^a-zа-я0-9]+", "", plain)
+            if (
+                nm == low
+                or plain_key == want
+                or (want and want == plain_key)
+                or (low and (low in nm or nm in low))
+            ):
                 return p
             if not fuzzy and nick_eq and nick_eq(low, plain or nm):
                 fuzzy = p

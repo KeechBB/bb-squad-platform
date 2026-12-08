@@ -1183,6 +1183,9 @@ class Automod:
         self._announce_fn: Callable[[str, str], None] | None = None
         self._action_fn: Callable[[dict[str, Any]], None] | None = None
         self._nick_kick_ts: dict[str, float] = {}
+        # локальный снимок ростера для ТК (не зависеть от пробелов в нике)
+        self._roster_snap: dict[str, dict[str, Any]] = {}
+        self._roster_by_nick: dict[str, str] = {}  # nick_key -> steamId
 
     def bind(
         self,
@@ -1394,7 +1397,41 @@ class Automod:
             return True
         return False
 
+    @staticmethod
+    def _nick_key(name: str) -> str:
+        """Срез тега + пробелы: '[BB]  SkiLLeX' → 'skillex'."""
+        n = (name or "").lower().replace("ё", "е").strip()
+        n = re.sub(r"^\[[^\]]*\]\s*", "", n)
+        return re.sub(r"[^a-zа-я0-9]+", "", n)
+
+    def _remember_roster(self, players: dict[str, dict[str, Any]]) -> None:
+        with self._lock:
+            self._roster_snap = {
+                str((info or {}).get("steamId") or sid): dict(info or {})
+                for sid, info in (players or {}).items()
+                if str((info or {}).get("steamId") or sid)
+            }
+            by_nick: dict[str, str] = {}
+            for sid, info in self._roster_snap.items():
+                key = self._nick_key(str((info or {}).get("name") or ""))
+                if key:
+                    by_nick[key] = sid
+            self._roster_by_nick = by_nick
+
     def _roster_player(self, steam_id: str = "", nick: str = "") -> dict[str, Any]:
+        sid = (steam_id or "").strip()
+        if sid:
+            with self._lock:
+                hit = self._roster_snap.get(sid)
+            if hit:
+                return hit
+        key = self._nick_key(nick)
+        if key:
+            with self._lock:
+                mapped = self._roster_by_nick.get(key) or ""
+                hit = self._roster_snap.get(mapped) if mapped else None
+            if hit:
+                return hit
         if not self._roster_fn:
             return {}
         try:
@@ -1439,6 +1476,7 @@ class Automod:
         """Kick за запрещённый ник (п.1) + расформ переполненных ТЕХ/ДРГ."""
         if not players:
             return 0
+        self._remember_roster(players)
         self._track_vehicle_occupancy(players)
         self._scan_squad_limits(players, squads_text or "")
         now = time.time()
