@@ -2530,7 +2530,8 @@ def classify_special_squad(name: str) -> str | None:
     n = (name or "").lower().replace("ё", "е").strip()
     n = re.sub(r"^\[[^\]]*\]\s*", "", n)
     n = re.sub(r"\s+", "", n)
-    if re.fullmatch(r"(?:тех|teh|tech|техника)\d*", n):
+    # TEX / ТЕХ / TECH / teh / техника (кириллица и латиница)
+    if re.fullmatch(r"(?:тех|teh|tex|tech|техника)\d*", n):
         return "tech"
     if re.fullmatch(r"(?:дрг|drg)\d*", n):
         return "drg"
