@@ -45,25 +45,26 @@ PREFIX = "Глаз бога"
 # Strong insults (need directed context unless already "ты X")
 INSULT_RE = re.compile(
     r"(?i)(?:"
-    r"хуй|хуе|хуё|хуи|хуя|хер\b|херн|"
+    r"хуй|хуе|хуё|хуи|хуя|хуйл|хер\b|херн|"
     r"пизд|пезд|"
-    r"еба[нлтт]|ёба[нлтт]|ебл[ао]|ёбл[ао]|ебан|ёбан|уеб|уёб|заеб|заёб|"
+    r"еба[нлттш]|ёба[нлттш]|ебл[ао]|ёбл[ао]|ебан|ёбан|уеб|уёб|заеб|заёб|"
     r"бляд|блят|сука\b|сучк|"
-    r"мудак|мудил|мраз|чмо\b|дебил|даун\b|идиот|"
-    r"пидор|пидар|педик|гомик|"
+    r"мудак|мудил|мраз|чмо\b|дебил|даун\b|идиот|дурак|дура\b|туп(ой|ая|ые)|кретин|лох\b|лошар|"
+    r"пидор|пидар|пидр|педик|гомик|"
     r"долбо[её]б|далбо[её]б|долба[её]б|"
-    r"гандон|говн|срал\b|срать|"
+    r"гандон|ганд[оа]л|говн|срал\b|срать|"
     r"твар[ьи]|падл[ао]|шлюх|шалав|"
-    r"конченн|урод\b|уродин"
+    r"конченн|урод\b|уродин|хуесос|хуйло"
     r")"
 )
 
 # Directed address markers
 DIRECT_RE = re.compile(
     r"(?i)(?:\bты\b|\bтебя\b|\bтебе\b|\bтобой\b|\bтвой\b|\bтвоя\b|\bтвоё\b|\bтвое\b|"
-    r"\bваши?\b|\bвас\b|\bвам\b|"
+    r"\bвы\b|\bваши?\b|\bвас\b|\bвам\b|\bвами\b|"
     r"иди\s+нахуй|пошёл\s+нахуй|пошел\s+нахуй|нахуй\s+иди|"
-    r"ёб\s+твою|еб\s+твою|мать\s+твою|маму\s+твою)"
+    r"ёб\s+твою|еб\s+твою|мать\s+твою|маму\s+твою|"
+    r"мать\s+ебал|маму\s+ебал|ебал\s+мать|ебал\s+маму)"
 )
 
 # Family / nation / religion hate — kick if directed or clearly targeting people
@@ -266,20 +267,23 @@ class Automod:
         msg = _safe(broadcast, 180)
         why = _safe(f"{PREFIX}: {reason}", 100)
 
-        try:
-            if self._announce_fn:
-                self._announce_fn(AUTOMOD_KEY, msg)
-        except Exception:
-            pass
-
+        # Kick/ban FIRST, then yellow broadcast — otherwise announce steals RCON
+        # and AdminKick can be dropped (seen: bambozy 07:16 broadcast-only).
+        kick_ok = False
+        kick_reply = ""
         try:
             if self._rcon_fn:
                 if action == "ban":
                     self._rcon_fn(AUTOMOD_KEY, f"AdminBan {steam_id} {days} {why}")
-                    # disconnect immediately
-                    self._rcon_fn(AUTOMOD_KEY, f"AdminKick {steam_id} {why}")
-                else:
-                    self._rcon_fn(AUTOMOD_KEY, f"AdminKick {steam_id} {why}")
+                for attempt in range(3):
+                    kick_reply = self._rcon_fn(
+                        AUTOMOD_KEY, f"AdminKick {steam_id} {why}"
+                    ) or ""
+                    low = kick_reply.lower()
+                    if "kicked" in low or "kick" in low or attempt == 2:
+                        kick_ok = "kicked" in low or "kick" in low or bool(kick_reply)
+                        break
+                    time.sleep(0.35)
         except Exception as exc:
             self._append_log(
                 {
@@ -291,6 +295,23 @@ class Automod:
                 }
             )
             return False
+
+        try:
+            if self._announce_fn:
+                self._announce_fn(AUTOMOD_KEY, msg)
+        except Exception:
+            pass
+
+        if not kick_ok:
+            self._append_log(
+                {
+                    "event": "punish_fail",
+                    "steamId": steam_id,
+                    "name": name,
+                    "kind": kind,
+                    "error": f"kick_no_ack:{kick_reply[:120]}",
+                }
+            )
 
         row = {
             "kind": action,
