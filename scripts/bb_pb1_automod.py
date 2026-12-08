@@ -429,14 +429,33 @@ def mentions_online_player(
                     return True
     return False
 
+# Любые формулировки отказа / проигрыша / игнора ролла (п.11.4).
+# Ствол «рол*» / «roll» + контекст отказа ИЛИ явные фразы про технику без ролла.
+_ROLL_STEM_RE = re.compile(r"(?i)(?:рол+\w*|!?\s*roll\w*)")
+_ROLL_REFUSE_CTX_RE = re.compile(
+    r"(?i)(?:"
+    r"отказ|отказал|отказыва|"
+    r"проигр|проигра|просра|слил|луз|lose|lost|defeat|"
+    r"не\s*(?:хочет|хотел|кинул|бросил|сделал|выполнил|раскат|зарол)|"
+    r"игнор|скип|skip|мимо|"
+    r"не\s*зарол|не\s*рол|не\s*раскат|"
+    r"refuse|declin|didn.?t\s*roll|no\s*roll|"
+    r"без\s*(?:рол|!?\s*roll|тех)|сел\s*без|забрал\s*тех|украл\s*тех"
+    r")"
+)
 ROLL_REASON_RE = re.compile(
     r"(?i)(?:"
+    # явные шаблоны
     r"без\s*рол|"
-    r"отказ\s*от\s*рол|"  # ролл / рола / ролу
-    r"не\s*рол|не\s*зарол|"
-    r"забрал\s*тех|украл\s*тех|без\s*!?\s*roll|no\s*roll|"
-    r"техник[ау]\s*без|рол+\s*проигр|проиграл\s*рол|не\s*раскат|"
-    r"не\s*выполнил\s*рол|игнор\s*рол"
+    r"отказ\w*\s*(?:от\s*)?рол|"
+    r"отказал\w*\s*(?:от\s*)?рол|"
+    r"не\s*(?:хочет|хотел|кинул|бросил|сделал|выполнил)\s*рол|"
+    r"не\s*рол|не\s*зарол|не\s*раскат|"
+    r"проиграл\s*рол|рол+\w*\s*проигр|просра\w*\s*рол|слил\s*рол|"
+    r"игнор\w*\s*рол|рол+\w*\s*игнор|скип\w*\s*рол|рол+\w*\s*скип|"
+    r"забрал\s*тех|украл\s*тех|сел\s*без\s*рол|техник\w*\s*без|"
+    r"без\s*!?\s*roll|no\s*roll|didn.?t\s*roll|refuse\w*\s*roll|lost\s*roll|"
+    r"луз\s*рол|lose\s*roll"
     r")"
 )
 
@@ -574,9 +593,22 @@ class Automod:
         hist = [float(x) for x in (row.get(kind) or []) if now - float(x) <= REPEAT_WINDOW_SEC]
         return min(len(hist), len(LADDER_DAYS) - 1)
 
+    @staticmethod
+    def _is_roll_refusal_reason(reason: str) -> bool:
+        """Любая похожая формулировка отказа/проигрыша/игнора ролла."""
+        low = (reason or "").lower().strip()
+        if not low:
+            return False
+        if ROLL_REASON_RE.search(low):
+            return True
+        # «рол/roll» рядом с отказом/проигрышем в одной фразе
+        if _ROLL_STEM_RE.search(low) and _ROLL_REFUSE_CTX_RE.search(low):
+            return True
+        return False
+
     def _classify_reason(self, reason: str) -> str:
         low = (reason or "").lower()
-        if ROLL_REASON_RE.search(low):
+        if self._is_roll_refusal_reason(low):
             return "roll_vehicle"
         if re.search(r"(?i)\b(tk|тк|тим\s*кил|team\s*kill|тимкил|френдли)\b", low):
             return "tk"
