@@ -37,7 +37,7 @@ EN: fucker, shit, bitch, cunt, asshole, nigger, faggot, retard, whore, slut. Tra
 
 ## Гомофобия / hate (чат + !r причина)
 
-гей / gay / faggot, гомосек — Kick **говорящему** / репортеру (не цели !r).
+гей / gay / faggot, гомосек, педик, петух/петушара, **сын двух отцов/пап**, «два отца/папы» — Kick **говорящему** / репортеру (не цели !r).
 
 ---
 
