@@ -819,9 +819,14 @@ class Automod:
                 has_report=True,
             )
 
-        # TK report: if also ≥2 hits, escalate with ban allowed
+        # ТК + !r: достаточно 1 нока в окне (без репорта порог всё ещё ≥2)
         if cls == "tk" and target_steam:
-            self._maybe_tk_kick(target_steam, target_nick or target_steam, allow_ban=True)
+            self._maybe_tk_kick(
+                target_steam,
+                target_nick or target_steam,
+                allow_ban=True,
+                min_hits=1,
+            )
 
         # Toxic report → allow ban ladder on repeat
         if cls == "toxic" and target_steam:
@@ -926,23 +931,31 @@ class Automod:
             broadcast=f"{PREFIX}: Kick {name} — техника без ролла (п.11.4)",
         )
 
-    def _maybe_tk_kick(self, steam_id: str, name: str, allow_ban: bool) -> None:
+    def _maybe_tk_kick(
+        self,
+        steam_id: str,
+        name: str,
+        allow_ban: bool,
+        min_hits: int | None = None,
+    ) -> None:
+        need = TK_KICK_N if min_hits is None else max(1, int(min_hits))
         now = time.time()
         with self._lock:
             hits = [(t, v) for t, v in self._tk_hits.get(steam_id, []) if now - t <= TK_WINDOW_SEC]
             self._tk_hits[steam_id] = hits
             n = len(hits)
-        if n < TK_KICK_N:
+        if n < need:
             return
+        note = " + !r" if need < TK_KICK_N else ""
         self._punish(
             steam_id=steam_id,
             name=name,
             kind=KIND_TK,
-            reason=f"ТК ({n} своих ноков в логе)",
+            reason=f"ТК ({n} своих ноков в логе{note})",
             rule="§4 ТК",
-            evidence=f"n={n} window={TK_WINDOW_SEC}s",
+            evidence=f"n={n} window={TK_WINDOW_SEC}s min={need}",
             allow_ban=allow_ban,
-            broadcast=f"{PREFIX}: Kick {name} — ТК ({n} своих ноков в логе)",
+            broadcast=f"{PREFIX}: Kick {name} — ТК ({n} своих ноков{note})",
         )
 
     # ----- log tail (Wound / TK) ---------------------------------------------

@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-AGENT_VERSION = "2026-12-08-automod-glaz-v1.5"
+AGENT_VERSION = "2026-12-08-automod-glaz-v1.6"
 
 # Automod module lives next to this file on the game host (/home/squad/).
 _AGENT_DIR = Path(__file__).resolve().parent
@@ -655,10 +655,15 @@ def append_action(row: dict[str, Any]) -> None:
 
 
 def _resolve_nick_steam(key: str, nick: str) -> str:
-    """Best-effort Steam ID from recent ListPlayers cache / live query."""
+    """Best-effort Steam ID from recent ListPlayers cache / live query.
+
+    Tolerates typos: pumba≈pymba (edit distance).
+    """
     needle = (nick or "").strip().lower()
     if not needle:
         return ""
+    needle_plain = re.sub(r"^\[[^\]]+\]\s*", "", needle).strip()
+    needle_plain = re.sub(r"\s+", "", needle_plain)
     worker = WORKERS.get(key)
     if not worker:
         return ""
@@ -670,6 +675,28 @@ def _resolve_nick_steam(key: str, nick: str) -> str:
             blob = worker.submit(P1, lambda: source_rcon(key, "ListPlayers"), timeout=8)
         except Exception:
             blob = ""
+
+    def _ed(a: str, b: str, cap: int = 2) -> int:
+        if abs(len(a) - len(b)) > cap:
+            return cap + 1
+        if a == b:
+            return 0
+        prev = list(range(len(b) + 1))
+        for i, ca in enumerate(a, 1):
+            cur = [i]
+            for j, cb in enumerate(b, 1):
+                cur.append(
+                    min(
+                        cur[j - 1] + 1,
+                        prev[j] + 1,
+                        prev[j - 1] + (0 if ca == cb else 1),
+                    )
+                )
+            prev = cur
+        return prev[-1]
+
+    exact = ""
+    fuzzy = ""
     # ID: 12 | Online IDs: EOS: … steam: 7656… | Name: Foo | Team ID: 1 | ...
     for block in re.split(r"(?=-----|\nID:\s*\d+)", blob):
         if not block.strip():
@@ -679,9 +706,21 @@ def _resolve_nick_steam(key: str, nick: str) -> str:
         if not name_m or not steam_m:
             continue
         nm = name_m.group(1).strip().lower()
-        if nm == needle or needle in nm or nm in needle:
-            return steam_m.group(1)
-    return ""
+        plain = re.sub(r"^\[[^\]]+\]\s*", "", nm).strip()
+        plain = re.sub(r"\s+", "", plain)
+        sid = steam_m.group(1)
+        if nm == needle or needle in nm or nm in needle or plain == needle_plain:
+            exact = sid
+            break
+        if (
+            not fuzzy
+            and len(needle_plain) >= 4
+            and len(plain) >= 4
+            and abs(len(needle_plain) - len(plain)) <= 2
+            and _ed(needle_plain, plain, 2) <= 2
+        ):
+            fuzzy = sid
+    return exact or fuzzy
 
 
 # Исходящие жёлтые ответы: очередь на игрока — никто не теряется при пачке !пиво/!roll.
