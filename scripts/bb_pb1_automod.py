@@ -680,7 +680,7 @@ def mentions_online_player(
 _ROLL_STEM_RE = re.compile(r"(?i)(?:рол+\w*|!?\s*roll\w*)")
 _ROLL_REFUSE_CTX_RE = re.compile(
     r"(?i)(?:"
-    r"отказ|отказал|отказыва|"
+    r"отказ|отказал|отказыва|otkaz|"
     r"проигр|проигра|просра|слил|луз|lose|lost|defeat|"
     r"не\s*(?:хочет|хотел|кинул|бросил|сделал|выполнил|раскат|зарол)|"
     r"игнор|скип|skip|мимо|"
@@ -691,16 +691,17 @@ _ROLL_REFUSE_CTX_RE = re.compile(
 )
 ROLL_REASON_RE = re.compile(
     r"(?i)(?:"
-    # явные шаблоны
+    # явные шаблоны (кириллица + латиница/транслит)
     r"без\s*рол|"
     r"отказ\w*\s*(?:от\s*)?рол|"
     r"отказал\w*\s*(?:от\s*)?рол|"
+    r"otkaz\w*\s*(?:ot\s*)?roll|"
     r"не\s*(?:хочет|хотел|кинул|бросил|сделал|выполнил)\s*рол|"
     r"не\s*рол|не\s*зарол|не\s*раскат|"
     r"проиграл\s*рол|рол+\w*\s*проигр|просра\w*\s*рол|слил\s*рол|"
     r"игнор\w*\s*рол|рол+\w*\s*игнор|скип\w*\s*рол|рол+\w*\s*скип|"
     r"забрал\s*тех|украл\s*тех|сел\s*без\s*рол|техник\w*\s*без\s*рол|"
-    r"без\s*!?\s*roll|no\s*roll|didn.?t\s*roll|refuse\s*roll|lost\s*roll|"
+    r"без\s*!?\s*roll|no\s*roll|didn.?t\s*roll|refuse(?:\s+to)?\s*roll|lost\s*roll|"
     r"луз\s*рол|lose\s*roll"
     r")"
 )
@@ -1441,13 +1442,16 @@ class Automod:
                         break
         else:
             won = False
+            # Цель не роллилась, репортер роллился → отказ от ролла
+            if reporter_steam and any(sid == reporter_steam for sid, _t, _n in others):
+                lost_to_reporter = True
 
         # В технике без выигранного ролла — Kick.
-        # Или явно проиграл ролл репортеру (даже если уже вышел из техники).
+        # Или не роллился / проиграл репортеру (даже если уже вышел из техники).
         if won:
             return
         if not in_vehicle and not lost_to_reporter and my_rolls:
-            # роллился, не проиграл конкретно репортеру, не в технике — только warn репортеру уже был
+            # роллился, не проиграл конкретно репортеру, не в технике
             return
         if not in_vehicle and not my_rolls and not lost_to_reporter:
             return
@@ -1455,7 +1459,7 @@ class Automod:
         if not my_rolls:
             detail = "без ролла"
         elif lost_to_reporter or (my_rolls and not won):
-            detail = "проиграл ролл"
+            detail = "проиграл ролл" if my_rolls else "без ролла"
         else:
             detail = "без ролла"
         self._punish(

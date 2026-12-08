@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-AGENT_VERSION = "2026-12-08-automod-glaz-v3.5"
+AGENT_VERSION = "2026-12-08-automod-glaz-v3.6"
 
 # Automod module lives next to this file on the game host (/home/squad/).
 _AGENT_DIR = Path(__file__).resolve().parent
@@ -607,7 +607,8 @@ def _cmd_cooldown_clear(store: dict[str, float], steam_id: str) -> None:
 
 def _normalize_bang(text: str) -> str:
     raw = (text or "").strip()
-    raw = re.sub(r"^[!！]+", "!", raw)
+    # !roll и частый опечаточный .roll / ．roll
+    raw = re.sub(r"^[!！．.]+", "!", raw)
     return raw
 
 
