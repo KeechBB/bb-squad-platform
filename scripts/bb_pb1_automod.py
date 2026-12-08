@@ -1531,7 +1531,10 @@ class Automod:
             self._chat_frags[steam_id] = fr
             glued = re.sub(r"\s+", "", "".join(x for _, x in fr)).lower()
             spaced = " ".join(x for _, x in fr)
-        scan_blob = f"{raw}\n{spaced}\n{glued}"
+            # только короткие куски — иначе склеится мусор в ложный мат
+            short_glued = re.sub(
+                r"\s+", "", "".join(x for _, x in fr if len(x.strip()) <= 8)
+            ).lower()
 
         norm = _normalize_toxic(raw)
         norm_ph = _normalize_toxic(raw, phonetic=True)
@@ -1555,22 +1558,29 @@ class Automod:
         if not directed and mentions_online_player(raw, online_nicks, name):
             directed = True
         hate = bool(HATE_RE.search(raw) or HATE_RE.search(norm))
+        # п.4 только если админ/цмд рядом со слюром в одном сообщении / spaced,
+        # либо явный старт «админ»/«цмд» + хвост сосал (не любой старый «админ» в буфере)
         admin_hit = bool(
             ADMIN_DISCREDIT_RE.search(raw)
             or ADMIN_DISCREDIT_RE.search(norm)
             or ADMIN_DISCREDIT_RE.search(norm_ph)
-            or ADMIN_DISCREDIT_RE.search(scan_blob)
+            or ADMIN_DISCREDIT_RE.search(spaced)
             or ADMIN_DISCREDIT_RE.search(_normalize_toxic(spaced))
-            or (
-                # склейка «админ» + позже «сосал» / только «СОСАЛ» после админ-фрагмента
-                re.search(r"(?i)сос(?:ал|али|ать)", glued)
-                and any(
-                    re.search(r"(?i)админ|цмд|cmd", x) for _, x in fr
-                )
-            )
         )
-        hard = text_has_hard_insult(raw)
-        insult = text_has_insult(raw) or family or go_fuck or hard
+        if not admin_hit:
+            for i, (_, x) in enumerate(fr):
+                if not re.search(
+                    r"(?i)^(?:админ\w*|цмд|cmd)\s*[!?.]*$", (x or "").strip()
+                ):
+                    continue
+                tail = re.sub(r"\s+", "", "".join(y for _, y in fr[i : i + 6]))
+                if ADMIN_DISCREDIT_RE.search(tail):
+                    admin_hit = True
+                    break
+        # «со»+«сал» без админа — hard-оск, не п.4
+        split_sosal = bool(re.search(r"(?i)сос(?:ал\w*|али|ала)", short_glued))
+        hard = text_has_hard_insult(raw) or (split_sosal and not admin_hit)
+        insult = text_has_insult(raw) or family or go_fuck or hard or split_sosal
         # «ник + мат» без «ты» — всё равно в адрес
         if not directed and insult and mentions_online_player(raw, online_nicks, name):
             directed = True
