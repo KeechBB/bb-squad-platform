@@ -1447,7 +1447,7 @@ class Automod:
                 rule="§1 никнейм",
                 evidence=f"{evidence}; nick={name[:48]}",
                 allow_ban=False,
-                broadcast=f"{PREFIX}: Kick {name[:48]} — {NICK_BAN_MSG}",
+                broadcast=f"{PREFIX}: Auto-kick {name[:48]} — {NICK_BAN_MSG}",
             )
             if ok:
                 kicked += 1
@@ -1483,7 +1483,7 @@ class Automod:
             msg = _safe(f"{PREFIX}: бан {days}д {nick} — {reason}", 180)
             why = _safe(f"{PREFIX}: бан {days}д · {reason}", 100)
         else:
-            msg = _safe(broadcast or f"{PREFIX}: Kick {nick} — {reason}", 180)
+            msg = _safe(broadcast or f"{PREFIX}: Auto-kick {nick} — {reason}", 180)
             why = _safe(f"{PREFIX}: {reason}", 100)
 
         # Kick/ban FIRST, then yellow broadcast — otherwise announce steals RCON
@@ -1718,7 +1718,7 @@ class Automod:
             rule="§1 родня" if family else "§1 токсик",
             evidence=raw[:200],
             allow_ban=False,  # no report → kick only
-            broadcast=f"{PREFIX}: Kick {name} — {label}",
+            broadcast=f"{PREFIX}: Auto-kick {name} — {label}",
         )
 
     def on_roll(self, steam_id: str, name: str, n: int) -> None:
@@ -1793,7 +1793,7 @@ class Automod:
                     rule="§1 токсик",
                     evidence=f"!r {target_nick} {reason}"[:200],
                     allow_ban=False,
-                    broadcast=f"{PREFIX}: Kick {by_name} — оскорбление в !r",
+                    broadcast=f"{PREFIX}: Auto-kick {by_name} — оскорбление в !r",
                 )
             self._append_log(
                 {
@@ -1903,7 +1903,7 @@ class Automod:
                 broadcast=(
                     f"{PREFIX}: бан {target_nick} — оскорбление (повтор)"
                     if allow_ban
-                    else f"{PREFIX}: Kick {target_nick} — оскорбление (!r)"
+                    else f"{PREFIX}: Auto-kick {target_nick} — оскорбление (!r)"
                 ),
             )
 
@@ -1979,7 +1979,7 @@ class Automod:
         allow_ban = step > 0
         why = CLUSTER_LABEL.get(tag, "кластер жалоб")
         if step == 0:
-            label = f"Kick {target_nick}"
+            label = f"Auto-kick {target_nick}"
         else:
             label = f"бан {LADDER_DAYS[min(step, 3)]}д {target_nick}"
         self._punish(
@@ -2120,7 +2120,7 @@ class Automod:
                 f"lost_to_reporter={lost_to_reporter}; {reason[:100]}"
             ),
             allow_ban=False,
-            broadcast=f"{PREFIX}: Kick {name} — техника без ролла (п.11.4)",
+            broadcast=f"{PREFIX}: Auto-kick {name} — техника без ролла (п.11.4)",
         )
 
     def _maybe_tk_kick(
@@ -2160,7 +2160,7 @@ class Automod:
                 rule="§4 ТК",
                 evidence=evidence,
                 allow_ban=allow_ban,
-                broadcast=f"{PREFIX}: Kick {name} — ТК ({n_all} своих ноков{note})",
+                broadcast=f"{PREFIX}: Auto-kick {name} — ТК ({n_all} своих ноков{note})",
             )
             return
 
@@ -2187,7 +2187,7 @@ class Automod:
             rule="§4 ТК",
             evidence=evidence,
             allow_ban=allow_ban,
-            broadcast=f"{PREFIX}: Kick {name} — ТК ({n} своих ноков{note})",
+            broadcast=f"{PREFIX}: Auto-kick {name} — ТК ({n} своих ноков{note})",
         )
 
     # ----- log tail (Wound / TK) ---------------------------------------------
