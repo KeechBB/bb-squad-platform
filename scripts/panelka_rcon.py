@@ -3765,8 +3765,75 @@ def mod_remove(key: str, raw: str) -> dict:
     return ssh_job({"op": "mod-remove", "key": key, "modId": mid}, timeout=40)
 
 
+def ensure_pb1_seed_after_restart(
+    layer: str = "",
+    wait_sec: float = 180.0,
+) -> dict:
+    """Canon: after any PB1 restart put a Seed-mode map (see pb1-restart-seed.mdc)."""
+    deadline = time.time() + max(30.0, float(wait_sec))
+    ready = False
+    last_err = ""
+    while time.time() < deadline:
+        try:
+            out = ssh_job(
+                {"op": "cmd", "key": "PB1", "command": "ShowCurrentMap"},
+                timeout=25,
+            )
+            if out.get("ok") and str(out.get("text") or "").strip():
+                ready = True
+                break
+            last_err = str(out.get("error") or out.get("text") or "empty")
+        except Exception as exc:
+            last_err = str(exc)
+        time.sleep(5)
+    if not ready:
+        return {"ok": False, "error": f"RCON not ready: {last_err}"}
+
+    chosen = (layer or "").strip()
+    if not chosen or not re.fullmatch(r"[A-Za-z0-9_]+", chosen):
+        chosen = "Sanxian_Seed_v1"
+        try:
+            layers = ssh_job({"op": "layers"}, timeout=60)
+            text = str(layers.get("text") or "")
+            seeds = sorted(
+                {
+                    m.group(0)
+                    for m in re.finditer(
+                        r"\b[A-Za-z0-9]+(?:_[A-Za-z0-9]+)*_Seed_v\d+\b", text
+                    )
+                }
+            )
+            if seeds:
+                chosen = (
+                    "Sanxian_Seed_v1"
+                    if "Sanxian_Seed_v1" in seeds
+                    else seeds[0]
+                )
+        except Exception:
+            pass
+
+    try:
+        ch = command("PB1", "change-now", chosen, "")
+    except Exception as exc:
+        ch = {"ok": False, "error": str(exc)}
+    if isinstance(ch, dict):
+        ch = dict(ch)
+        ch["layer"] = chosen
+        return ch
+    return {"ok": False, "error": "bad change reply", "layer": chosen}
+
+
 def server_restart(key: str) -> dict:
-    return ssh_job({"op": "server-restart", "key": key}, timeout=90)
+    result = ssh_job({"op": "server-restart", "key": key}, timeout=90)
+    # PB1: always land on Seed after process restart
+    if key == "PB1" and isinstance(result, dict) and result.get("ok"):
+        try:
+            seed = ensure_pb1_seed_after_restart()
+        except Exception as exc:
+            seed = {"ok": False, "error": str(exc)}
+        result = dict(result)
+        result["seed"] = seed
+    return result
 
 
 def vips_list() -> dict:

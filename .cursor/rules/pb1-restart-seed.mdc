@@ -1,0 +1,17 @@
+---
+description: После рестарта PB1 всегда ставить карту режима SEED
+alwaysApply: true
+---
+
+# PB1 · после рестарта → SEED
+
+После **любого** рестарта PB1 / TPUB1 (ручной, watchdog, update, краш-recovery):
+
+1. Дождаться, пока RCON снова отвечает (`ShowCurrentMap` / `ShowServerInfo`).
+2. Сразу поставить **любую карту режима SEED** (`AdminChangeLayer` / panelka `change-now`).
+3. Предпочтение: `Sanxian_Seed_v1`, иначе первая `*_Seed_v*` из `ListLayers`.
+
+Не оставлять PB1 на AAS/RAAS/Invasion сразу после рестарта — сначала SEED.
+
+Скрипт-пример: `platform/scripts/_tmp_pb1_restart_seed.py`.
+Хелпер: `panelka_rcon.ensure_pb1_seed_after_restart`.
