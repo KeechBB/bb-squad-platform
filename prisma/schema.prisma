@@ -129,6 +129,7 @@ model User {
   authoredProfileMail        ProfileMail[] @relation("ProfileMailAuthor")
   profileMail                ProfileMailRecipient[]
   tournamentBets             TournamentBet[]
+  pcSurvey                   PcSurvey?
   factionMembership          FactionMember?
   factionInvitesReceived     FactionInvite[] @relation("FactionInvitee")
   factionInvitesSent         FactionInvite[] @relation("FactionInviter")
@@ -2048,6 +2049,25 @@ model BankCredit {
   @@index([status, createdAt])
   @@index([userId, createdAt])
   @@index([status, nextDueAt])
+}
+
+/// Анкета ПК игрока BlackBerry (CPU / GPU / FPS / RAM / join / часы SQ).
+model PcSurvey {
+  id            String   @id @default(cuid())
+  userId        String   @unique
+  cpu           String
+  gpu           String
+  fpsApprox     String
+  ramAmount     String
+  ramType       String
+  joinedClanYm  String
+  squadHours    String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([updatedAt])
 }
 
 /// Прогноз на турнир. Один бланк на игрока. Верный ответ = 100 BB Points.
