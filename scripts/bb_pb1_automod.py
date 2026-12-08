@@ -201,7 +201,7 @@ HARD_INSULT_STEMS = (
     "кончен",
     "урод",
     "уродин",
-    "ебан",
+    # не «ебан» целиком — иначе «ебанул»(=убил) ловится как hard
     "ебаной",
     "ебаная",
     "еблан",
@@ -611,6 +611,32 @@ def is_mat_praise(text: str) -> bool:
     ):
         return False
     return True
+
+
+# «я тебя ебанул» / «когда ебанул» = убил в игре (сленг), не секс-оск
+_COMBAT_KILL_SLANG_RE = re.compile(
+    r"(?i)(?:"
+    r"(?:я\s+)?(?:тебя|его|её|ее|их)\s+ебанул\w*|"
+    r"ебанул\w*\s+(?:тебя|его|её|ее|их)|"
+    r"когда\s+(?:я\s+)?(?:тебя|его|её|ее)?\s*ебанул\w*|"
+    r"ебанул\w*[^\n]{0,32}?(?:в\s+чат|писал\w*|убил\w*|нокнул\w*|killed)|"
+    r"(?:в\s+чат|писал\w*|убил\w*|нокнул\w*)[^\n]{0,32}?ебанул\w*"
+    r")"
+)
+_COMBAT_KILL_BLOCK_RE = re.compile(
+    r"(?i)(?:хуе?сос|хуйло|пид[ао]?р|шлюх|мудак|чмо\b|дебил|уебок|"
+    r"выбляд|пиздабол|пиздун|гандон|тварь|падл|еблан)"
+)
+
+
+def is_combat_kill_slang(text: str) -> bool:
+    """Игровой сленг «ебанул» = убил. Не Kick."""
+    raw = (text or "").strip()
+    if not raw:
+        return False
+    if _COMBAT_KILL_BLOCK_RE.search(raw):
+        return False
+    return bool(_COMBAT_KILL_SLANG_RE.search(raw))
 
 
 _TRANSLIT_CHUNKS = (
@@ -2353,21 +2379,30 @@ class Automod:
         # «ник + мат» без «ты» — всё равно в адрес
         if not directed and insult and mentions_online_player(raw, online_nicks, name):
             directed = True
-        # «ебаный миномёт» — нытьё; «ебаный гений» — похвала. Не Kick.
+        # «ебаный миномёт» — нытьё; «ебаный гений» — похвала;
+        # «я тебя ебанул» — убил в игре. Не Kick.
+        combat_slang = is_combat_kill_slang(raw)
         if (
-            (is_game_vent_complaint(raw) or is_mat_praise(raw))
+            (is_game_vent_complaint(raw) or is_mat_praise(raw) or combat_slang)
             and not family
             and not hate
             and not admin_hit
             and not go_fuck
-            and not mentions_online_player(raw, online_nicks, name)
+            and (
+                combat_slang
+                or not mentions_online_player(raw, online_nicks, name)
+            )
         ):
             self._append_log(
                 {
                     "event": (
-                        "chat_mat_praise_skip"
-                        if is_mat_praise(raw)
-                        else "chat_game_vent_skip"
+                        "chat_combat_slang_skip"
+                        if combat_slang
+                        else (
+                            "chat_mat_praise_skip"
+                            if is_mat_praise(raw)
+                            else "chat_game_vent_skip"
+                        )
                     ),
                     "steamId": steam_id,
                     "name": (name or "")[:48],
