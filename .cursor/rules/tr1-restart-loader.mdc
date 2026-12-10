@@ -1,0 +1,13 @@
+---
+description: После рестарта TR1–TR5 всегда ставить ModLoader_v1
+alwaysApply: true
+---
+
+# TR1–TR5 · после рестарта → ModLoader_v1
+
+После **любого** рестарта TR1–TR5 (панелька, multi-restart, watchdog, update):
+
+1. Дождаться, пока RCON снова отвечает (`ShowCurrentMap`).
+2. Сразу поставить **ModLoader_v1** (`AdminChangeLayer` / panelka `change-now`).
+
+Хелпер: `panelka_rcon.ensure_tr_loader_after_restart` (вызывается из `server_restart` / `server_restart_multi`). Legacy alias: `ensure_tr1_loader_after_restart`.

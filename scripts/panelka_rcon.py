@@ -77,6 +77,10 @@ DEFAULT_LAYER_AFTER_RESTART = {
     "PB1": "SEED",  # any *_Seed_v* (prefer Sanxian_Seed_v1)
     "PB2": "SEED",
     "TR1": "ModLoader_v1",
+    "TR2": "ModLoader_v1",
+    "TR3": "ModLoader_v1",
+    "TR4": "ModLoader_v1",
+    "TR5": "ModLoader_v1",
 }
 
 
@@ -3699,7 +3703,7 @@ def server_update(key: str, target_build_id: str = "") -> dict:
         result = dict(result)
         if key in ("PB1", "PB2"):
             tip = "После старта: любая Seed-карта (ModLoader на паблике не нужен)."
-        elif key == "TR1":
+        elif key in ("TR1", "TR2", "TR3", "TR4", "TR5"):
             tip = "После старта: ModLoader_v1."
         else:
             tip = "После старта проверь карту в панели."
@@ -3753,7 +3757,7 @@ def server_update_multi(keys: list[str]) -> dict:
 
 
 def _maybe_apply_default_after_update(key: str, result: dict) -> dict:
-    """Once steamcmd finishes and process is up — Seed on PB, ModLoader on TR1."""
+    """Once steamcmd finishes and process is up — Seed on PB, ModLoader on TR1–TR5."""
     if not result.get("ok") or not result.get("done"):
         return result
     if key not in DEFAULT_LAYER_AFTER_RESTART:
@@ -4917,12 +4921,16 @@ def ensure_pb1_seed_after_restart(
     return {"ok": False, "error": "bad change reply", "layer": chosen}
 
 
-def ensure_tr1_loader_after_restart(
+def ensure_tr_loader_after_restart(
+    key: str = "TR1",
     layer: str = "ModLoader_v1",
     wait_sec: float = 180.0,
 ) -> dict:
-    """Canon: after any TR1 restart put ModLoader_v1 (HitZone / stats init)."""
-    ready = _wait_rcon_ready("TR1", wait_sec=wait_sec)
+    """Canon: after any TR1–TR5 restart put ModLoader_v1 (HitZone / stats init)."""
+    key = str(key or "").strip().upper()
+    if key not in ("TR1", "TR2", "TR3", "TR4", "TR5"):
+        return {"ok": False, "error": f"not a TR server: {key}"}
+    ready = _wait_rcon_ready(key, wait_sec=wait_sec)
     if not ready.get("ok"):
         return ready
 
@@ -4930,22 +4938,32 @@ def ensure_tr1_loader_after_restart(
     if not LAYER_ID_RE.fullmatch(chosen):
         chosen = "ModLoader_v1"
     try:
-        ch = command("TR1", "change-now", chosen, "")
+        ch = command(key, "change-now", chosen, "")
     except Exception as exc:
         ch = {"ok": False, "error": str(exc)}
     if isinstance(ch, dict):
         ch = dict(ch)
         ch["layer"] = chosen
+        ch["key"] = key
         return ch
-    return {"ok": False, "error": "bad change reply", "layer": chosen}
+    return {"ok": False, "error": "bad change reply", "layer": chosen, "key": key}
+
+
+def ensure_tr1_loader_after_restart(
+    layer: str = "ModLoader_v1",
+    wait_sec: float = 180.0,
+) -> dict:
+    """Legacy alias — TR1 only."""
+    return ensure_tr_loader_after_restart(key="TR1", layer=layer, wait_sec=wait_sec)
 
 
 def ensure_default_layer_after_restart(key: str) -> dict | None:
     """Apply post-restart default map for servers that have one."""
+    key = str(key or "").strip().upper()
     if key in ("PB1", "PB2"):
         return ensure_pb1_seed_after_restart(key=key)
-    if key == "TR1":
-        return ensure_tr1_loader_after_restart()
+    if key in ("TR1", "TR2", "TR3", "TR4", "TR5"):
+        return ensure_tr_loader_after_restart(key=key)
     return None
 
 
@@ -4970,7 +4988,7 @@ def server_restart(key: str, ensure_default: bool = True) -> dict:
 
 
 def server_restart_multi(keys: list[str]) -> dict:
-    """Restart selected servers; PB1/PB2→SEED, TR1→ModLoader_v1 after process up."""
+    """Restart selected servers; PB1/PB2→SEED, TR1–TR5→ModLoader_v1 after process up."""
     ordered: list[str] = []
     seen: set[str] = set()
     for raw in keys:

@@ -221,17 +221,34 @@ type LeaveRow = {
 type AdminPanelkaProps = {
   backHref?: string;
   backLabel?: string;
+  /** null = все сервера; иначе только эти ключи (TRAINING_MOD → TR2–TR5) */
+  allowedKeys?: string[] | null;
 };
 
 export function AdminPanelka({
   backHref = "/admin",
   backLabel = "К админке",
+  allowedKeys = null,
 }: AdminPanelkaProps = {}) {
+  const visibleKeys = useMemo(
+    () =>
+      allowedKeys?.length
+        ? RESTART_KEYS.filter((k) => allowedKeys.includes(k))
+        : [...RESTART_KEYS],
+    [allowedKeys]
+  );
+  const trainingOnly = Boolean(allowedKeys?.length);
   const initialPlace = useMemo(() => readPanelkaPlace(), []);
-  const [servers, setServers] = useState<PanelkaServer[]>(() => placeholderServers());
+  const [servers, setServers] = useState<PanelkaServer[]>(() =>
+    placeholderServers(visibleKeys)
+  );
   const [loadedKeys, setLoadedKeys] = useState<Record<string, boolean>>({});
   const [loadError, setLoadError] = useState("");
-  const [selected, setSelected] = useState<string>(() => initialPlace.selected);
+  const [selected, setSelected] = useState<string>(() => {
+    const want = initialPlace.selected;
+    if (visibleKeys.includes(want as (typeof RESTART_KEYS)[number])) return want;
+    return visibleKeys[0] || "TR2";
+  });
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState("");
   const [teams, setTeams] = useState<RosterTeam[]>([]);
@@ -240,11 +257,11 @@ export function AdminPanelka({
   const [mapOpen, setMapOpen] = useState(false);
   const [restartPickOpen, setRestartPickOpen] = useState(false);
   const [restartKeys, setRestartKeys] = useState<Record<string, boolean>>(() =>
-    Object.fromEntries(RESTART_KEYS.map((k) => [k, true]))
+    Object.fromEntries(visibleKeys.map((k) => [k, true]))
   );
   const [updatePickOpen, setUpdatePickOpen] = useState(false);
   const [updateKeys, setUpdateKeys] = useState<Record<string, boolean>>(() =>
-    Object.fromEntries(RESTART_KEYS.map((k) => [k, false]))
+    Object.fromEntries(visibleKeys.map((k) => [k, false]))
   );
   const [updatingKeys, setUpdatingKeys] = useState<string[]>([]);
   const [updateProgress, setUpdateProgress] = useState<Record<string, PanelkaUpdateProgress>>(
@@ -286,23 +303,29 @@ export function AdminPanelka({
   const chatRef = useRef<HTMLDivElement>(null);
   const rosterRef = useRef<HTMLDivElement>(null);
 
-  const mergeServer = useCallback((row: PanelkaServer) => {
-    setServers((prev) => {
-      const base = prev.length ? prev : placeholderServers();
-      return base.map((s) => (s.key === row.key ? { ...s, ...row } : s));
-    });
-    setLoadedKeys((prev) => ({ ...prev, [row.key]: true }));
-    try {
-      const raw = localStorage.getItem("panelka-status-v1");
-      const saved = raw ? (JSON.parse(raw) as PanelkaServer[]) : placeholderServers();
-      const next = (Array.isArray(saved) && saved.length ? saved : placeholderServers()).map((s) =>
-        s.key === row.key ? { ...s, ...row } : s
-      );
-      localStorage.setItem("panelka-status-v1", JSON.stringify(next));
-    } catch {
-      /* ignore */
-    }
-  }, []);
+  const mergeServer = useCallback(
+    (row: PanelkaServer) => {
+      if (!visibleKeys.includes(row.key as (typeof RESTART_KEYS)[number])) return;
+      setServers((prev) => {
+        const base = prev.length ? prev : placeholderServers(visibleKeys);
+        return base.map((s) => (s.key === row.key ? { ...s, ...row } : s));
+      });
+      setLoadedKeys((prev) => ({ ...prev, [row.key]: true }));
+      try {
+        const raw = localStorage.getItem("panelka-status-v1");
+        const saved = raw
+          ? (JSON.parse(raw) as PanelkaServer[])
+          : placeholderServers(visibleKeys);
+        const next = (
+          Array.isArray(saved) && saved.length ? saved : placeholderServers(visibleKeys)
+        ).map((s) => (s.key === row.key ? { ...s, ...row } : s));
+        localStorage.setItem("panelka-status-v1", JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+    },
+    [visibleKeys]
+  );
 
   const refreshOne = useCallback(
     async (key: string) => {
@@ -432,7 +455,7 @@ export function AdminPanelka({
       setGameVersions(data);
       // Pre-check outdated servers for the update picker.
       const next: Record<string, boolean> = {};
-      for (const k of RESTART_KEYS) {
+      for (const k of visibleKeys) {
         const row = (data.servers || []).find((s) => s.key === k);
         next[k] = Boolean(row?.stale);
       }
@@ -440,7 +463,7 @@ export function AdminPanelka({
     } catch {
       setGameVersions({ ok: false, error: "нет связи", servers: [], anyStale: false });
     }
-  }, []);
+  }, [visibleKeys]);
 
   // No auto status/roster for all servers — only after click on a card.
   useEffect(() => {
@@ -448,23 +471,33 @@ export function AdminPanelka({
       const raw = localStorage.getItem("panelka-status-v1");
       const saved = raw ? (JSON.parse(raw) as PanelkaServer[]) : null;
       if (Array.isArray(saved) && saved.length) {
-        setServers(placeholderServers().map((ph) => {
-          const hit = saved.find((s) => s.key === ph.key);
-          return hit && hit.map && hit.map !== "нажми" ? { ...ph, ...hit } : ph;
-        }));
+        setServers(
+          placeholderServers(visibleKeys).map((ph) => {
+            const hit = saved.find((s) => s.key === ph.key);
+            return hit && hit.map && hit.map !== "нажми" ? { ...ph, ...hit } : ph;
+          })
+        );
         const marks: Record<string, boolean> = {};
         for (const row of saved) {
-          if (row?.key && row.map && row.map !== "нажми" && row.map !== "читаю…") {
+          if (
+            row?.key &&
+            visibleKeys.includes(row.key as (typeof RESTART_KEYS)[number]) &&
+            row.map &&
+            row.map !== "нажми" &&
+            row.map !== "читаю…"
+          ) {
             marks[row.key] = true;
           }
         }
         setLoadedKeys(marks);
+      } else {
+        setServers(placeholderServers(visibleKeys));
       }
     } catch {
-      /* ignore */
+      setServers(placeholderServers(visibleKeys));
     }
     void loadGameVersions();
-  }, [loadGameVersions]);
+  }, [loadGameVersions, visibleKeys]);
 
   // SteamCMD update: poll % + ETA while download/start runs.
   useEffect(() => {
@@ -702,12 +735,12 @@ export function AdminPanelka({
   }
 
   async function sendMultiRestart() {
-    const keys = RESTART_KEYS.filter((k) => restartKeys[k]);
+    const keys = visibleKeys.filter((k) => restartKeys[k]);
     if (keys.length < 1 || busy) return;
     const label = keys.join(", ");
     if (
       !window.confirm(
-        `Полный рестарт: ${label}?\nКикнет игроков на выбранных серверах.\nPB1/PB2 → SEED, TR1 → ModLoader_v1.`
+        `Полный рестарт: ${label}?\nКикнет игроков на выбранных серверах.\nPB1/PB2 → SEED, TR1–TR5 → ModLoader_v1.`
       )
     ) {
       return;
@@ -739,7 +772,7 @@ export function AdminPanelka({
   }
 
   async function sendMultiUpdate() {
-    const keys = RESTART_KEYS.filter((k) => updateKeys[k]);
+    const keys = visibleKeys.filter((k) => updateKeys[k]);
     if (keys.length < 1 || busy) return;
     const steam = gameVersions?.steamBuildId || "?";
     const label = keys
@@ -750,7 +783,7 @@ export function AdminPanelka({
       .join(", ");
     if (
       !window.confirm(
-        `Обновить Squad DS на: ${label}?\nКикнет игроков. SteamCMD качает билд — прогресс % будет в панели.\nPB1/PB2 после старта → Seed-карта (ModLoader на паблике не нужен).\nTR1 → ModLoader_v1.`
+        `Обновить Squad DS на: ${label}?\nКикнет игроков. SteamCMD качает билд — прогресс % будет в панели.\nPB1/PB2 после старта → Seed-карта (ModLoader на паблике не нужен).\nTR1–TR5 → ModLoader_v1.`
       )
     ) {
       return;
@@ -876,7 +909,9 @@ export function AdminPanelka({
           <p className="eyebrow">админ</p>
           <h1>Панель серверов</h1>
           <p className="lead">
-            TR1–TR5 и PB1/PB2. Карта, фракции, моды, рестарт.
+            {trainingOnly
+              ? "Только TR2–TR5. Карта, фракции, моды, рестарт. Паблик недоступен."
+              : "TR1–TR5 и PB1/PB2. Карта, фракции, моды, рестарт."}
           </p>
         </div>
         <a className="panelka-back" href={backHref}>
@@ -902,11 +937,12 @@ export function AdminPanelka({
         {restartPickOpen ? (
           <div className="panelka-restart-pick panelka-restart-pick--top">
             <p className="panelka-restart-hint">
-              Отметь сервера и жми «Перезагрузить». PB1/PB2 после рестарта → Seed-карта
-              (ModLoader на паблике не нужен), TR1 → ModLoader_v1.
+              {trainingOnly
+                ? "Только TR2–TR5. Отметь сервера и жми «Перезагрузить»."
+                : "Отметь сервера и жми «Перезагрузить». PB1/PB2 после рестарта → Seed-карта (ModLoader на паблике не нужен), TR1–TR5 → ModLoader_v1."}
             </p>
             <div className="panelka-restart-keys">
-              {RESTART_KEYS.map((k) => (
+              {visibleKeys.map((k) => (
                 <label key={k} className={restartKeys[k] ? "is-on" : ""}>
                   <input
                     type="checkbox"
@@ -925,7 +961,7 @@ export function AdminPanelka({
                 type="button"
                 disabled={Boolean(busy)}
                 onClick={() =>
-                  setRestartKeys(Object.fromEntries(RESTART_KEYS.map((k) => [k, true])))
+                  setRestartKeys(Object.fromEntries(visibleKeys.map((k) => [k, true])))
                 }
               >
                 Все
@@ -934,7 +970,7 @@ export function AdminPanelka({
                 type="button"
                 disabled={Boolean(busy)}
                 onClick={() =>
-                  setRestartKeys(Object.fromEntries(RESTART_KEYS.map((k) => [k, false])))
+                  setRestartKeys(Object.fromEntries(visibleKeys.map((k) => [k, false])))
                 }
               >
                 Снять
@@ -942,12 +978,12 @@ export function AdminPanelka({
               <button
                 type="button"
                 className="panelka-restart-go"
-                disabled={Boolean(busy) || !RESTART_KEYS.some((k) => restartKeys[k])}
+                disabled={Boolean(busy) || !visibleKeys.some((k) => restartKeys[k])}
                 onClick={() => void sendMultiRestart()}
               >
                 {busy === "server-restart-multi"
                   ? "Рестартую…"
-                  : `Перезагрузить (${RESTART_KEYS.filter((k) => restartKeys[k]).length})`}
+                  : `Перезагрузить (${visibleKeys.filter((k) => restartKeys[k]).length})`}
               </button>
             </div>
           </div>
@@ -963,7 +999,11 @@ export function AdminPanelka({
             {gameVersions?.appId ? ` · app ${gameVersions.appId}` : ""}
           </span>
           <span className="panelka-update-servers">
-            {(gameVersions?.servers || RESTART_KEYS.map((k) => ({ key: k }))).map((row) => {
+            {(gameVersions?.servers || visibleKeys.map((k) => ({ key: k })))
+              .filter((row) =>
+                visibleKeys.includes(row.key as (typeof RESTART_KEYS)[number])
+              )
+              .map((row) => {
               const stale = Boolean((row as { stale?: boolean }).stale);
               const bid = (row as { buildId?: string | null }).buildId;
               return (
@@ -1057,10 +1097,10 @@ export function AdminPanelka({
           <div className="panelka-restart-pick panelka-update-pick">
             <p className="panelka-restart-hint">
               SteamCMD скачает новый билд и перезапустит выбранные сервера. Кикнет игроков.
-              PB1/PB2 → Seed (без ModLoader). TR1 → ModLoader_v1. Прогресс % и ETA — выше.
+              PB1/PB2 → Seed (без ModLoader). TR1–TR5 → ModLoader_v1. Прогресс % и ETA — выше.
             </p>
             <div className="panelka-restart-keys">
-              {RESTART_KEYS.map((k) => {
+              {visibleKeys.map((k) => {
                 const row = (gameVersions?.servers || []).find((s) => s.key === k);
                 const stale = Boolean(row?.stale);
                 return (
@@ -1092,7 +1132,7 @@ export function AdminPanelka({
                 onClick={() =>
                   setUpdateKeys(
                     Object.fromEntries(
-                      RESTART_KEYS.map((k) => {
+                      visibleKeys.map((k) => {
                         const row = (gameVersions?.servers || []).find((s) => s.key === k);
                         return [k, Boolean(row?.stale)];
                       })
@@ -1106,7 +1146,7 @@ export function AdminPanelka({
                 type="button"
                 disabled={Boolean(busy)}
                 onClick={() =>
-                  setUpdateKeys(Object.fromEntries(RESTART_KEYS.map((k) => [k, true])))
+                  setUpdateKeys(Object.fromEntries(visibleKeys.map((k) => [k, true])))
                 }
               >
                 Все
@@ -1115,7 +1155,7 @@ export function AdminPanelka({
                 type="button"
                 disabled={Boolean(busy)}
                 onClick={() =>
-                  setUpdateKeys(Object.fromEntries(RESTART_KEYS.map((k) => [k, false])))
+                  setUpdateKeys(Object.fromEntries(visibleKeys.map((k) => [k, false])))
                 }
               >
                 Снять
@@ -1126,13 +1166,13 @@ export function AdminPanelka({
                 disabled={
                   Boolean(busy) ||
                   updatingKeys.length > 0 ||
-                  !RESTART_KEYS.some((k) => updateKeys[k])
+                  !visibleKeys.some((k) => updateKeys[k])
                 }
                 onClick={() => void sendMultiUpdate()}
               >
                 {busy === "server-update-multi" || updatingKeys.length > 0
                   ? "Обновляю…"
-                  : `Обновить (${RESTART_KEYS.filter((k) => updateKeys[k]).length})`}
+                  : `Обновить (${visibleKeys.filter((k) => updateKeys[k]).length})`}
               </button>
               <button type="button" disabled={Boolean(busy)} onClick={() => void loadGameVersions()}>
                 Проверить снова
@@ -1256,7 +1296,7 @@ export function AdminPanelka({
                       `Полный рестарт сервера ${current.key}?\nКикнет всех игроков. Нужен после установки/обновления модов.` +
                         (current.key === "PB1" || current.key === "PB2"
                           ? "\nПосле рестарта → SEED."
-                          : current.key === "TR1"
+                          : /^TR[1-5]$/.test(current.key)
                             ? "\nПосле рестарта → ModLoader_v1."
                             : "")
                     )
@@ -1804,6 +1844,7 @@ export function AdminPanelka({
           serverKey={selected}
           player={modPlayer}
           busy={Boolean(busy)}
+          trainCameraOnly={trainingOnly}
           onClose={() => setModPlayer(null)}
           onAction={async (action, payload) => {
             const ok = await send(action, {
@@ -2072,12 +2113,14 @@ export function PlayerModModal({
   serverKey,
   player,
   busy,
+  trainCameraOnly = false,
   onClose,
   onAction,
 }: {
   serverKey: string;
   player: RosterPerson;
   busy: boolean;
+  trainCameraOnly?: boolean;
   onClose: () => void;
   onAction: (
     action: "team" | "kick" | "ban" | "unsquad" | "warn" | "camera-add",
@@ -2107,7 +2150,13 @@ export function PlayerModModal({
   const [banAmount, setBanAmount] = useState("1");
   const [warnText, setWarnText] = useState("");
   const [cameraScope, setCameraScope] = useState<"train" | "public" | "full" | "">(
-    /^TR\d$/i.test(serverKey) ? "train" : /^PB\d$/i.test(serverKey) ? "public" : ""
+    trainCameraOnly
+      ? "train"
+      : /^TR\d$/i.test(serverKey)
+        ? "train"
+        : /^PB\d$/i.test(serverKey)
+          ? "public"
+          : ""
   );
   const [actionNotice, setActionNotice] = useState("");
   const [hasCamera, setHasCamera] = useState(false);
@@ -2906,43 +2955,52 @@ export function PlayerModModal({
             {pending === "camera" ? (
               <div>
                 <p>
-                  Выдать камеру <b>{player.name}</b> — куда?
+                  Выдать камеру <b>{player.name}</b>
+                  {trainCameraOnly ? " на тренировочные?" : " — куда?"}
                 </p>
-                <div className="panelka-confirm" style={{ marginBottom: 8 }}>
-                  <button
-                    type="button"
-                    className={cameraScope === "full" ? "is-on" : ""}
-                    disabled={busy}
-                    onClick={() => setCameraScope("full")}
-                  >
-                    Фул (TR+PB)
-                  </button>
-                  <button
-                    type="button"
-                    className={cameraScope === "train" ? "is-on" : ""}
-                    disabled={busy}
-                    onClick={() => setCameraScope("train")}
-                  >
-                    Тренировочные (TR1–TR5)
-                  </button>
-                  <button
-                    type="button"
-                    className={cameraScope === "public" ? "is-on" : ""}
-                    disabled={busy}
-                    onClick={() => setCameraScope("public")}
-                  >
-                    Паблик (PB1, PB2)
-                  </button>
-                </div>
-                <p className="muted" style={{ margin: 0 }}>
-                  {cameraScope === "full"
-                    ? "TR1–TR5 и PB1/PB2 сразу."
-                    : cameraScope === "train"
-                      ? "Запись в Admins.cfg всех TR1–TR5."
-                      : cameraScope === "public"
-                        ? "Запись в общий Admins.cfg PB1/PB2 (держит после синка Sqstat)."
-                        : "Сначала выбери группу серверов."}
-                </p>
+                {trainCameraOnly ? (
+                  <p className="muted" style={{ margin: 0 }}>
+                    Только TR (камера на тренировочных). Паблик недоступен.
+                  </p>
+                ) : (
+                  <>
+                    <div className="panelka-confirm" style={{ marginBottom: 8 }}>
+                      <button
+                        type="button"
+                        className={cameraScope === "full" ? "is-on" : ""}
+                        disabled={busy}
+                        onClick={() => setCameraScope("full")}
+                      >
+                        Фул (TR+PB)
+                      </button>
+                      <button
+                        type="button"
+                        className={cameraScope === "train" ? "is-on" : ""}
+                        disabled={busy}
+                        onClick={() => setCameraScope("train")}
+                      >
+                        Тренировочные (TR1–TR5)
+                      </button>
+                      <button
+                        type="button"
+                        className={cameraScope === "public" ? "is-on" : ""}
+                        disabled={busy}
+                        onClick={() => setCameraScope("public")}
+                      >
+                        Паблик (PB1, PB2)
+                      </button>
+                    </div>
+                    <p className="muted" style={{ margin: 0 }}>
+                      {cameraScope === "full"
+                        ? "TR1–TR5 и PB1/PB2 сразу."
+                        : cameraScope === "train"
+                          ? "Запись в Admins.cfg всех TR1–TR5."
+                          : cameraScope === "public"
+                            ? "Запись в общий Admins.cfg PB1/PB2 (держит после синка Sqstat)."
+                            : "Сначала выбери группу серверов."}
+                    </p>
+                  </>
+                )}
               </div>
             ) : null}
             {pending === "warn" ? (
@@ -3331,8 +3389,10 @@ function formatUptimeSec(sec: number | null | undefined): string {
   return `после рестарта ${s}с`;
 }
 
-function placeholderServers(): PanelkaServer[] {
-  return ["TR1", "TR2", "TR3", "TR4", "TR5", "PB1", "PB2"].map((key) => ({
+function placeholderServers(
+  keys: readonly string[] = RESTART_KEYS
+): PanelkaServer[] {
+  return keys.map((key) => ({
     key,
     name: key,
     map: "нажми",
