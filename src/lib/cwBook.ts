@@ -195,6 +195,8 @@ function calendarWritePaths(year: number, month: number): string[] {
   const out = new Set<string>();
   for (const root of kvLocalRoots()) {
     out.add(path.join(root, "data", file));
+    // Nested mirror — иначе /kv-static/public/data остаётся со старым upcoming.
+    out.add(path.join(root, "public", "data", file));
   }
   for (const base of [
     "/var/www/blackberry-kv",
@@ -315,7 +317,10 @@ async function upsertCalendar(
   if (byId >= 0) {
     const cur = matches[byId];
     const st = String(cur.status || "");
-    if (st === "win" || st === "lose" || st === "cancel") return "kept";
+    // Ручной перенос/итог/отмена — не откатывать обратно в upcoming при повторной заявке.
+    if (st === "win" || st === "lose" || st === "cancel" || st === "move") {
+      return "kept";
+    }
     // Тот же id, но другой слот (время/карта/размер) — не затирать, вставить как -2/-3.
     const sameSlot =
       String(cur.timeMsk || "") === String(row.timeMsk || "") &&

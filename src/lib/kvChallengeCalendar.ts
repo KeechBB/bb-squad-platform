@@ -138,6 +138,7 @@ function calendarWritePaths(year: number, month: number): string[] {
   const out = new Set<string>();
   for (const root of kvLocalRoots()) {
     out.add(path.join(root, rel));
+    out.add(path.join(root, "public", "data", file));
   }
   // warehouse mirrors (VPS)
   for (const base of [
@@ -181,8 +182,8 @@ async function upsertRowInFile(
   if (idx >= 0) {
     const cur = matches[idx];
     const st = String(cur.status || "");
-    if (st === "win" || st === "lose" || st === "cancel") {
-      // уже оцифрован / отменён вручную — не затираем
+    if (st === "win" || st === "lose" || st === "cancel" || st === "move") {
+      // уже оцифрован / отменён / перенесён вручную — не затираем в upcoming
       if (!cur.challengeId && row.challengeId) {
         matches[idx] = { ...cur, challengeId: row.challengeId };
         data.matches = matches;
@@ -204,7 +205,10 @@ async function upsertRowInFile(
       String(cur.map || "") === String(row.map || "") &&
       String(cur.size || "") === String(row.size || "");
     if (sameChallenge || sameSlot) {
-      matches[idx] = { ...cur, ...row, id: cur.id || row.id };
+      // Не даём повторной публикации заявки откатить ручной статус.
+      const next = { ...cur, ...row, id: cur.id || row.id };
+      if (st && st !== "upcoming") next.status = cur.status;
+      matches[idx] = next;
       data.matches = matches;
       await fs.writeFile(
         filePath,
