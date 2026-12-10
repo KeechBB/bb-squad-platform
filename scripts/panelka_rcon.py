@@ -2793,6 +2793,26 @@ def update_server(key, target_build_id=""):
     )
     runscript = f"/tmp/bb-panelka-update-{hk}.txt"
     wrap = f"/tmp/bb-panelka-update-{hk}.sh"
+    target = str(target_build_id or "").strip()
+    # Prefer a sibling already on target build (SteamCMD 0x6 is common on this host).
+    donor_hk = ""
+    for other in UI_KEYS:
+        if other == key:
+            continue
+        try:
+            if target and local_buildid(other) == target:
+                donor_hk = host(other)
+                break
+        except Exception:
+            continue
+    if not donor_hk:
+        # hard defaults: public pair / first TR
+        if key == "PB2":
+            donor_hk = "TPUB1"
+        elif key == "PB1":
+            donor_hk = "TPUB2"
+        elif key.startswith("TR"):
+            donor_hk = "TR1" if key != "TR1" else "TR2"
     open(runscript, "w", encoding="utf-8").write(
         "\n".join(
             [
@@ -2806,24 +2826,49 @@ def update_server(key, target_build_id=""):
             ]
         )
     )
+    # Bash wrap: steamcmd validate → if still stale/0x6, rsync from donor → launch
     open(wrap, "w", encoding="utf-8").write(
-        "\n".join(
-            [
-                "#!/bin/bash",
-                "set -o pipefail",
-                f"echo WRAP_START $(date -Is) | tee -a {log_path}",
-                f"{steamcmd} +runscript {runscript} 2>&1 | tee -a {log_path}",
-                "ec=${PIPESTATUS[0]}",
-                f'echo "STEAM_EXIT=$ec $(date -Is)" | tee -a {log_path}',
-                'if [ "$ec" != 0 ]; then echo UPDATE_FAILED | tee -a '
-                + log_path
-                + "; exit $ec; fi",
-                "cd /home/squad/servers",
-                f'echo "LAUNCH {key}" | tee -a {log_path}',
-                launch,
-                "",
-            ]
-        )
+        f"""#!/bin/bash
+set -o pipefail
+log={log_path}
+dst={install_root}
+donor=/home/squad/servers/{donor_hk}
+target_build={target or ""}
+echo WRAP_START $(date -Is) | tee -a "$log"
+{steamcmd} +runscript {runscript} 2>&1 | tee -a "$log"
+ec=${{PIPESTATUS[0]}}
+echo "STEAM_EXIT=$ec $(date -Is)" | tee -a "$log"
+build_now=$(grep -m1 buildid "$dst/steamapps/appmanifest_403240.acf" 2>/dev/null | tr -dc '0-9' || true)
+need_copy=0
+if grep -q 'state is 0x6' "$log" 2>/dev/null; then need_copy=1; fi
+if [ -n "$target_build" ] && [ "$build_now" != "$target_build" ]; then need_copy=1; fi
+if [ "$ec" != 0 ]; then need_copy=1; fi
+if [ "$need_copy" = 1 ] && [ -d "$donor/SquadGame" ]; then
+  echo "FALLBACK_COPY from $donor → $dst" | tee -a "$log"
+  bak=/tmp/bb-update-cfg-{hk}-$$
+  mkdir -p "$bak"
+  cp -a "$dst/SquadGame/ServerConfig" "$bak/ServerConfig" 2>/dev/null || true
+  cp -a "$dst/SquadGame/Saved" "$bak/Saved" 2>/dev/null || true
+  rsync -a --exclude 'SquadGame/ServerConfig/' --exclude 'SquadGame/Saved/' "$donor/" "$dst/" 2>&1 | tee -a "$log"
+  if [ -d "$bak/ServerConfig" ]; then
+    rm -rf "$dst/SquadGame/ServerConfig"
+    cp -a "$bak/ServerConfig" "$dst/SquadGame/ServerConfig"
+  fi
+  if [ -d "$bak/Saved" ]; then
+    rm -rf "$dst/SquadGame/Saved"
+    cp -a "$bak/Saved" "$dst/SquadGame/Saved"
+  fi
+  build_now=$(grep -m1 buildid "$dst/steamapps/appmanifest_403240.acf" 2>/dev/null | tr -dc '0-9' || true)
+  echo "AFTER_COPY build=$build_now" | tee -a "$log"
+fi
+if [ -n "$target_build" ] && [ -n "$build_now" ] && [ "$build_now" != "$target_build" ]; then
+  echo UPDATE_FAILED_STILL_STALE | tee -a "$log"
+  exit 1
+fi
+cd /home/squad/servers
+echo "LAUNCH {key}" | tee -a "$log"
+{launch}
+"""
     )
     try:
         os.chmod(wrap, 0o755)
