@@ -465,7 +465,7 @@ export function AdminPanelka({
     }
   }, [visibleKeys]);
 
-  // No auto status/roster for all servers — only after click on a card.
+  /** Сразу подтянуть localStorage, чтобы табло не мигали «нажми». */
   useEffect(() => {
     try {
       const raw = localStorage.getItem("panelka-status-v1");
@@ -498,6 +498,63 @@ export function AdminPanelka({
     }
     void loadGameVersions();
   }, [loadGameVersions, visibleKeys]);
+
+  /** Только карточки сверху: live status без клика (roster/чат не трогаем). */
+  const refreshAllCards = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/panelka?op=status", { cache: "no-store" });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        servers?: PanelkaServer[];
+        error?: string;
+      };
+      if (!res.ok || !data.ok || !Array.isArray(data.servers)) return;
+      for (const row of data.servers) {
+        if (row?.key) mergeServer(row);
+      }
+      setLoadError("");
+    } catch {
+      /* тихий полл — не орём в UI */
+    }
+  }, [mergeServer]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let timer = 0;
+    const tick = async () => {
+      if (cancelled) return;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        timer = window.setTimeout(() => void tick(), 8000);
+        return;
+      }
+      await refreshAllCards();
+      if (!cancelled) timer = window.setTimeout(() => void tick(), 5000);
+    };
+    void tick();
+    const onVis = () => {
+      if (document.visibilityState === "visible") void refreshAllCards();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [refreshAllCards]);
+
+  /** Локальный тик uptime на табло (сек), чтобы «после рестарта Xm» жило между поллами. */
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setServers((prev) =>
+        prev.map((s) =>
+          typeof s.uptimeSec === "number" && s.uptimeSec >= 0
+            ? { ...s, uptimeSec: s.uptimeSec + 1 }
+            : s
+        )
+      );
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, []);
 
   // SteamCMD update: poll % + ETA while download/start runs.
   useEffect(() => {
@@ -771,9 +828,15 @@ export function AdminPanelka({
     }
   }
 
-  async function sendMultiUpdate() {
-    const keys = visibleKeys.filter((k) => updateKeys[k]);
-    if (keys.length < 1 || busy) return;
+  async function sendMultiUpdate(forcedKeys?: string[]) {
+    const keys = (forcedKeys && forcedKeys.length
+      ? forcedKeys
+      : visibleKeys.filter((k) => updateKeys[k])
+    ).map((k) => String(k).toUpperCase());
+    if (keys.length < 1 || busy || updatingKeys.length > 0) {
+      if (keys.length < 1) setNotice("Отметь сервер для обновления (PB2 устарел)");
+      return;
+    }
     const steam = gameVersions?.steamBuildId || "?";
     const label = keys
       .map((k) => {
@@ -789,7 +852,8 @@ export function AdminPanelka({
       return;
     }
     setBusy("server-update-multi");
-    setNotice("");
+    setNotice("Запускаю обновление…");
+    setUpdatePickOpen(true);
     try {
       const res = await fetch("/api/admin/panelka", {
         method: "POST",
@@ -822,7 +886,6 @@ export function AdminPanelka({
           }
           return next;
         });
-        setUpdatePickOpen(true);
       }
     } catch {
       setNotice("нет связи с сайтом");
@@ -1025,20 +1088,32 @@ export function AdminPanelka({
           className={`panelka-update-top-btn${gameVersions?.anyStale ? " is-stale" : ""}${
             updatePickOpen ? " is-open" : ""
           }`}
-          disabled={Boolean(busy)}
+          disabled={Boolean(busy) || updatingKeys.length > 0}
           onClick={() => {
+            if (busy || updatingKeys.length > 0) return;
+            // One-click: when stale, update outdated servers immediately (confirm inside).
+            if (gameVersions?.anyStale) {
+              const stale = visibleKeys.filter((k) =>
+                Boolean((gameVersions?.servers || []).find((s) => s.key === k)?.stale)
+              );
+              if (stale.length) {
+                void sendMultiUpdate(stale);
+                return;
+              }
+            }
             setUpdatePickOpen((v) => !v);
             if (!updatePickOpen) void loadGameVersions();
           }}
         >
-          {updatePickOpen
-            ? "Скрыть обновление"
-            : busy === "server-update-multi" || updatingKeys.length > 0
-              ? "Обновляю…"
-              : gameVersions?.anyStale
-                ? `Обновить игру · устарело → ${gameVersions.steamBuildId || "?"}`
+          {busy === "server-update-multi" || updatingKeys.length > 0
+            ? "Обновляю…"
+            : gameVersions?.anyStale
+              ? `Обновить игру · устарело → ${gameVersions.steamBuildId || "?"}`
+              : updatePickOpen
+                ? "Скрыть обновление"
                 : `Игра актуальна · build ${gameVersions?.steamBuildId || "…"}`}
         </button>
+        {notice ? <p className="panelka-notice panelka-update-notice">{notice}</p> : null}
         {Object.keys(updateProgress).length > 0 ? (
           <div className="panelka-update-progress">
             {(Object.keys(updateProgress) as string[])

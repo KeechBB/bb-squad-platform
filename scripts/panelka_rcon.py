@@ -2683,8 +2683,49 @@ def update_progress_multi(keys):
     return {"ok": True, "rows": rows, "active": any_active}
 
 
+def _unstick_steam_app(install_root):
+    """Clear stuck SteamCMD 0x6 / downloading locks before app_update."""
+    apps = os.path.join(install_root, "steamapps")
+    for rel in ("downloading/403240",):
+        path = os.path.join(apps, rel)
+        try:
+            if os.path.isdir(path):
+                shutil.rmtree(path, ignore_errors=True)
+        except Exception:
+            pass
+    temp = os.path.join(apps, "temp")
+    try:
+        if os.path.isdir(temp):
+            for name in os.listdir(temp):
+                shutil.rmtree(os.path.join(temp, name), ignore_errors=True)
+                try:
+                    os.remove(os.path.join(temp, name))
+                except OSError:
+                    pass
+        else:
+            os.makedirs(temp, exist_ok=True)
+    except Exception:
+        pass
+    acf = os.path.join(apps, "appmanifest_403240.acf")
+    if not os.path.isfile(acf):
+        return
+    try:
+        text = open(acf, encoding="utf-8", errors="replace").read()
+        text2 = re.sub(r'"StateFlags"\s+"\d+"', '"StateFlags"\t\t"4"', text, count=1)
+        text2 = re.sub(r'"UpdateResult"\s+"\d+"', '"UpdateResult"\t\t"0"', text2, count=1)
+        if text2 != text:
+            bak = acf + f".bak-unstick-{int(time.time())}"
+            try:
+                shutil.copy2(acf, bak)
+            except Exception:
+                pass
+            open(acf, "w", encoding="utf-8").write(text2)
+    except Exception:
+        pass
+
+
 def update_server(key, target_build_id=""):
-    """Kill SquadGameServer + screen, relaunch FULL startserverN.sh (steamcmd app_update)."""
+    """Kill server, steamcmd app_update validate, then launch SquadGameServer."""
     if key not in UI_KEYS:
         return {"ok": False, "error": "нет такого сервера"}
     num = START_NUM.get(key)
@@ -2694,6 +2735,19 @@ def update_server(key, target_build_id=""):
     script = f"/home/squad/servers/startserver{num}.sh"
     if not os.path.isfile(script):
         return {"ok": False, "error": f"нет {script}"}
+    install_root = f"/home/squad/servers/{hk}"
+    steamcmd = f"/home/squad/steamcmd/{hk}/steamcmd.sh"
+    if not os.path.isfile(steamcmd):
+        steamcmd = "/home/squad/servers/steamcmd.sh"
+    body = open(script, encoding="utf-8", errors="replace").read()
+    launch = None
+    for part in re.split(r"[;\n]", body):
+        part = part.strip()
+        if "SquadGameServer.sh" in part:
+            launch = part
+            break
+    if not launch:
+        return {"ok": False, "error": "не нашёл команду запуска в startserver"}
     before = game_pids(hk)
     for pid in before:
         try:
@@ -2706,7 +2760,6 @@ def update_server(key, target_build_id=""):
             os.kill(pid, 9)
         except OSError:
             pass
-    # drop old screen
     try:
         subprocess.run(
             ["screen", "-S", hk, "-X", "quit"],
@@ -2717,6 +2770,7 @@ def update_server(key, target_build_id=""):
     except Exception:
         pass
     time.sleep(1)
+    _unstick_steam_app(install_root)
     log_path, status_path = _update_paths(hk)
     for p in (log_path, status_path):
         try:
@@ -2737,24 +2791,67 @@ def update_server(key, target_build_id=""):
             "samples": [],
         },
     )
-    # Full script: steamcmd + runscript update_squadN + SquadGameServer
-    # unbuffer-ish: script stdout/stderr appended to log via tee
-    inner = (
-        f"set -o pipefail; "
-        f"{{ {script}; }} 2>&1 | tee -a {log_path}; "
-        f"ec=${{PIPESTATUS[0]}}; exit $ec"
+    runscript = f"/tmp/bb-panelka-update-{hk}.txt"
+    wrap = f"/tmp/bb-panelka-update-{hk}.sh"
+    open(runscript, "w", encoding="utf-8").write(
+        "\n".join(
+            [
+                "@ShutdownOnFailedCommand 0",
+                "@NoPromptForPassword 1",
+                f"force_install_dir {install_root}",
+                "login anonymous",
+                "app_update 403240 validate",
+                "quit",
+                "",
+            ]
+        )
     )
-    cmd = (
-        f"screen -L -Logfile {log_path} -a -U -dmS {hk} "
-        f"bash -lc {json.dumps(inner)}"
+    open(wrap, "w", encoding="utf-8").write(
+        "\n".join(
+            [
+                "#!/bin/bash",
+                "set -o pipefail",
+                f"echo WRAP_START $(date -Is) | tee -a {log_path}",
+                f"{steamcmd} +runscript {runscript} 2>&1 | tee -a {log_path}",
+                "ec=${PIPESTATUS[0]}",
+                f'echo "STEAM_EXIT=$ec $(date -Is)" | tee -a {log_path}',
+                'if [ "$ec" != 0 ]; then echo UPDATE_FAILED | tee -a '
+                + log_path
+                + "; exit $ec; fi",
+                "cd /home/squad/servers",
+                f'echo "LAUNCH {key}" | tee -a {log_path}',
+                launch,
+                "",
+            ]
+        )
     )
-    subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=30)
+    try:
+        os.chmod(wrap, 0o755)
+    except OSError:
+        pass
+    proc = subprocess.run(
+        ["screen", "-L", "-Logfile", log_path, "-a", "-U", "-dmS", hk, "bash", wrap],
+        cwd="/home/squad/servers",
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
     time.sleep(4)
-    # steamcmd may still run — screen alive is enough
     screens = subprocess.run(
         ["screen", "-ls"], capture_output=True, text=True, timeout=10
     ).stdout or ""
-    if f".{hk}" not in screens and f"\t{hk}" not in screens and hk not in screens:
+    screen_ok = f".{hk}" in screens or f"\t{hk}" in screens or f".{hk}\t" in screens
+    if proc.returncode != 0 or not screen_ok:
+        # Prefer steamcmd error from log if screen already died
+        tip = ""
+        try:
+            raw = open(log_path, "rb").read().decode("utf-8", "replace")
+            if "state is 0x6" in raw:
+                tip = " Steam state 0x6 — застрявший апдейт, нужен unstick."
+            elif "UPDATE_FAILED" in raw or "Error!" in raw:
+                tip = " steamcmd ошибка, см. лог."
+        except Exception:
+            pass
         _write_update_status(
             hk,
             {
@@ -2766,14 +2863,15 @@ def update_server(key, target_build_id=""):
         )
         return {
             "ok": False,
-            "error": f"update screen {hk} не поднялся — лог {log_path}",
+            "error": f"update {key} не стартовал — лог {log_path}.{tip}",
             "before": before,
             "buildIdBefore": build_before,
+            "raw": ((proc.stderr or "") + (proc.stdout or ""))[-240:],
         }
     return {
         "ok": True,
         "reply": (
-            f"{key}: steamcmd update запущен. Следи за прогрессом в панели "
+            f"{key}: steamcmd update+validate запущен. Следи за % в панели "
             f"(лог {log_path})."
         ),
         "before": before,
@@ -3835,10 +3933,10 @@ def status(only_key: str | None = None) -> dict:
     want = [only_key] if only_key else list(KEYS)
     if only_key and only_key not in KEYS:
         return {"ok": False, "error": "bad server"}
-    # Cache only for full grid (legacy); single-key always fresh
+    # Cache only for full grid; short TTL so panelka cards feel live (~5s poll).
     if not only_key and STATUS_CACHE.is_file():
         age = time.time() - STATUS_CACHE.stat().st_mtime
-        if age < 12:
+        if age < 4:
             try:
                 cached = json.loads(STATUS_CACHE.read_text(encoding="utf-8"))
             except json.JSONDecodeError:
