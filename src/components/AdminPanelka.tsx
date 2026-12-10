@@ -1,9 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import type { PanelkaServer } from "@/lib/panelkaRcon";
+import type {
+  PanelkaGameVersions,
+  PanelkaServer,
+  PanelkaUpdateProgress,
+} from "@/lib/panelkaRcon";
 
-const MODES = ["SQ", "FCL", "CSL", "SEC", "HOTDROP", "LOADER"] as const;
+const MODES = ["SQ", "JENSEN", "FCL", "CSL", "SEC", "HOTDROP", "LOADER"] as const;
+const RESTART_KEYS = ["TR1", "TR2", "TR3", "TR4", "TR5", "PB1", "PB2"] as const;
 const PAGE = 10;
 /** Тимкилы в карточке — по 5 строк, как в админ-отчёте. */
 const TK_PAGE = 5;
@@ -233,6 +238,19 @@ export function AdminPanelka({
   const [rosterBusy, setRosterBusy] = useState(false);
   const [rosterOnce, setRosterOnce] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
+  const [restartPickOpen, setRestartPickOpen] = useState(false);
+  const [restartKeys, setRestartKeys] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries(RESTART_KEYS.map((k) => [k, true]))
+  );
+  const [updatePickOpen, setUpdatePickOpen] = useState(false);
+  const [updateKeys, setUpdateKeys] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries(RESTART_KEYS.map((k) => [k, false]))
+  );
+  const [updatingKeys, setUpdatingKeys] = useState<string[]>([]);
+  const [updateProgress, setUpdateProgress] = useState<Record<string, PanelkaUpdateProgress>>(
+    {}
+  );
+  const [gameVersions, setGameVersions] = useState<PanelkaGameVersions | null>(null);
   const [mgmtOpen, setMgmtOpen] = useState(() => initialPlace.mgmtOpen);
   const [modsOpen, setModsOpen] = useState(() => initialPlace.modsOpen);
   const [leavesOpen, setLeavesOpen] = useState(true);
@@ -398,6 +416,32 @@ export function AdminPanelka({
     if (data.ok && Array.isArray(data.leaves)) setLeaves(data.leaves);
   }, []);
 
+  const loadGameVersions = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/panelka?op=versions", { cache: "no-store" });
+      const data = (await res.json()) as PanelkaGameVersions;
+      if (!res.ok || !data.ok) {
+        setGameVersions({
+          ok: false,
+          error: data.error || "версии не прочитались",
+          servers: [],
+          anyStale: false,
+        });
+        return;
+      }
+      setGameVersions(data);
+      // Pre-check outdated servers for the update picker.
+      const next: Record<string, boolean> = {};
+      for (const k of RESTART_KEYS) {
+        const row = (data.servers || []).find((s) => s.key === k);
+        next[k] = Boolean(row?.stale);
+      }
+      setUpdateKeys(next);
+    } catch {
+      setGameVersions({ ok: false, error: "нет связи", servers: [], anyStale: false });
+    }
+  }, []);
+
   // No auto status/roster for all servers — only after click on a card.
   useEffect(() => {
     try {
@@ -419,7 +463,81 @@ export function AdminPanelka({
     } catch {
       /* ignore */
     }
-  }, []);
+    void loadGameVersions();
+  }, [loadGameVersions]);
+
+  // SteamCMD update: poll % + ETA while download/start runs.
+  useEffect(() => {
+    if (updatingKeys.length < 1) return;
+    let cancelled = false;
+    let timer = 0;
+
+    const poll = async () => {
+      try {
+        const qs = updatingKeys.map(encodeURIComponent).join(",");
+        const res = await fetch(`/api/admin/panelka?op=update-progress&keys=${qs}`, {
+          cache: "no-store",
+        });
+        const data = (await res.json()) as {
+          ok?: boolean;
+          rows?: PanelkaUpdateProgress[];
+          active?: boolean;
+          key?: string;
+          pct?: number | null;
+          done?: boolean;
+          failed?: boolean;
+          error?: string;
+        };
+        if (cancelled) return;
+
+        const rows: PanelkaUpdateProgress[] = Array.isArray(data.rows)
+          ? data.rows
+          : data.key
+            ? [data as PanelkaUpdateProgress]
+            : [];
+        const next: Record<string, PanelkaUpdateProgress> = {};
+        for (const row of rows) {
+          const k = String(row.key || "").toUpperCase();
+          if (!k) continue;
+          next[k] = row;
+        }
+        setUpdateProgress((prev) => ({ ...prev, ...next }));
+
+        const allSettled = updatingKeys.every((k) => {
+          const row = next[k];
+          return Boolean(row && (row.done || row.failed));
+        });
+        if (allSettled) {
+          setUpdatingKeys([]);
+          const failed = updatingKeys.filter((k) => next[k]?.failed);
+          setNotice(
+            failed.length
+              ? `Обновление с ошибкой: ${failed.join(", ")}`
+              : "Обновление завершено — проверь build"
+          );
+          void loadGameVersions();
+          for (const k of updatingKeys) {
+            void refreshOne(k);
+          }
+          return;
+        }
+      } catch {
+        /* keep polling */
+      }
+      if (!cancelled) {
+        timer = window.setTimeout(() => {
+          void poll();
+        }, 2500);
+      }
+    };
+
+    void poll();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- poll only while key set changes
+  }, [updatingKeys, loadGameVersions, refreshOne]);
 
   // Remember selected server + open folds across refresh
   useEffect(() => {
@@ -550,6 +668,7 @@ export function AdminPanelka({
       teamId?: string;
       squadId?: string;
       squadName?: string;
+      scope?: string;
     }
   ) {
     if (!selected) return false;
@@ -577,6 +696,103 @@ export function AdminPanelka({
     } catch {
       setNotice("нет связи с сайтом");
       return false;
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function sendMultiRestart() {
+    const keys = RESTART_KEYS.filter((k) => restartKeys[k]);
+    if (keys.length < 1 || busy) return;
+    const label = keys.join(", ");
+    if (
+      !window.confirm(
+        `Полный рестарт: ${label}?\nКикнет игроков на выбранных серверах.\nPB1/PB2 → SEED, TR1 → ModLoader_v1.`
+      )
+    ) {
+      return;
+    }
+    setBusy("server-restart-multi");
+    setNotice("");
+    try {
+      const res = await fetch("/api/admin/panelka", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "server-restart-multi", keys }),
+      });
+      const data = (await res.json()) as { ok?: boolean; reply?: string; error?: string };
+      const ok = Boolean(res.ok && data.ok);
+      setNotice(ok ? data.reply || "готово" : data.error || "не вышло");
+      if (ok) {
+        setRestartPickOpen(false);
+        window.setTimeout(() => {
+          for (const k of keys) {
+            void refreshOne(k);
+          }
+        }, 2500);
+      }
+    } catch {
+      setNotice("нет связи с сайтом");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function sendMultiUpdate() {
+    const keys = RESTART_KEYS.filter((k) => updateKeys[k]);
+    if (keys.length < 1 || busy) return;
+    const steam = gameVersions?.steamBuildId || "?";
+    const label = keys
+      .map((k) => {
+        const row = (gameVersions?.servers || []).find((s) => s.key === k);
+        return `${k} (${row?.buildId || "?"} → ${steam})`;
+      })
+      .join(", ");
+    if (
+      !window.confirm(
+        `Обновить Squad DS на: ${label}?\nКикнет игроков. SteamCMD качает билд — прогресс % будет в панели.\nPB1/PB2 после старта → Seed-карта (ModLoader на паблике не нужен).\nTR1 → ModLoader_v1.`
+      )
+    ) {
+      return;
+    }
+    setBusy("server-update-multi");
+    setNotice("");
+    try {
+      const res = await fetch("/api/admin/panelka", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "server-update-multi", keys }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        reply?: string;
+        error?: string;
+        updatingKeys?: string[];
+      };
+      const ok = Boolean(res.ok && data.ok);
+      setNotice(ok ? data.reply || "update запущен" : data.error || "не вышло");
+      if (ok) {
+        const track = (data.updatingKeys || keys).map((k) => String(k).toUpperCase());
+        setUpdatingKeys(track);
+        setUpdateProgress((prev) => {
+          const next = { ...prev };
+          for (const k of track) {
+            next[k] = {
+              ok: true,
+              key: k,
+              pct: 1,
+              state: "starting",
+              done: false,
+              failed: false,
+              targetBuildId: steam !== "?" ? steam : null,
+            };
+          }
+          return next;
+        });
+        setUpdatePickOpen(true);
+      }
+    } catch {
+      setNotice("нет связи с сайтом");
     } finally {
       setBusy("");
     }
@@ -660,8 +876,7 @@ export function AdminPanelka({
           <p className="eyebrow">админ</p>
           <h1>Панель серверов</h1>
           <p className="lead">
-            TR1–TR5 и PB1. Карта, фракции, моды, рестарт. Доступ: Keech, HR, зам,
-            администратор и модератор паблика.
+            TR1–TR5 и PB1/PB2. Карта, фракции, моды, рестарт.
           </p>
         </div>
         <a className="panelka-back" href={backHref}>
@@ -671,17 +886,284 @@ export function AdminPanelka({
 
       {loadError ? <p className="panelka-notice">{loadError}</p> : null}
 
+      <div className="panelka-restart-top">
+        <button
+          type="button"
+          className={`panelka-restart-top-btn${restartPickOpen ? " is-open" : ""}`}
+          disabled={Boolean(busy)}
+          onClick={() => setRestartPickOpen((v) => !v)}
+        >
+          {restartPickOpen
+            ? "Скрыть выбор рестарта"
+            : busy === "server-restart-multi"
+              ? "Рестартую сервера…"
+              : "Рестарт серверов"}
+        </button>
+        {restartPickOpen ? (
+          <div className="panelka-restart-pick panelka-restart-pick--top">
+            <p className="panelka-restart-hint">
+              Отметь сервера и жми «Перезагрузить». PB1/PB2 после рестарта → Seed-карта
+              (ModLoader на паблике не нужен), TR1 → ModLoader_v1.
+            </p>
+            <div className="panelka-restart-keys">
+              {RESTART_KEYS.map((k) => (
+                <label key={k} className={restartKeys[k] ? "is-on" : ""}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(restartKeys[k])}
+                    disabled={Boolean(busy)}
+                    onChange={(e) =>
+                      setRestartKeys((prev) => ({ ...prev, [k]: e.target.checked }))
+                    }
+                  />
+                  {k}
+                </label>
+              ))}
+            </div>
+            <div className="panelka-confirm">
+              <button
+                type="button"
+                disabled={Boolean(busy)}
+                onClick={() =>
+                  setRestartKeys(Object.fromEntries(RESTART_KEYS.map((k) => [k, true])))
+                }
+              >
+                Все
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(busy)}
+                onClick={() =>
+                  setRestartKeys(Object.fromEntries(RESTART_KEYS.map((k) => [k, false])))
+                }
+              >
+                Снять
+              </button>
+              <button
+                type="button"
+                className="panelka-restart-go"
+                disabled={Boolean(busy) || !RESTART_KEYS.some((k) => restartKeys[k])}
+                onClick={() => void sendMultiRestart()}
+              >
+                {busy === "server-restart-multi"
+                  ? "Рестартую…"
+                  : `Перезагрузить (${RESTART_KEYS.filter((k) => restartKeys[k]).length})`}
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      <div className={`panelka-update-top${gameVersions?.anyStale ? " is-stale" : ""}`}>
+        <div className="panelka-update-meta">
+          <strong>Squad Dedicated Server</strong>
+          <span>
+            Steam build{" "}
+            <b>{gameVersions?.steamBuildId || (gameVersions ? "—" : "…")}</b>
+            {gameVersions?.appId ? ` · app ${gameVersions.appId}` : ""}
+          </span>
+          <span className="panelka-update-servers">
+            {(gameVersions?.servers || RESTART_KEYS.map((k) => ({ key: k }))).map((row) => {
+              const stale = Boolean((row as { stale?: boolean }).stale);
+              const bid = (row as { buildId?: string | null }).buildId;
+              return (
+                <em key={row.key} className={stale ? "is-stale" : bid ? "is-ok" : ""}>
+                  {row.key} {bid || "?"}
+                  {stale ? " ↑" : ""}
+                </em>
+              );
+            })}
+          </span>
+          {gameVersions?.error || gameVersions?.steamError ? (
+            <span className="panelka-update-err">
+              {gameVersions.error || gameVersions.steamError}
+            </span>
+          ) : null}
+        </div>
+        <button
+          type="button"
+          className={`panelka-update-top-btn${gameVersions?.anyStale ? " is-stale" : ""}${
+            updatePickOpen ? " is-open" : ""
+          }`}
+          disabled={Boolean(busy)}
+          onClick={() => {
+            setUpdatePickOpen((v) => !v);
+            if (!updatePickOpen) void loadGameVersions();
+          }}
+        >
+          {updatePickOpen
+            ? "Скрыть обновление"
+            : busy === "server-update-multi" || updatingKeys.length > 0
+              ? "Обновляю…"
+              : gameVersions?.anyStale
+                ? `Обновить игру · устарело → ${gameVersions.steamBuildId || "?"}`
+                : `Игра актуальна · build ${gameVersions?.steamBuildId || "…"}`}
+        </button>
+        {Object.keys(updateProgress).length > 0 ? (
+          <div className="panelka-update-progress">
+            {(Object.keys(updateProgress) as string[])
+              .filter((k) => updatingKeys.includes(k) || updateProgress[k]?.done || updateProgress[k]?.failed)
+              .sort()
+              .map((k) => {
+                const row = updateProgress[k];
+                const pct = typeof row?.pct === "number" ? Math.max(0, Math.min(100, row.pct)) : 0;
+                const eta =
+                  typeof row?.etaSec === "number" && row.etaSec >= 0
+                    ? row.etaSec >= 60
+                      ? `~${Math.ceil(row.etaSec / 60)} мин`
+                      : `~${row.etaSec} сек`
+                    : updatingKeys.includes(k)
+                      ? "считаю…"
+                      : "";
+                const stateRaw = String(row?.state || "").toLowerCase();
+                const stateLabel = row?.failed
+                  ? "ошибка"
+                  : row?.done
+                    ? "готово"
+                    : stateRaw.includes("download")
+                      ? "скачивание"
+                      : stateRaw.includes("verif")
+                        ? "проверка"
+                        : stateRaw.includes("install")
+                          ? "установка"
+                          : stateRaw.includes("prepar") || stateRaw.includes("start")
+                            ? "подготовка"
+                            : stateRaw.includes("run")
+                              ? "старт сервера"
+                              : stateRaw || "обновление";
+                return (
+                  <div
+                    key={k}
+                    className={`panelka-update-progress-row${row?.failed ? " is-fail" : ""}${
+                      row?.done ? " is-done" : ""
+                    }`}
+                  >
+                    <div className="panelka-update-progress-head">
+                      <b>{k}</b>
+                      <span>
+                        {Math.round(pct)}% · {stateLabel}
+                        {eta ? ` · осталось ${eta}` : ""}
+                      </span>
+                    </div>
+                    <div className="panelka-update-progress-bar" aria-hidden>
+                      <i style={{ width: `${pct}%` } as CSSProperties} />
+                    </div>
+                  </div>
+                );
+              })}
+          </div>
+        ) : null}
+        {updatePickOpen ? (
+          <div className="panelka-restart-pick panelka-update-pick">
+            <p className="panelka-restart-hint">
+              SteamCMD скачает новый билд и перезапустит выбранные сервера. Кикнет игроков.
+              PB1/PB2 → Seed (без ModLoader). TR1 → ModLoader_v1. Прогресс % и ETA — выше.
+            </p>
+            <div className="panelka-restart-keys">
+              {RESTART_KEYS.map((k) => {
+                const row = (gameVersions?.servers || []).find((s) => s.key === k);
+                const stale = Boolean(row?.stale);
+                return (
+                  <label
+                    key={k}
+                    className={`${updateKeys[k] ? "is-on" : ""}${stale ? " is-stale" : ""}`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={Boolean(updateKeys[k])}
+                      disabled={Boolean(busy)}
+                      onChange={(e) =>
+                        setUpdateKeys((prev) => ({ ...prev, [k]: e.target.checked }))
+                      }
+                    />
+                    {k}
+                    <span className="panelka-build-chip">
+                      {row?.buildId || "?"}
+                      {stale ? " → " + (gameVersions?.steamBuildId || "?") : ""}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+            <div className="panelka-confirm">
+              <button
+                type="button"
+                disabled={Boolean(busy)}
+                onClick={() =>
+                  setUpdateKeys(
+                    Object.fromEntries(
+                      RESTART_KEYS.map((k) => {
+                        const row = (gameVersions?.servers || []).find((s) => s.key === k);
+                        return [k, Boolean(row?.stale)];
+                      })
+                    )
+                  )
+                }
+              >
+                Только устаревшие
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(busy)}
+                onClick={() =>
+                  setUpdateKeys(Object.fromEntries(RESTART_KEYS.map((k) => [k, true])))
+                }
+              >
+                Все
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(busy)}
+                onClick={() =>
+                  setUpdateKeys(Object.fromEntries(RESTART_KEYS.map((k) => [k, false])))
+                }
+              >
+                Снять
+              </button>
+              <button
+                type="button"
+                className="panelka-update-go"
+                disabled={
+                  Boolean(busy) ||
+                  updatingKeys.length > 0 ||
+                  !RESTART_KEYS.some((k) => updateKeys[k])
+                }
+                onClick={() => void sendMultiUpdate()}
+              >
+                {busy === "server-update-multi" || updatingKeys.length > 0
+                  ? "Обновляю…"
+                  : `Обновить (${RESTART_KEYS.filter((k) => updateKeys[k]).length})`}
+              </button>
+              <button type="button" disabled={Boolean(busy)} onClick={() => void loadGameVersions()}>
+                Проверить снова
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+
       <div className="panelka-grid">
         {servers.map((server) => {
           const ready = Boolean(loadedKeys[server.key]);
+          const ver = (gameVersions?.servers || []).find((s) => s.key === server.key);
+          const buildId = server.buildId || ver?.buildId || null;
+          const stale = Boolean(ver?.stale);
           return (
             <article
               key={server.key}
-              className={`panelka-card${selected === server.key ? " is-on" : ""}`}
+              className={`panelka-card${selected === server.key ? " is-on" : ""}${
+                stale ? " is-stale-build" : ""
+              }`}
             >
               <button type="button" className="panelka-card-main" onClick={() => selectServer(server.key)}>
                 <b>{ready ? server.name : server.key}</b>
                 <span>{ready ? server.map || "карта неизвестна" : "нажми, чтобы загрузить"}</span>
+                {buildId ? (
+                  <span className={`panelka-build${stale ? " is-stale" : ""}`}>
+                    build {buildId}
+                    {stale ? " · устарел" : ""}
+                  </span>
+                ) : null}
                 {ready ? (
                   <span className="panelka-uptime">
                     {formatUptimeSec(server.uptimeSec) || "рестарт: нет данных"}
@@ -714,7 +1196,7 @@ export function AdminPanelka({
       <section className="panelka-desk">
         <button
           type="button"
-          className={`panelka-fold-head${mgmtOpen ? " is-open" : ""}`}
+          className={`panelka-fold-head panelka-section-btn panelka-section-btn--mgmt${mgmtOpen ? " is-open" : ""}`}
           onClick={() => setMgmtOpen((v) => !v)}
           aria-expanded={mgmtOpen}
         >
@@ -771,7 +1253,12 @@ export function AdminPanelka({
                   if (
                     current &&
                     window.confirm(
-                      `Полный рестарт сервера ${current.key}?\nКикнет всех игроков. Нужен после установки/обновления модов.`
+                      `Полный рестарт сервера ${current.key}?\nКикнет всех игроков. Нужен после установки/обновления модов.` +
+                        (current.key === "PB1" || current.key === "PB2"
+                          ? "\nПосле рестарта → SEED."
+                          : current.key === "TR1"
+                            ? "\nПосле рестарта → ModLoader_v1."
+                            : "")
                     )
                   ) {
                     void send("server-restart", {});
@@ -797,7 +1284,13 @@ export function AdminPanelka({
                         setPickedLayer("");
                       }}
                     >
-                      {item === "SQ" ? "Ваниль SQ" : item === "HOTDROP" ? "HotDrop" : item}
+                      {item === "SQ"
+                        ? "Ваниль SQ"
+                        : item === "JENSEN"
+                          ? "Jensen"
+                          : item === "HOTDROP"
+                            ? "HotDrop"
+                            : item}
                     </button>
                   ))}
                 </div>
@@ -895,7 +1388,7 @@ export function AdminPanelka({
           <div className="panelka-mods panelka-mods-fold">
             <button
               type="button"
-              className={`panelka-fold-head${modsOpen ? " is-open" : ""}`}
+              className={`panelka-fold-head panelka-section-btn panelka-section-btn--mods${modsOpen ? " is-open" : ""}`}
               onClick={() => setModsOpen((v) => !v)}
               aria-expanded={modsOpen}
             >
@@ -1000,7 +1493,7 @@ export function AdminPanelka({
           <div className="panelka-search panelka-mods-fold">
             <button
               type="button"
-              className={`panelka-fold-head${searchOpen ? " is-open" : ""}`}
+              className={`panelka-fold-head panelka-section-btn panelka-section-btn--search${searchOpen ? " is-open" : ""}`}
               onClick={() => setSearchOpen((v) => !v)}
               aria-expanded={searchOpen}
             >
@@ -1106,7 +1599,7 @@ export function AdminPanelka({
           <div className="panelka-leaves panelka-mods-fold">
             <button
               type="button"
-              className={`panelka-fold-head${leavesOpen ? " is-open" : ""}`}
+              className={`panelka-fold-head panelka-section-btn panelka-section-btn--leaves${leavesOpen ? " is-open" : ""}`}
               onClick={() => setLeavesOpen((v) => !v)}
               aria-expanded={leavesOpen}
             >
@@ -1169,7 +1662,7 @@ export function AdminPanelka({
 
         {current ? (
           <div className="panelka-live-roster" ref={rosterRef}>
-            <div className="panelka-live-head">
+            <div className="panelka-live-head panelka-section-btn panelka-section-btn--roster">
               <h3>Игроки на {current.key}</h3>
               <button
                 type="button"
@@ -1588,7 +2081,7 @@ export function PlayerModModal({
   onClose: () => void;
   onAction: (
     action: "team" | "kick" | "ban" | "unsquad" | "warn" | "camera-add",
-    payload: { reason?: string; duration?: string; message?: string }
+    payload: { reason?: string; duration?: string; message?: string; scope?: string }
   ) => Promise<boolean>;
 }) {
   const [profile, setProfile] = useState<PlayerProfile | null>(null);
@@ -1613,6 +2106,9 @@ export function PlayerModModal({
   const [banUnit, setBanUnit] = useState<BanUnit>("d");
   const [banAmount, setBanAmount] = useState("1");
   const [warnText, setWarnText] = useState("");
+  const [cameraScope, setCameraScope] = useState<"train" | "public" | "full" | "">(
+    /^TR\d$/i.test(serverKey) ? "train" : /^PB\d$/i.test(serverKey) ? "public" : ""
+  );
   const [actionNotice, setActionNotice] = useState("");
   const [hasCamera, setHasCamera] = useState(false);
   const [tab, setTab] = useState<"chat" | "punish" | "tk">("chat");
@@ -1909,11 +2405,21 @@ export function PlayerModModal({
       return;
     }
     if (pending === "camera") {
+      if (cameraScope !== "train" && cameraScope !== "public" && cameraScope !== "full") {
+        setActionNotice("Выбери: фул / тренировочные / паблик.");
+        return;
+      }
       setActionNotice("");
-      const ok = await onAction("camera-add", {});
+      const ok = await onAction("camera-add", { scope: cameraScope });
       if (ok) {
         setHasCamera(true);
-        setActionNotice("Камера выдана и сохранена. Если игрок онлайн — freecam уже должен работать, иначе пусть перезайдёт.");
+        setActionNotice(
+          cameraScope === "full"
+            ? "Камера фул (TR+PB) выдана. Если игрок онлайн — freecam уже должен работать, иначе пусть перезайдёт."
+            : cameraScope === "train"
+              ? "Камера на TR1–TR5 выдана. Если игрок онлайн — freecam уже должен работать, иначе пусть перезайдёт."
+              : "Камера на PB1/PB2 выдана. Если игрок онлайн — freecam уже должен работать, иначе пусть перезайдёт."
+        );
         setPending(null);
         setTab("punish");
         window.setTimeout(() => void loadCard({ silent: true }), 900);
@@ -2398,11 +2904,46 @@ export function PlayerModModal({
             {pending === "team" ? <p>Перекинуть {player.name} в другую команду?</p> : null}
             {pending === "unsquad" ? <p>Выгнать {player.name} из текущего отряда?</p> : null}
             {pending === "camera" ? (
-              <p>
-                Точно выдать камеру <b>{player.name}</b>?
-                <br />
-                Запишем Cameraman в Admins.cfg и в постоянный лог (Sqstat больше не сотрёт).
-              </p>
+              <div>
+                <p>
+                  Выдать камеру <b>{player.name}</b> — куда?
+                </p>
+                <div className="panelka-confirm" style={{ marginBottom: 8 }}>
+                  <button
+                    type="button"
+                    className={cameraScope === "full" ? "is-on" : ""}
+                    disabled={busy}
+                    onClick={() => setCameraScope("full")}
+                  >
+                    Фул (TR+PB)
+                  </button>
+                  <button
+                    type="button"
+                    className={cameraScope === "train" ? "is-on" : ""}
+                    disabled={busy}
+                    onClick={() => setCameraScope("train")}
+                  >
+                    Тренировочные (TR1–TR5)
+                  </button>
+                  <button
+                    type="button"
+                    className={cameraScope === "public" ? "is-on" : ""}
+                    disabled={busy}
+                    onClick={() => setCameraScope("public")}
+                  >
+                    Паблик (PB1, PB2)
+                  </button>
+                </div>
+                <p className="muted" style={{ margin: 0 }}>
+                  {cameraScope === "full"
+                    ? "TR1–TR5 и PB1/PB2 сразу."
+                    : cameraScope === "train"
+                      ? "Запись в Admins.cfg всех TR1–TR5."
+                      : cameraScope === "public"
+                        ? "Запись в общий Admins.cfg PB1/PB2 (держит после синка Sqstat)."
+                        : "Сначала выбери группу серверов."}
+                </p>
+              </div>
             ) : null}
             {pending === "warn" ? (
               <>
@@ -2499,7 +3040,11 @@ export function PlayerModModal({
                   busy ||
                   (pending === "warn" && !warnText.trim()) ||
                   ((pending === "kick" || pending === "ban") && reason.trim().length < 2) ||
-                  (pending === "ban" && !banDuration)
+                  (pending === "ban" && !banDuration) ||
+                  (pending === "camera" &&
+                    cameraScope !== "train" &&
+                    cameraScope !== "public" &&
+                    cameraScope !== "full")
                 }
                 onClick={() => void runPending()}
               >
@@ -2787,7 +3332,7 @@ function formatUptimeSec(sec: number | null | undefined): string {
 }
 
 function placeholderServers(): PanelkaServer[] {
-  return ["TR1", "TR2", "TR3", "TR4", "TR5", "PB1"].map((key) => ({
+  return ["TR1", "TR2", "TR3", "TR4", "TR5", "PB1", "PB2"].map((key) => ({
     key,
     name: key,
     map: "нажми",
@@ -2800,7 +3345,7 @@ function placeholderServers(): PanelkaServer[] {
 }
 
 const PANELKA_PLACE_KEY = "panelka-place-v1";
-const PANELKA_KEYS = new Set(["TR1", "TR2", "TR3", "TR4", "TR5", "PB1"]);
+const PANELKA_KEYS = new Set(["TR1", "TR2", "TR3", "TR4", "TR5", "PB1", "PB2"]);
 
 type PanelkaPlace = {
   selected: string;

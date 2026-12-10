@@ -13,6 +13,12 @@ import {
   removePanelkaMemo,
 } from "@/lib/panelkaMemos";
 import { enrichPanelkaRosterPaint } from "@/lib/panelkaRosterPaint";
+import {
+  canUsePanelkaKey,
+  isTrainingPanelRole,
+  panelkaAllowedKeys,
+  type AppRole,
+} from "@/lib/roles";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -33,8 +39,13 @@ const ACTIONS = new Set([
   "mod-install",
   "mod-remove",
   "server-restart",
+  "server-restart-multi",
+  "server-update",
+  "server-update-multi",
   "camera-add",
 ]);
+const LAYER_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+const PANELKA_KEYS = ["TR1", "TR2", "TR3", "TR4", "TR5", "PB1", "PB2"] as const;
 const TEAM_ID_RE = /^[12]$/;
 const SQUAD_ID_RE = /^\d{1,3}$/;
 
@@ -49,6 +60,38 @@ function cleanReason(raw: unknown, limit = 120): string {
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, limit);
+}
+
+function denyKey(role: AppRole | null | undefined) {
+  return NextResponse.json(
+    {
+      ok: false,
+      error: isTrainingPanelRole(role)
+        ? "модератор тренировочных: только TR2–TR5"
+        : "нет доступа к серверу",
+    },
+    { status: 403 }
+  );
+}
+
+function filterStatusPayload(data: unknown, role: AppRole | null | undefined) {
+  const allowed = panelkaAllowedKeys(role);
+  if (!allowed || !data || typeof data !== "object") return data;
+  const raw = data as { servers?: { key?: string }[] };
+  if (!Array.isArray(raw.servers)) return data;
+  return {
+    ...raw,
+    servers: raw.servers.filter((s) =>
+      allowed.includes(String(s?.key || "").toUpperCase())
+    ),
+  };
+}
+
+function filterKeysForRole(
+  keys: string[],
+  role: AppRole | null | undefined
+): string[] {
+  return keys.filter((k) => canUsePanelkaKey(role, k));
 }
 
 /** Fast card shell: user + faction only (hours come from PB1 disk cache). */
@@ -82,7 +125,7 @@ async function siteProfileLight(steamId: string) {
 }
 
 export async function GET(req: Request) {
-  const { error } = await requirePanelkaAccess();
+  const { role, error } = await requirePanelkaAccess();
   if (error) return error;
   const url = new URL(req.url);
   const op = url.searchParams.get("op") || "status";
@@ -93,10 +136,37 @@ export async function GET(req: Request) {
         if (!isPanelkaKey(key)) {
           return NextResponse.json({ ok: false, error: "нет такого сервера" }, { status: 400 });
         }
+        if (!canUsePanelkaKey(role, key)) return denyKey(role);
         const data = await runPanelka(["status", key], 25000);
         return NextResponse.json(data);
       }
       const data = await runPanelka(["status"], 55000);
+      return NextResponse.json(filterStatusPayload(data, role));
+    }
+    if (op === "versions") {
+      const data = await runPanelka(["versions"], 45000);
+      return NextResponse.json(filterStatusPayload(data, role));
+    }
+    if (op === "update-progress") {
+      const key = (url.searchParams.get("key") || "").trim().toUpperCase();
+      const keysRaw = url.searchParams.get("keys") || "";
+      const keys = [
+        ...new Set(
+          (keysRaw ? keysRaw.split(/[,\s]+/) : key ? [key] : [])
+            .map((item) => String(item || "").trim().toUpperCase())
+            .filter((item): item is (typeof PANELKA_KEYS)[number] =>
+              (PANELKA_KEYS as readonly string[]).includes(item)
+            )
+        ),
+      ];
+      if (keys.length < 1) {
+        return NextResponse.json({ ok: false, error: "укажи сервер" }, { status: 400 });
+      }
+      if (keys.length === 1) {
+        const data = await runPanelka(["update-progress", keys[0]], 35000);
+        return NextResponse.json(data);
+      }
+      const data = await runPanelka(["update-progress-multi"], 45000, { keys });
       return NextResponse.json(data);
     }
     if (op === "players" || op === "roster") {
@@ -415,6 +485,8 @@ export async function POST(req: Request) {
     squadName?: string;
     noteId?: string;
     memoId?: string;
+    keys?: string[];
+    scope?: string;
   } | null;
   const key = body?.key || "";
   const action = body?.action || "";
@@ -439,6 +511,30 @@ export async function POST(req: Request) {
     cleanReason(session?.user?.nick || session?.user?.name || "панель", 32) || "панель";
   const bySteamId = session?.user?.steamId || "";
   const byUserId = (session?.user as { id?: string } | undefined)?.id || null;
+
+  // Multi-server restart / steamcmd update — key optional; selection is body.keys
+  if (action === "server-restart-multi" || action === "server-update-multi") {
+    const rawKeys = Array.isArray(body?.keys) ? body.keys : [];
+    const keys = [
+      ...new Set(
+        rawKeys
+          .map((item) => String(item || "").trim().toUpperCase())
+          .filter((item): item is (typeof PANELKA_KEYS)[number] =>
+            (PANELKA_KEYS as readonly string[]).includes(item)
+          )
+      ),
+    ];
+    if (keys.length < 1) {
+      return NextResponse.json({ ok: false, error: "выбери сервера" }, { status: 400 });
+    }
+    try {
+      const data = await runPanelka([action], 600000, { keys });
+      return NextResponse.json(data);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "ошибка";
+      return NextResponse.json({ ok: false, error: message }, { status: 502 });
+    }
+  }
 
   // Notes / labels — DB only, no RCON
   if (
@@ -492,10 +588,7 @@ export async function POST(req: Request) {
   if (!isPanelkaKey(key) || !ACTIONS.has(action)) {
     return NextResponse.json({ ok: false, error: "нельзя так" }, { status: 400 });
   }
-  if (
-    (action === "change-now" || action === "change-next") &&
-    !/^[A-Za-z0-9_]+$/.test(layer)
-  ) {
+  if ((action === "change-now" || action === "change-next") && !LAYER_ID_RE.test(layer)) {
     return NextResponse.json({ ok: false, error: "карта не из списка" }, { status: 400 });
   }
   if (action === "change-now" || action === "change-next") {
@@ -564,14 +657,34 @@ export async function POST(req: Request) {
       const data = await runPanelka(["server-restart", key], 120000);
       return NextResponse.json(data);
     }
+    if (action === "server-update") {
+      const data = await runPanelka(["server-update", key], 120000);
+      return NextResponse.json(data);
+    }
     if (action === "camera-add") {
-      const data = await runPanelka(["camera-add", steamId], 30000, {
+      const scopeRaw = String(body?.scope || "").trim().toLowerCase();
+      const scope =
+        scopeRaw === "train" || scopeRaw === "tr" || scopeRaw === "training"
+          ? "train"
+          : scopeRaw === "public" || scopeRaw === "pub" || scopeRaw === "pb"
+            ? "public"
+            : scopeRaw === "full" || scopeRaw === "all" || scopeRaw === "both" || scopeRaw === "ful"
+              ? "full"
+              : "";
+      if (!scope) {
+        return NextResponse.json(
+          { ok: false, error: "выбери: фул / тренировочные (TR) / паблик (PB)" },
+          { status: 400 }
+        );
+      }
+      const data = await runPanelka(["camera-add", steamId], 45000, {
         byNick,
         bySteamId,
         key,
         name: cleanReason(body?.targetName || "", 48),
         note: reason || "",
         granted: new Date().toISOString().slice(0, 19),
+        scope,
       });
       return NextResponse.json(data);
     }

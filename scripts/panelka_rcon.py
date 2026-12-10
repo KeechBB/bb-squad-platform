@@ -13,17 +13,22 @@ import re
 import sys
 import threading
 import time
+import urllib.request
 from pathlib import Path
 from typing import Any
 
 import paramiko
 
-KEYS = ("TR1", "TR2", "TR3", "TR4", "TR5", "PB1")
+SQUAD_DS_APP_ID = "403240"
+STEAM_BUILD_CACHE = Path("/tmp/bb-squad-steam-build.json")
+STEAM_BUILD_TTL_SEC = 600
+
+KEYS = ("TR1", "TR2", "TR3", "TR4", "TR5", "PB1", "PB2")
 AGENT_PORT = 18765
 AGENT_REMOTE = "/home/squad/bb_panelka_agent.py"
 AGENT_PID = "/tmp/bb_panelka_agent.pid"
-# UI key PB1 → game-host folder TPUB1
-HOST_DIR = {"PB1": "TPUB1"}
+# UI key → game-host folder
+HOST_DIR = {"PB1": "TPUB1", "PB2": "TPUB2"}
 MODS = {
     "FCL": "3569460354",
     "CSL": "3294562930",
@@ -65,6 +70,14 @@ SKIP_VANILLA = (
     "CoopTemplate",
     "Tutorial",
 )
+# Layer ids may include faction pairs: JensensRange_USA-PLA
+LAYER_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+JENSEN_LAYER_RE = re.compile(r"^JensensRange_", re.I)
+DEFAULT_LAYER_AFTER_RESTART = {
+    "PB1": "SEED",  # any *_Seed_v* (prefer Sanxian_Seed_v1)
+    "PB2": "SEED",
+    "TR1": "ModLoader_v1",
+}
 
 
 def host_dir(key: str) -> str:
@@ -75,8 +88,8 @@ REMOTE = r'''
 import json, re, socket, struct, sys, base64, os, shutil, subprocess, time
 from concurrent.futures import ThreadPoolExecutor
 job = json.loads(base64.b64decode(sys.argv[1]).decode("utf-8"))
-HOST={"PB1":"TPUB1"}
-UI_KEYS=("TR1","TR2","TR3","TR4","TR5","PB1")
+HOST={"PB1":"TPUB1","PB2":"TPUB2"}
+UI_KEYS=("TR1","TR2","TR3","TR4","TR5","PB1","PB2")
 _HEALTH_CACHE = {}
 _CREATES_CACHE = {}
 def host(key):
@@ -730,7 +743,7 @@ def read_automod_log(limit=500):
             elif event == "tk_hit":
                 summary = str(row.get("summary") or "").strip()
                 count = row.get("count")
-                need = row.get("need") or 4
+                need = row.get("need") or 3
                 burst_c = row.get("burstCount")
                 burst_n = row.get("burstNeed") or 2
                 if count is not None:
@@ -1052,6 +1065,16 @@ def round_info_from_log(key):
         round_sec = max(0, int(time.time() - last_inprog_ts))
     return round_sec, last_state
 
+def local_buildid(key):
+    hk = host(key)
+    path = f"/home/squad/servers/{hk}/steamapps/appmanifest_403240.acf"
+    try:
+        text = open(path, encoding="utf-8", errors="replace").read()
+    except Exception:
+        return ""
+    m = re.search(r'"buildid"\s+"(\d+)"', text)
+    return m.group(1) if m else ""
+
 def server_row(key):
     info = rcon(key, "ShowServerInfo")
     current = rcon(key, "ShowCurrentMap")
@@ -1073,6 +1096,7 @@ def server_row(key):
         "uptimeSec": uptime,
         "roundSec": round_sec,
         "matchState": match_state,
+        "buildId": local_buildid(key),
     }
 
 def read_staff_map():
@@ -1110,19 +1134,67 @@ ADMINS_CFG = "/home/squad/admins/Admins.cfg"
 BANS_CFG = "/home/squad/admins/Bans.cfg"
 VIP_GROUP = "QueuePriority"
 VIP_STORE = "/home/squad/admins/bb-vips.json"
-# QueuePriority / VIP live only on public PB1 — always reload that server after cfg write.
-VIP_LIVE_KEY = "PB1"
+# Admins.cfg shared by TPUB1/TPUB2; scope controls which live servers reload now.
+VIP_SCOPES = ("pb1", "pb2", "both")
+VIP_SCOPE_KEYS = {
+    "pb1": ("PB1",),
+    "pb2": ("PB2",),
+    "both": ("PB1", "PB2"),
+}
+VIP_LIVE_KEY = "PB1"  # legacy alias
+
+
+def _norm_vip_scope(raw):
+    s = str(raw or "both").strip().lower()
+    if s in ("pb1", "1", "tpub1", "pub1"):
+        return "pb1"
+    if s in ("pb2", "2", "tpub2", "pub2"):
+        return "pb2"
+    return "both"
+
+
+def _vip_scope_label(scope):
+    s = _norm_vip_scope(scope)
+    if s == "pb1":
+        return "PB1"
+    if s == "pb2":
+        return "PB2"
+    return "PB1+PB2"
+
+
+def _vip_reload(scope="both"):
+    """Push Admins.cfg into selected live public servers (no reconnect)."""
+    keys = VIP_SCOPE_KEYS.get(_norm_vip_scope(scope), ("PB1", "PB2"))
+    results = []
+    for key in keys:
+        try:
+            text = rcon(key, "AdminReloadServerConfig", attempts=2)
+            results.append({"ok": True, "key": key, "text": (text or "").strip()[:240]})
+        except Exception as e:
+            results.append({"ok": False, "key": key, "error": str(e)})
+    ok_any = any(r.get("ok") for r in results)
+    return {
+        "ok": ok_any,
+        "scope": _norm_vip_scope(scope),
+        "keys": list(keys),
+        "results": results,
+        # legacy single-key shape for old callers
+        "key": keys[0] if len(keys) == 1 else "PB1+PB2",
+        "text": "; ".join(
+            ("%s ok" % r["key"]) if r.get("ok") else ("%s fail" % r["key"])
+            for r in results
+        ),
+    }
 
 
 def _vip_reload_pb1():
-    """Push Admins.cfg into the running PB1 process (no reconnect needed)."""
-    try:
-        text = rcon(VIP_LIVE_KEY, "AdminReloadServerConfig", attempts=2)
-        return {"ok": True, "key": VIP_LIVE_KEY, "text": (text or "").strip()[:240]}
-    except Exception as e:
-        return {"ok": False, "key": VIP_LIVE_KEY, "error": str(e)}
+    """Legacy: reload both publics (Admins.cfg is shared)."""
+    return _vip_reload("both")
+
+
 VIP_META_RE = re.compile(
-    r"bb-vip\s+until=(?P<until>\S+)\s+by=(?P<by>[^\s]+)\s+granted=(?P<granted>\S+)",
+    r"bb-vip\s+until=(?P<until>\S+)\s+by=(?P<by>[^\s]+)\s+granted=(?P<granted>\S+)"
+    r"(?:\s+scope=(?P<scope>\S+))?",
     re.I,
 )
 BB_BAN_META_RE = re.compile(
@@ -1156,17 +1228,23 @@ def _vip_store_save(rows):
         handle.write(json.dumps(rows, ensure_ascii=False, indent=2))
     os.replace(tmp, VIP_STORE)
 
-def _vip_line(steam_id, by_nick="", until="", granted="", note=""):
+def _vip_line(steam_id, by_nick="", until="", granted="", note="", scope="both"):
     by = re.sub(r"\s+", "_", (by_nick or "staff").strip())[:32] or "staff"
     until_s = (until or "forever").strip()[:32]
     granted_s = (granted or time.strftime("%Y-%m-%dT%H:%M:%S")).strip()[:32]
     note_s = re.sub(r"\s+", " ", (note or "").strip())[:120]
-    meta = " // bb-vip until=%s by=%s granted=%s" % (until_s, by, granted_s)
+    scope_s = _norm_vip_scope(scope)
+    meta = " // bb-vip until=%s by=%s granted=%s scope=%s" % (
+        until_s,
+        by,
+        granted_s,
+        scope_s,
+    )
     if note_s:
         meta = "%s | %s" % (meta, note_s)
     return "Admin=%s:%s%s" % (steam_id, VIP_GROUP, meta)
 
-def _vip_upsert_store(steam_id, by_nick="", until="", granted="", note=""):
+def _vip_upsert_store(steam_id, by_nick="", until="", granted="", note="", scope="both"):
     rows = _vip_store_load()
     out = []
     found = False
@@ -1176,6 +1254,7 @@ def _vip_upsert_store(steam_id, by_nick="", until="", granted="", note=""):
         "until": (until or "forever").strip()[:32] or "forever",
         "grantedAt": (granted or time.strftime("%Y-%m-%dT%H:%M:%S")).strip()[:32],
         "note": re.sub(r"\s+", " ", (note or "").strip())[:120],
+        "scope": _norm_vip_scope(scope),
     }
     for old in rows:
         if str(old.get("steamId") or "") == steam_id:
@@ -1234,6 +1313,7 @@ def heal_bb_vips():
                 str(row.get("until") or "forever"),
                 str(row.get("grantedAt") or ""),
                 str(row.get("note") or ""),
+                str(row.get("scope") or "both"),
             ),
         )
         insert_at += 1
@@ -1241,7 +1321,8 @@ def heal_bb_vips():
         healed += 1
     if healed:
         _atomic_write(ADMINS_CFG, "\n".join(lines) + "\n")
-        reload = _vip_reload_pb1()
+        # Heal may touch mixed scopes — reload both publics.
+        reload = _vip_reload("both")
         return {"ok": True, "healed": healed, "reloaded": reload}
     return {"ok": True, "healed": 0}
 
@@ -1252,6 +1333,9 @@ def list_vips():
         lines = open(ADMINS_CFG, encoding="utf-8", errors="replace").read().splitlines()
     except Exception as e:
         return {"ok": False, "error": str(e)}
+    store_by = {
+        str(r.get("steamId") or ""): r for r in _vip_store_load() if r.get("steamId")
+    }
     for line in lines:
         raw = line.strip()
         if not raw.startswith("Admin=") or VIP_GROUP not in raw:
@@ -1268,12 +1352,19 @@ def list_vips():
         note = ""
         if "|" in comment:
             note = comment.split("|", 1)[1].strip()[:160]
+        scope = "both"
+        if meta and meta.groupdict().get("scope"):
+            scope = _norm_vip_scope(meta.group("scope"))
+        elif steam in store_by:
+            scope = _norm_vip_scope(store_by[steam].get("scope"))
         rows.append({
             "steamId": steam,
             "group": VIP_GROUP,
             "until": meta.group("until") if meta else "",
             "byNick": meta.group("by") if meta else "",
             "grantedAt": meta.group("granted") if meta else "",
+            "scope": scope,
+            "scopeLabel": _vip_scope_label(scope),
             "note": note,
             "comment": comment[:160],
             "line": raw[:220],
@@ -1281,14 +1372,15 @@ def list_vips():
     rows.sort(key=lambda r: r.get("grantedAt") or r["steamId"], reverse=True)
     return {"ok": True, "vips": rows, "count": len(rows)}
 
-def vip_add(steam_id, by_nick="", until="", granted="", note=""):
+def vip_add(steam_id, by_nick="", until="", granted="", note="", scope="both"):
     if not re.fullmatch(r"7656\d{13}", steam_id or ""):
         return {"ok": False, "error": "bad steam"}
     by = re.sub(r"\s+", "_", (by_nick or "staff").strip())[:32] or "staff"
     until_s = (until or "forever").strip()[:32]
     granted_s = (granted or time.strftime("%Y-%m-%dT%H:%M:%S")).strip()[:32]
     note_s = re.sub(r"\s+", " ", (note or "").strip())[:120]
-    _vip_upsert_store(steam_id, by, until_s, granted_s, note_s)
+    scope_s = _norm_vip_scope(scope)
+    _vip_upsert_store(steam_id, by, until_s, granted_s, note_s, scope_s)
     try:
         text = open(ADMINS_CFG, encoding="utf-8", errors="replace").read()
     except Exception as e:
@@ -1299,7 +1391,7 @@ def vip_add(steam_id, by_nick="", until="", granted="", note=""):
         if re.match(r"Admin=%s\s*:\s*%s\b" % (steam_id, VIP_GROUP), line.strip(), re.I):
             already = True
             break
-    new_line = _vip_line(steam_id, by, until_s, granted_s, note_s)
+    new_line = _vip_line(steam_id, by, until_s, granted_s, note_s, scope_s)
     updated = False
     if already:
         out = []
@@ -1324,25 +1416,35 @@ def vip_add(steam_id, by_nick="", until="", granted="", note=""):
             insert_at = last_group + 1
         lines.insert(insert_at, new_line)
         _atomic_write(ADMINS_CFG, "\n".join(lines) + "\n")
-    reload = _vip_reload_pb1()
+    reload = _vip_reload(scope_s)
     reply = "випка обновлена" if updated else "випка выдана"
+    where = _vip_scope_label(scope_s)
     if reload.get("ok"):
-        reply += " — PB1 config reload"
+        reply += " — %s · config reload" % where
     else:
-        reply += " — cfg записан, PB1 reload не прошёл (%s)" % (
-            reload.get("error") or "timeout"
+        reply += " — cfg записан, reload %s не прошёл (%s)" % (
+            where,
+            reload.get("text") or reload.get("error") or "timeout",
         )
     return {
         "ok": True,
         "reply": reply,
         "steamId": steam_id,
+        "scope": scope_s,
         "updated": updated,
         "reloaded": reload,
     }
 
-def vip_remove(steam_id):
+def vip_remove(steam_id, scope=""):
     if not re.fullmatch(r"7656\d{13}", steam_id or ""):
         return {"ok": False, "error": "bad steam"}
+    # Prefer stored scope for reload target when caller omits scope.
+    store_scope = "both"
+    for row in _vip_store_load():
+        if str(row.get("steamId") or "") == steam_id:
+            store_scope = _norm_vip_scope(row.get("scope"))
+            break
+    scope_s = _norm_vip_scope(scope) if str(scope or "").strip() else store_scope
     store_removed = _vip_remove_store(steam_id)
     try:
         text = open(ADMINS_CFG, encoding="utf-8", errors="replace").read()
@@ -1360,62 +1462,115 @@ def vip_remove(steam_id):
         return {"ok": False, "error": "випки нет в Admins.cfg"}
     if removed:
         _atomic_write(ADMINS_CFG, "\n".join(kept) + ("\n" if text.endswith("\n") else ""))
-    reload = _vip_reload_pb1()
+    reload = _vip_reload(scope_s)
     reply = "випка снята"
+    where = _vip_scope_label(scope_s)
     if reload.get("ok"):
-        reply += " — PB1 config reload"
+        reply += " — %s · config reload" % where
     else:
-        reply += " — cfg обновлён, PB1 reload не прошёл (%s)" % (
-            reload.get("error") or "timeout"
+        reply += " — cfg обновлён, reload %s не прошёл (%s)" % (
+            where,
+            reload.get("text") or reload.get("error") or "timeout",
         )
     return {
         "ok": True,
         "reply": reply,
         "steamId": steam_id,
+        "scope": scope_s,
         "removed": removed or store_removed,
         "reloaded": reload,
     }
 
 CAMERA_GROUP = "Cameraman"
 CAMERA_STORE = "/home/squad/admins/bb-cameras.json"
+CAMERA_STORE_TRAIN = "/home/squad/admins/bb-cameras-train.json"
+CAMERA_SCOPES = ("train", "public")  # storage / Admins.cfg targets
+CAMERA_GRANT_SCOPES = ("train", "public", "full")  # UI grant choices
+TRAIN_CAMERA_KEYS = ("TR1", "TR2", "TR3", "TR4", "TR5")
+PUBLIC_CAMERA_KEYS = ("PB1", "PB2")
 CAMERA_META_RE = re.compile(
     r"bb-camera\s+by=(?P<by>[^\s]+)\s+granted=(?P<granted>\S+)",
     re.I,
 )
 
-def _camera_store_load():
+def _norm_camera_scope(raw):
+    s = str(raw or "").strip().lower()
+    if s in ("train", "tr", "training", "tren", "tr1"):
+        return "train"
+    if s in ("public", "pub", "pb", "pb1", "pb2"):
+        return "public"
+    if s in ("full", "all", "both", "ful", "фул", "полный"):
+        return "full"
+    return ""
+
+def _expand_camera_scopes(scope):
+    """Grant/remove targets: full → train+public, else single storage scope."""
+    if scope == "full":
+        return list(CAMERA_SCOPES)
+    if scope in CAMERA_SCOPES:
+        return [scope]
+    return []
+
+def _camera_store_path(scope):
+    return CAMERA_STORE_TRAIN if scope == "train" else CAMERA_STORE
+
+def _camera_admins_paths(scope):
+    if scope == "train":
+        return [
+            "/home/squad/servers/%s/SquadGame/ServerConfig/Admins.cfg" % k
+            for k in TRAIN_CAMERA_KEYS
+        ]
+    return [ADMINS_CFG]
+
+def _camera_scope_keys(scope):
+    if scope == "full":
+        return list(TRAIN_CAMERA_KEYS) + list(PUBLIC_CAMERA_KEYS)
+    return list(TRAIN_CAMERA_KEYS) if scope == "train" else list(PUBLIC_CAMERA_KEYS)
+
+def _camera_where_label(scope):
+    if scope == "full":
+        return "фул (TR1–TR5 + PB1/PB2)"
+    if scope == "train":
+        return "тренировочные (TR1–TR5)"
+    return "паблик (PB1, PB2)"
+
+def _camera_store_load(scope="public"):
+    path = _camera_store_path(scope)
     try:
-        data = json.loads(open(CAMERA_STORE, encoding="utf-8").read())
+        data = json.loads(open(path, encoding="utf-8").read())
         if isinstance(data, list):
             return data
     except Exception:
         pass
     return []
 
-def _camera_store_save(rows):
-    tmp = CAMERA_STORE + ".tmp"
+def _camera_store_save(rows, scope="public"):
+    path = _camera_store_path(scope)
+    tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as handle:
         handle.write(json.dumps(rows, ensure_ascii=False, indent=2))
-    os.replace(tmp, CAMERA_STORE)
+    os.replace(tmp, path)
 
-def _camera_line(steam_id, by_nick="", granted="", note="", name=""):
+def _camera_line(steam_id, by_nick="", granted="", note="", name="", scope="public"):
     by = re.sub(r"\s+", "_", (by_nick or "staff").strip())[:32] or "staff"
     granted_s = (granted or time.strftime("%Y-%m-%dT%H:%M:%S")).strip()[:32]
     note_s = re.sub(r"\s+", " ", (note or "").strip())[:120]
     name_s = re.sub(r"\s+", "_", (name or "").strip())[:40]
-    meta = " // bb-camera by=%s granted=%s" % (by, granted_s)
+    scope_s = scope if scope in CAMERA_GRANT_SCOPES else "public"
+    meta = " // bb-camera by=%s granted=%s scope=%s" % (by, granted_s, scope_s)
     if name_s:
         meta = "%s name=%s" % (meta, name_s)
     if note_s:
         meta = "%s | %s" % (meta, note_s)
     return "Admin=%s:%s%s" % (steam_id, CAMERA_GROUP, meta)
 
-def _camera_upsert_store(steam_id, by_nick="", granted="", note="", name=""):
-    rows = _camera_store_load()
+def _camera_upsert_store(steam_id, by_nick="", granted="", note="", name="", scope="public"):
+    rows = _camera_store_load(scope)
     out = []
     found = False
     row = {
         "steamId": steam_id,
+        "scope": scope,
         "byNick": (by_nick or "staff").strip()[:48] or "staff",
         "grantedAt": (granted or time.strftime("%Y-%m-%dT%H:%M:%S")).strip()[:32],
         "note": re.sub(r"\s+", " ", (note or "").strip())[:120],
@@ -1429,63 +1584,79 @@ def _camera_upsert_store(steam_id, by_nick="", granted="", note="", name=""):
             out.append(old)
     if not found:
         out.append(row)
-    _camera_store_save(out)
+    _camera_store_save(out, scope)
     return row
 
-def _camera_remove_store(steam_id):
-    rows = _camera_store_load()
+def _camera_remove_store(steam_id, scope="public"):
+    rows = _camera_store_load(scope)
     kept = [r for r in rows if str(r.get("steamId") or "") != steam_id]
-    _camera_store_save(kept)
+    _camera_store_save(kept, scope)
     return len(rows) - len(kept)
 
-def heal_bb_cameras():
-    """Sqstat bot rewrites Admins.cfg every ~5m — re-append panelka cameras from JSON."""
-    vip_heal = heal_bb_vips()
-    store = _camera_store_load()
-    if not store:
-        return {"ok": True, "healed": 0, "vipsHealed": vip_heal.get("healed", 0)}
-    try:
-        text = open(ADMINS_CFG, encoding="utf-8", errors="replace").read()
-    except Exception as e:
-        return {"ok": False, "error": str(e), "healed": 0}
-    lines = text.splitlines()
+def _heal_cameras_on_paths(store, paths, scope):
     healed = 0
-    for row in store:
-        sid = str(row.get("steamId") or "")
-        if not re.fullmatch(r"7656\d{13}", sid):
+    for path in paths:
+        try:
+            text = open(path, encoding="utf-8", errors="replace").read()
+        except Exception:
             continue
-        present = False
-        staff = False
-        for line in lines:
-            m = re.match(r"Admin=%s\s*:\s*(\w+)" % sid, line.strip(), re.I)
-            if not m:
+        lines = text.splitlines()
+        changed = 0
+        for row in store:
+            sid = str(row.get("steamId") or "")
+            if not re.fullmatch(r"7656\d{13}", sid):
                 continue
-            if m.group(1) == CAMERA_GROUP:
-                present = True
-            elif m.group(1) in ("Admin", "Moderator"):
-                staff = True
-        if present or staff:
-            continue
-        lines.append(_camera_line(
-            sid,
-            str(row.get("byNick") or ""),
-            str(row.get("grantedAt") or ""),
-            str(row.get("note") or ""),
-            str(row.get("name") or ""),
-        ))
-        healed += 1
-    if healed:
-        _atomic_write(ADMINS_CFG, "\n".join(lines) + "\n")
-    return {"ok": True, "healed": healed, "vipsHealed": vip_heal.get("healed", 0)}
+            present = False
+            staff = False
+            for line in lines:
+                m = re.match(r"Admin=%s\s*:\s*(\w+)" % sid, line.strip(), re.I)
+                if not m:
+                    continue
+                if m.group(1) == CAMERA_GROUP:
+                    present = True
+                elif m.group(1) in ("Admin", "Moderator"):
+                    staff = True
+            if present or staff:
+                continue
+            lines.append(_camera_line(
+                sid,
+                str(row.get("byNick") or ""),
+                str(row.get("grantedAt") or ""),
+                str(row.get("note") or ""),
+                str(row.get("name") or ""),
+                scope,
+            ))
+            changed += 1
+        if changed:
+            _atomic_write(path, "\n".join(lines) + "\n")
+            healed += changed
+    return healed
 
-def list_cameras():
-    heal_bb_cameras()
+def heal_bb_cameras():
+    """Re-append panelka cameras: public → shared Admins.cfg; train → TR1–TR5."""
+    vip_heal = heal_bb_vips()
+    public_store = _camera_store_load("public")
+    train_store = _camera_store_load("train")
+    healed_public = _heal_cameras_on_paths(
+        public_store, _camera_admins_paths("public"), "public"
+    ) if public_store else 0
+    healed_train = _heal_cameras_on_paths(
+        train_store, _camera_admins_paths("train"), "train"
+    ) if train_store else 0
+    return {
+        "ok": True,
+        "healed": healed_public + healed_train,
+        "healedPublic": healed_public,
+        "healedTrain": healed_train,
+        "vipsHealed": vip_heal.get("healed", 0),
+    }
+
+def _parse_camera_cfg_rows(path, scope, store):
     rows = []
-    store = {str(r.get("steamId") or ""): r for r in _camera_store_load()}
     try:
-        lines = open(ADMINS_CFG, encoding="utf-8", errors="replace").read().splitlines()
-    except Exception as e:
-        return {"ok": False, "error": str(e)}
+        lines = open(path, encoding="utf-8", errors="replace").read().splitlines()
+    except Exception:
+        return rows, set()
     seen = set()
     for line in lines:
         raw = line.strip()
@@ -1506,8 +1677,11 @@ def list_cameras():
             note = comment.split("|", 1)[1].strip()[:160]
         st = store.get(steam) or {}
         name_m = re.search(r"\bname=([^\s|]+)", comment or "")
+        scope_m = re.search(r"\bscope=(train|public|full)\b", comment or "", re.I)
+        row_scope = (scope_m.group(1).lower() if scope_m else "") or scope
         rows.append({
             "steamId": steam,
+            "scope": row_scope,
             "group": CAMERA_GROUP,
             "byNick": (meta.group("by") if meta else "") or str(st.get("byNick") or ""),
             "grantedAt": (meta.group("granted") if meta else "") or str(st.get("grantedAt") or ""),
@@ -1517,59 +1691,125 @@ def list_cameras():
             "line": raw[:220],
             "panelka": bool(meta) or steam in store,
         })
-    # store-only rows (cfg briefly wiped before heal)
-    for sid, st in store.items():
-        if sid in seen or not re.fullmatch(r"7656\d{13}", sid):
+    return rows, seen
+
+def list_cameras():
+    heal_bb_cameras()
+    rows = []
+    for scope in CAMERA_SCOPES:
+        store_list = _camera_store_load(scope)
+        store = {str(r.get("steamId") or ""): r for r in store_list}
+        # public: shared cfg; train: TR1 is enough (copies stay in sync via grant/heal)
+        path = _camera_admins_paths(scope)[0]
+        cfg_rows, seen = _parse_camera_cfg_rows(path, scope, store)
+        rows.extend(cfg_rows)
+        for sid, st in store.items():
+            if sid in seen or not re.fullmatch(r"7656\d{13}", sid):
+                continue
+            rows.append({
+                "steamId": sid,
+                "scope": scope,
+                "group": CAMERA_GROUP,
+                "byNick": str(st.get("byNick") or ""),
+                "grantedAt": str(st.get("grantedAt") or ""),
+                "note": str(st.get("note") or ""),
+                "name": str(st.get("name") or ""),
+                "comment": "",
+                "line": "",
+                "panelka": True,
+            })
+    # Collapse train+public (or explicit full) into one «фул» row per Steam
+    merged = {}
+    for row in rows:
+        sid = str(row.get("steamId") or "")
+        if not sid:
             continue
-        rows.append({
-            "steamId": sid,
-            "group": CAMERA_GROUP,
-            "byNick": str(st.get("byNick") or ""),
-            "grantedAt": str(st.get("grantedAt") or ""),
-            "note": str(st.get("note") or ""),
-            "name": str(st.get("name") or ""),
-            "comment": "",
-            "line": "",
-            "panelka": True,
-        })
-    rows.sort(key=lambda r: r.get("grantedAt") or r["steamId"], reverse=True)
-    return {"ok": True, "cameras": rows, "count": len(rows)}
+        sc = str(row.get("scope") or "public")
+        if sc == "full":
+            parts = {"train", "public"}
+        elif sc in CAMERA_SCOPES:
+            parts = {sc}
+        else:
+            parts = {"public"}
+        cur = merged.get(sid)
+        if not cur:
+            merged[sid] = {"row": dict(row), "parts": set(parts)}
+            continue
+        cur["parts"].update(parts)
+        # keep newest grantedAt / richer nick fields
+        old = cur["row"]
+        if (row.get("grantedAt") or "") > (old.get("grantedAt") or ""):
+            old["grantedAt"] = row.get("grantedAt")
+            if row.get("byNick"):
+                old["byNick"] = row.get("byNick")
+        if row.get("name") and not old.get("name"):
+            old["name"] = row.get("name")
+        if row.get("note") and not old.get("note"):
+            old["note"] = row.get("note")
+        if row.get("panelka"):
+            old["panelka"] = True
+    out = []
+    for sid, pack in merged.items():
+        row = pack["row"]
+        parts = pack["parts"]
+        if parts >= {"train", "public"} or "full" in parts:
+            row["scope"] = "full"
+        elif "train" in parts:
+            row["scope"] = "train"
+        else:
+            row["scope"] = "public"
+        out.append(row)
+    out.sort(key=lambda r: (r.get("grantedAt") or "", r.get("steamId") or ""), reverse=True)
+    return {"ok": True, "cameras": out, "count": len(out)}
 
 def camera_has(steam_id):
     if not re.fullmatch(r"7656\d{13}", steam_id or ""):
         return {"ok": False, "error": "неверный Steam ID", "has": False}
     heal_bb_cameras()
-    try:
-        text = open(ADMINS_CFG, encoding="utf-8", errors="replace").read()
-    except Exception as e:
-        return {"ok": False, "error": str(e), "has": False}
-    has = False
+    scopes = []
     staff = ""
-    for line in text.splitlines():
-        m = re.match(r"Admin=%s\s*:\s*(\w+)" % steam_id, line.strip(), re.I)
-        if not m:
-            continue
-        group = m.group(1)
-        if group == CAMERA_GROUP:
-            has = True
-        elif group in ("Admin", "Moderator") and not staff:
-            staff = group
-    in_store = any(str(r.get("steamId") or "") == steam_id for r in _camera_store_load())
+    for scope in CAMERA_SCOPES:
+        path = _camera_admins_paths(scope)[0]
+        try:
+            text = open(path, encoding="utf-8", errors="replace").read()
+        except Exception as e:
+            return {"ok": False, "error": str(e), "has": False}
+        for line in text.splitlines():
+            m = re.match(r"Admin=%s\s*:\s*(\w+)" % steam_id, line.strip(), re.I)
+            if not m:
+                continue
+            group = m.group(1)
+            if group == CAMERA_GROUP and scope not in scopes:
+                scopes.append(scope)
+            elif group in ("Admin", "Moderator") and not staff:
+                staff = group
+        if any(str(r.get("steamId") or "") == steam_id for r in _camera_store_load(scope)):
+            if scope not in scopes:
+                scopes.append(scope)
+    has = bool(scopes) or bool(staff)
     return {
         "ok": True,
-        "has": has or in_store,
+        "has": has,
+        "scopes": scopes,
         "staff": staff,
         "steamId": steam_id,
-        "canFly": has or bool(staff) or in_store,
-        "inStore": in_store,
+        "canFly": has,
+        "inStore": bool(scopes),
     }
 
-def _camera_live_targets(steam_id, key=""):
-    """Servers to push live freecam: explicit key, else wherever the Steam is online."""
+def _camera_live_targets(steam_id, key="", scope=""):
+    """Servers to push live freecam within scope (or explicit key)."""
     if key in UI_KEYS:
+        if scope:
+            allowed = set(_camera_scope_keys(scope))
+            return [key] if key in allowed else []
         return [key]
+    if scope in CAMERA_GRANT_SCOPES:
+        pool = _camera_scope_keys(scope)
+    else:
+        pool = list(UI_KEYS)
     hits = []
-    for k in UI_KEYS:
+    for k in pool:
         try:
             text = rcon(k, "ListPlayers", attempts=1)
         except Exception:
@@ -1578,9 +1818,9 @@ def _camera_live_targets(steam_id, key=""):
             hits.append(k)
     return hits
 
-def _camera_live_grant(steam_id, key=""):
+def _camera_live_grant(steam_id, key="", scope=""):
     live_on = []
-    for k in _camera_live_targets(steam_id, key):
+    for k in _camera_live_targets(steam_id, key, scope):
         try:
             rcon(k, "AdminAddCameraman %s" % steam_id, attempts=2)
             live_on.append(k)
@@ -1588,17 +1828,25 @@ def _camera_live_grant(steam_id, key=""):
             pass
     return live_on
 
-def camera_add(steam_id, by_nick="", granted="", note="", key="", name=""):
-    if not re.fullmatch(r"7656\d{13}", steam_id or ""):
-        return {"ok": False, "error": "неверный Steam ID"}
+def _camera_reload_scope(scope):
+    reloaded = []
+    for k in _camera_scope_keys(scope):
+        try:
+            rcon(k, "AdminReloadServerConfig", attempts=1)
+            reloaded.append(k)
+        except Exception:
+            pass
+    return reloaded
+
+def _camera_has_on_scope(steam_id, scope):
+    path0 = _camera_admins_paths(scope)[0]
     try:
-        text = open(ADMINS_CFG, encoding="utf-8", errors="replace").read()
-    except Exception as e:
-        return {"ok": False, "error": str(e)}
-    lines = text.splitlines()
+        text = open(path0, encoding="utf-8", errors="replace").read()
+    except Exception:
+        return False, ""
     already = False
     staff = ""
-    for line in lines:
+    for line in text.splitlines():
         m = re.match(r"Admin=%s\s*:\s*(\w+)" % steam_id, line.strip(), re.I)
         if not m:
             continue
@@ -1607,82 +1855,122 @@ def camera_add(steam_id, by_nick="", granted="", note="", key="", name=""):
             already = True
         elif group in ("Admin", "Moderator") and not staff:
             staff = group
-    if staff:
+    if any(str(r.get("steamId") or "") == steam_id for r in _camera_store_load(scope)):
+        already = True
+    return already, staff
+
+def _camera_write_admins(steam_id, new_line, scope, already):
+    """Write/update Cameraman line on all Admins.cfg for scope. Returns paths touched."""
+    touched = []
+    for path in _camera_admins_paths(scope):
+        try:
+            text = open(path, encoding="utf-8", errors="replace").read()
+        except Exception:
+            continue
+        lines = text.splitlines()
+        if already:
+            out = []
+            found = False
+            for line in lines:
+                if re.match(r"Admin=%s\s*:\s*%s\b" % (steam_id, CAMERA_GROUP), line.strip(), re.I):
+                    out.append(new_line)
+                    found = True
+                else:
+                    out.append(line)
+            if not found:
+                out.append(new_line)
+            _atomic_write(path, "\n".join(out) + ("\n" if text.endswith("\n") else ""))
+        else:
+            insert_at = None
+            last_group = 0
+            for i, line in enumerate(lines):
+                s = line.strip()
+                if s.startswith("Group="):
+                    last_group = i
+                if re.match(r"Admin=7656\d+\s*:\s*" + CAMERA_GROUP + r"\b", s, re.I):
+                    insert_at = i + 1
+            if insert_at is None:
+                insert_at = last_group + 1
+            lines.insert(insert_at, new_line)
+            _atomic_write(path, "\n".join(lines) + "\n")
+        touched.append(path)
+    return touched
+
+def camera_add(steam_id, by_nick="", granted="", note="", key="", name="", scope=""):
+    if not re.fullmatch(r"7656\d{13}", steam_id or ""):
+        return {"ok": False, "error": "неверный Steam ID"}
+    scope = _norm_camera_scope(scope) or "public"
+    if scope not in CAMERA_GRANT_SCOPES:
+        return {"ok": False, "error": "выбери: фул / тренировочные / паблик"}
+    targets = _expand_camera_scopes(scope)
+    # Staff (Admin/Moderator) already has freecam on that Admins.cfg — skip that
+    # target, but still grant Cameraman on the other side for «фул».
+    staff_scopes = []
+    for sc in targets:
+        _, st = _camera_has_on_scope(steam_id, sc)
+        if st:
+            staff_scopes.append((sc, st))
+    if staff_scopes and len(staff_scopes) == len(targets):
+        staff = staff_scopes[0][1]
         return {
             "ok": True,
             "reply": "у игрока уже есть права камеры (%s)" % staff,
             "steamId": steam_id,
+            "scope": scope,
             "alreadyStaff": True,
         }
+    skip_staff = {sc for sc, _ in staff_scopes}
     by = re.sub(r"\s+", "_", (by_nick or "staff").strip())[:32] or "staff"
     granted_s = (granted or time.strftime("%Y-%m-%dT%H:%M:%S")).strip()[:32]
-    _camera_upsert_store(steam_id, by_nick or by, granted_s, note, name)
-    new_line = _camera_line(steam_id, by_nick or by, granted_s, note, name)
-    if already:
-        out = []
-        for line in lines:
-            if re.match(r"Admin=%s\s*:\s*%s\b" % (steam_id, CAMERA_GROUP), line.strip(), re.I):
-                out.append(new_line)
-            else:
-                out.append(line)
-        _atomic_write(ADMINS_CFG, "\n".join(out) + ("\n" if text.endswith("\n") else ""))
-        append_action_log({
-            "kind": "camera",
-            "key": (key or "")[:8],
-            "steamId": steam_id,
-            "name": (name or "")[:48],
-            "reason": "камера обновлена (Cameraman)",
-            "byNick": (by_nick or by)[:48],
-            "bySteamId": "",
-            "date": time.strftime("%Y-%m-%d"),
-            "clock": time.strftime("%H:%M:%S"),
-        })
-        live_on = _camera_live_grant(steam_id, key)
-        reply = "камера уже была — запись обновлена (держится после синка Sqstat)"
-        if live_on:
-            reply += " — freecam запушен на %s (если нет — пусть перезайдёт)" % ",".join(live_on)
-        else:
-            reply += " — пусть перезайдёт для freecam"
+    already_any = False
+    wrote = 0
+    for sc in targets:
+        if sc in skip_staff:
+            continue
+        already, _ = _camera_has_on_scope(steam_id, sc)
+        already_any = already_any or already
+        # line meta: for full grant mark scope=full on both cfgs
+        line_scope = "full" if scope == "full" else sc
+        _camera_upsert_store(steam_id, by_nick or by, granted_s, note, name, sc)
+        new_line = _camera_line(steam_id, by_nick or by, granted_s, note, name, line_scope)
+        _camera_write_admins(steam_id, new_line, sc, already)
+        wrote += 1
+        path0 = _camera_admins_paths(sc)[0]
+        try:
+            check = open(path0, encoding="utf-8", errors="replace").read()
+            if not re.search(r"Admin=%s\s*:\s*%s\b" % (steam_id, CAMERA_GROUP), check, re.I):
+                heal_bb_cameras()
+        except Exception:
+            pass
+        _camera_reload_scope(sc)
+    if wrote < 1 and staff_scopes:
+        staff = staff_scopes[0][1]
         return {
             "ok": True,
-            "reply": reply,
+            "reply": "у игрока уже есть права камеры (%s)" % staff,
             "steamId": steam_id,
-            "updated": True,
-            "live": bool(live_on),
-            "liveOn": live_on,
+            "scope": scope,
+            "alreadyStaff": True,
         }
-    insert_at = None
-    last_group = 0
-    for i, line in enumerate(lines):
-        s = line.strip()
-        if s.startswith("Group="):
-            last_group = i
-        if re.match(r"Admin=7656\d+\s*:\s*" + CAMERA_GROUP + r"\b", s, re.I):
-            insert_at = i + 1
-    if insert_at is None:
-        insert_at = last_group + 1
-    lines.insert(insert_at, new_line)
-    _atomic_write(ADMINS_CFG, "\n".join(lines) + "\n")
-    # confirm write stuck (Sqstat may race; store keeps it)
-    try:
-        check = open(ADMINS_CFG, encoding="utf-8", errors="replace").read()
-        if not re.search(r"Admin=%s\s*:\s*%s\b" % (steam_id, CAMERA_GROUP), check, re.I):
-            heal_bb_cameras()
-    except Exception:
-        pass
+    where = _camera_where_label(scope)
+    reason = ("камера обновлена (%s)" if already_any else "выдана камера (%s)") % where
     append_action_log({
         "kind": "camera",
         "key": (key or "")[:8],
         "steamId": steam_id,
         "name": (name or "")[:48],
-        "reason": "выдана камера (Cameraman)",
+        "reason": reason,
         "byNick": (by_nick or by)[:48],
         "bySteamId": "",
         "date": time.strftime("%Y-%m-%d"),
         "clock": time.strftime("%H:%M:%S"),
     })
-    live_on = _camera_live_grant(steam_id, key)
-    reply = "камера выдана (запись защищена от синка Sqstat)"
+    live_on = _camera_live_grant(steam_id, key, scope)
+    reply = (
+        "камера обновлена на %s" % where
+        if already_any
+        else "камера выдана на %s" % where
+    )
     if live_on:
         reply += " — freecam запушен на %s" % ",".join(live_on)
     else:
@@ -1691,35 +1979,55 @@ def camera_add(steam_id, by_nick="", granted="", note="", key="", name=""):
         "ok": True,
         "reply": reply,
         "steamId": steam_id,
-        "updated": False,
+        "scope": scope,
+        "updated": already_any,
         "live": bool(live_on),
         "liveOn": live_on,
     }
 
-def camera_remove(steam_id):
+def camera_remove(steam_id, scope=""):
     if not re.fullmatch(r"7656\d{13}", steam_id or ""):
         return {"ok": False, "error": "неверный Steam ID"}
-    store_removed = _camera_remove_store(steam_id)
-    try:
-        text = open(ADMINS_CFG, encoding="utf-8", errors="replace").read()
-    except Exception as e:
-        return {"ok": False, "error": str(e)}
-    lines = text.splitlines()
-    kept = []
+    scope = _norm_camera_scope(scope)
+    if scope in CAMERA_GRANT_SCOPES:
+        scopes = _expand_camera_scopes(scope)
+    else:
+        scopes = list(CAMERA_SCOPES)
+    store_removed = 0
     removed = 0
-    for line in lines:
-        if re.match(r"Admin=%s\s*:\s*%s\b" % (steam_id, CAMERA_GROUP), line.strip(), re.I):
-            removed += 1
-            continue
-        kept.append(line)
+    for sc in scopes:
+        store_removed += _camera_remove_store(steam_id, sc)
+        for path in _camera_admins_paths(sc):
+            try:
+                text = open(path, encoding="utf-8", errors="replace").read()
+            except Exception:
+                continue
+            lines = text.splitlines()
+            kept = []
+            local = 0
+            for line in lines:
+                if re.match(r"Admin=%s\s*:\s*%s\b" % (steam_id, CAMERA_GROUP), line.strip(), re.I):
+                    local += 1
+                    continue
+                kept.append(line)
+            if local:
+                _atomic_write(path, "\n".join(kept) + ("\n" if text.endswith("\n") else ""))
+                removed += local
+        _camera_reload_scope(sc)
     if not removed and not store_removed:
         return {"ok": False, "error": "камеры нет в Admins.cfg"}
-    if removed:
-        _atomic_write(ADMINS_CFG, "\n".join(kept) + ("\n" if text.endswith("\n") else ""))
+    where = ""
+    if scope == "train":
+        where = " с тренировочных"
+    elif scope == "public":
+        where = " с паблика"
+    elif scope == "full":
+        where = " (фул)"
     return {
         "ok": True,
-        "reply": "камера снята",
+        "reply": "камера снята" + where,
         "steamId": steam_id,
+        "scope": scope or "all",
         "removed": removed or store_removed,
     }
 
@@ -2130,8 +2438,16 @@ def remove_mod(key, mod_id):
     write_mod_order(key, order)
     return {"ok": True, "reply": f"мод {mod_id} удалён — нужен рестарт сервера", "modId": mod_id}
 
-# UI key → startserverN.sh (PB1 = TPUB1 = startserver6)
-START_NUM = {"TR1": "1", "TR2": "2", "TR3": "3", "TR4": "4", "TR5": "5", "PB1": "6"}
+# UI key → startserverN.sh (PB1 = TPUB1 = startserver6, PB2 = TPUB2 = startserver7)
+START_NUM = {
+    "TR1": "1",
+    "TR2": "2",
+    "TR3": "3",
+    "TR4": "4",
+    "TR5": "5",
+    "PB1": "6",
+    "PB2": "7",
+}
 
 def game_pids(hk):
     needle = f"/home/squad/servers/{hk}/SquadGame/Binaries/Linux/SquadGameServer"
@@ -2146,6 +2462,321 @@ def game_pids(hk):
         if exe == needle or exe.startswith(needle):
             pids.append(int(name))
     return pids
+
+UPDATE_PROGRESS_RE = re.compile(
+    r"progress:\s*([\d.]+)\s*\(\s*(\d+)\s*/\s*(\d+)\s*\)",
+    re.I,
+)
+UPDATE_STATE_RE = re.compile(
+    r"Update state\s*\((0x[0-9a-f]+)\)\s*([A-Za-z][A-Za-z ]*)",
+    re.I,
+)
+UPDATE_SUCCESS_RE = re.compile(
+    r"Success!\s*App\s*'?403240'?\s*fully installed",
+    re.I,
+)
+UPDATE_PCT_LINE_RE = re.compile(r"\[\s*(\d{1,3})%\]")
+
+
+def _update_paths(hk):
+    return (
+        f"/tmp/bb-panelka-update-{hk}.log",
+        f"/tmp/bb-panelka-update-{hk}.status.json",
+    )
+
+
+def _write_update_status(hk, payload):
+    _log, status_path = _update_paths(hk)
+    data = dict(payload or {})
+    data["hk"] = hk
+    data["updatedAt"] = time.time()
+    try:
+        open(status_path, "w", encoding="utf-8").write(
+            json.dumps(data, ensure_ascii=False)
+        )
+    except Exception:
+        pass
+    return data
+
+
+def _read_update_status(hk):
+    _log, status_path = _update_paths(hk)
+    try:
+        return json.loads(open(status_path, encoding="utf-8").read())
+    except Exception:
+        return {}
+
+
+def _parse_update_log(log_path):
+    """Extract latest steamcmd download/verify progress from screen log."""
+    out = {
+        "pct": None,
+        "bytesDone": None,
+        "bytesTotal": None,
+        "state": None,
+        "success": False,
+        "rawLine": "",
+    }
+    try:
+        # screen -L may write CR-heavy progress; read as text
+        raw = open(log_path, "rb").read().decode("utf-8", "replace")
+    except Exception:
+        return out
+    text = raw.replace("\r", "\n")
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    for ln in lines:
+        m = UPDATE_PROGRESS_RE.search(ln)
+        if m:
+            try:
+                out["pct"] = float(m.group(1))
+            except ValueError:
+                pass
+            try:
+                out["bytesDone"] = int(m.group(2))
+                out["bytesTotal"] = int(m.group(3))
+            except ValueError:
+                pass
+            out["rawLine"] = ln[:220]
+        sm = UPDATE_STATE_RE.search(ln)
+        if sm:
+            out["state"] = sm.group(2).strip().lower()
+        if UPDATE_SUCCESS_RE.search(ln):
+            out["success"] = True
+            out["pct"] = 100.0
+            out["state"] = "installed"
+            out["rawLine"] = ln[:220]
+        pm = UPDATE_PCT_LINE_RE.search(ln)
+        if pm and out["pct"] is None:
+            try:
+                out["pct"] = float(pm.group(1))
+            except ValueError:
+                pass
+    return out
+
+
+def update_progress(key):
+    """Live steamcmd progress for one UI key (pct + ETA)."""
+    if key not in UI_KEYS:
+        return {"ok": False, "error": "нет такого сервера"}
+    hk = host(key)
+    log_path, status_path = _update_paths(hk)
+    st = _read_update_status(hk)
+    parsed = _parse_update_log(log_path) if os.path.isfile(log_path) else {}
+    started = float(st.get("startedAt") or 0) or None
+    now = time.time()
+    elapsed = (now - started) if started else None
+    pct = parsed.get("pct")
+    if pct is None and st.get("pct") is not None:
+        try:
+            pct = float(st.get("pct"))
+        except (TypeError, ValueError):
+            pct = None
+    state = parsed.get("state") or st.get("state") or "starting"
+    build_now = local_buildid(key)
+    target = str(st.get("targetBuildId") or "")
+    pids = game_pids(hk)
+    steamcmd_alive = False
+    try:
+        ps = subprocess.run(
+            ["pgrep", "-af", f"steamcmd.*{hk}|steamcmd.sh.*update_squad"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        ).stdout or ""
+        steamcmd_alive = "steamcmd" in ps.lower()
+    except Exception:
+        pass
+    screens = ""
+    try:
+        screens = subprocess.run(
+            ["screen", "-ls"], capture_output=True, text=True, timeout=5
+        ).stdout or ""
+    except Exception:
+        pass
+    screen_alive = f".{hk}\t" in screens or f".{hk} " in screens or f".{hk}(" in screens
+
+    done = False
+    if parsed.get("success") and pids:
+        done = True
+        pct = 100.0
+        state = "running"
+    if target and build_now and target == build_now and pids:
+        done = True
+        pct = 100.0
+        state = "running"
+    if not screen_alive and not steamcmd_alive and not pids and started and elapsed and elapsed > 30:
+        state = "failed"
+    if pct is None:
+        # Early phase before steamcmd prints progress
+        if steamcmd_alive or screen_alive:
+            pct = float(st.get("pct") or 1)
+            state = state if state not in ("", None) else "preparing"
+        else:
+            pct = 0.0
+
+    eta_sec = None
+    if (
+        not done
+        and pct is not None
+        and elapsed
+        and elapsed > 5
+        and 0 < pct < 99.5
+    ):
+        rate = pct / elapsed
+        if rate > 0.01:
+            eta_sec = int(max(0, (100.0 - pct) / rate))
+
+    samples = list(st.get("samples") or [])
+    if pct is not None:
+        samples.append({"t": now, "pct": pct})
+        samples = samples[-12:]
+        # Refine ETA from recent samples if possible
+        if len(samples) >= 2 and not done and pct < 99.5:
+            a, b = samples[0], samples[-1]
+            dt = float(b["t"]) - float(a["t"])
+            dp = float(b["pct"]) - float(a["pct"])
+            if dt >= 3 and dp > 0.2:
+                eta_sec = int(max(0, (100.0 - pct) * dt / dp))
+
+    payload = {
+        "ok": True,
+        "key": key,
+        "hk": hk,
+        "pct": round(float(pct), 1) if pct is not None else None,
+        "etaSec": eta_sec,
+        "elapsedSec": int(elapsed) if elapsed is not None else None,
+        "state": state,
+        "done": done,
+        "failed": state == "failed",
+        "bytesDone": parsed.get("bytesDone"),
+        "bytesTotal": parsed.get("bytesTotal"),
+        "buildIdBefore": st.get("buildIdBefore"),
+        "buildIdNow": build_now or None,
+        "targetBuildId": target or None,
+        "steamcmdAlive": steamcmd_alive,
+        "serverAlive": bool(pids),
+        "startedAt": started,
+        "rawLine": parsed.get("rawLine") or "",
+        "samples": samples,
+    }
+    _write_update_status(hk, {**st, **payload})
+    return payload
+
+
+def update_progress_multi(keys):
+    rows = []
+    for raw in keys:
+        key = str(raw or "").strip().upper()
+        if key not in UI_KEYS:
+            continue
+        try:
+            rows.append(update_progress(key))
+        except Exception as exc:
+            rows.append({"ok": False, "key": key, "error": str(exc)})
+    any_active = any(
+        r.get("ok") and not r.get("done") and not r.get("failed") for r in rows
+    )
+    return {"ok": True, "rows": rows, "active": any_active}
+
+
+def update_server(key, target_build_id=""):
+    """Kill SquadGameServer + screen, relaunch FULL startserverN.sh (steamcmd app_update)."""
+    if key not in UI_KEYS:
+        return {"ok": False, "error": "нет такого сервера"}
+    num = START_NUM.get(key)
+    if not num:
+        return {"ok": False, "error": "нет скрипта старта"}
+    hk = host(key)
+    script = f"/home/squad/servers/startserver{num}.sh"
+    if not os.path.isfile(script):
+        return {"ok": False, "error": f"нет {script}"}
+    before = game_pids(hk)
+    for pid in before:
+        try:
+            os.kill(pid, 15)
+        except OSError:
+            pass
+    time.sleep(2)
+    for pid in game_pids(hk):
+        try:
+            os.kill(pid, 9)
+        except OSError:
+            pass
+    # drop old screen
+    try:
+        subprocess.run(
+            ["screen", "-S", hk, "-X", "quit"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except Exception:
+        pass
+    time.sleep(1)
+    log_path, status_path = _update_paths(hk)
+    for p in (log_path, status_path):
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+    build_before = local_buildid(key)
+    _write_update_status(
+        hk,
+        {
+            "key": key,
+            "startedAt": time.time(),
+            "buildIdBefore": build_before,
+            "targetBuildId": str(target_build_id or "").strip(),
+            "pct": 1,
+            "state": "starting",
+            "done": False,
+            "samples": [],
+        },
+    )
+    # Full script: steamcmd + runscript update_squadN + SquadGameServer
+    # unbuffer-ish: script stdout/stderr appended to log via tee
+    inner = (
+        f"set -o pipefail; "
+        f"{{ {script}; }} 2>&1 | tee -a {log_path}; "
+        f"ec=${{PIPESTATUS[0]}}; exit $ec"
+    )
+    cmd = (
+        f"screen -L -Logfile {log_path} -a -U -dmS {hk} "
+        f"bash -lc {json.dumps(inner)}"
+    )
+    subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=30)
+    time.sleep(4)
+    # steamcmd may still run — screen alive is enough
+    screens = subprocess.run(
+        ["screen", "-ls"], capture_output=True, text=True, timeout=10
+    ).stdout or ""
+    if f".{hk}" not in screens and f"\t{hk}" not in screens and hk not in screens:
+        _write_update_status(
+            hk,
+            {
+                **_read_update_status(hk),
+                "state": "failed",
+                "done": False,
+                "failed": True,
+            },
+        )
+        return {
+            "ok": False,
+            "error": f"update screen {hk} не поднялся — лог {log_path}",
+            "before": before,
+            "buildIdBefore": build_before,
+        }
+    return {
+        "ok": True,
+        "reply": (
+            f"{key}: steamcmd update запущен. Следи за прогрессом в панели "
+            f"(лог {log_path})."
+        ),
+        "before": before,
+        "buildIdBefore": build_before,
+        "targetBuildId": str(target_build_id or "").strip() or None,
+        "updating": True,
+    }
 
 def restart_server(key):
     """Kill SquadGameServer + screen, relaunch without steamcmd (mods apply)."""
@@ -2322,6 +2953,29 @@ try:
             print(json.dumps({"ok": False, "error": "нет такого сервера"}, ensure_ascii=False))
         else:
             print(json.dumps(restart_server(key), ensure_ascii=False))
+    elif op == "server-update":
+        key = job["key"]
+        if key not in UI_KEYS:
+            print(json.dumps({"ok": False, "error": "нет такого сервера"}, ensure_ascii=False))
+        else:
+            print(json.dumps(
+                update_server(key, str(job.get("targetBuildId") or "")),
+                ensure_ascii=False,
+            ))
+    elif op == "update-progress":
+        key = job.get("key") or ""
+        if key not in UI_KEYS:
+            print(json.dumps({"ok": False, "error": "нет такого сервера"}, ensure_ascii=False))
+        else:
+            print(json.dumps(update_progress(key), ensure_ascii=False))
+    elif op == "update-progress-multi":
+        keys = list(job.get("keys") or [])
+        print(json.dumps(update_progress_multi(keys), ensure_ascii=False))
+    elif op == "buildids":
+        out = {}
+        for sk in UI_KEYS:
+            out[sk] = local_buildid(sk)
+        print(json.dumps({"ok": True, "buildids": out}, ensure_ascii=False))
     elif op == "vips-list":
         print(json.dumps(list_vips(), ensure_ascii=False))
     elif op == "vips-heal":
@@ -2333,9 +2987,13 @@ try:
             str(job.get("until") or ""),
             str(job.get("granted") or ""),
             str(job.get("note") or ""),
+            str(job.get("scope") or "both"),
         ), ensure_ascii=False))
     elif op == "vip-remove":
-        print(json.dumps(vip_remove(str(job.get("steamId") or "")), ensure_ascii=False))
+        print(json.dumps(vip_remove(
+            str(job.get("steamId") or ""),
+            str(job.get("scope") or ""),
+        ), ensure_ascii=False))
     elif op == "cameras-list":
         print(json.dumps(list_cameras(), ensure_ascii=False))
     elif op == "cameras-heal":
@@ -2350,9 +3008,13 @@ try:
             str(job.get("note") or ""),
             str(job.get("key") or ""),
             str(job.get("name") or ""),
+            str(job.get("scope") or ""),
         ), ensure_ascii=False))
     elif op == "camera-remove":
-        print(json.dumps(camera_remove(str(job.get("steamId") or "")), ensure_ascii=False))
+        print(json.dumps(camera_remove(
+            str(job.get("steamId") or ""),
+            str(job.get("scope") or ""),
+        ), ensure_ascii=False))
     elif op == "bans-list":
         print(json.dumps(list_bans(), ensure_ascii=False))
     elif op == "ban-annotate":
@@ -2897,6 +3559,9 @@ def _status_row(row: dict) -> dict:
     label = str(info.get("ServerName_s") or key).strip() or key
     if key == "PB1" and label in ("PB1", "TPUB1", ""):
         label = "PB1 · BlackBerry Public"
+    if key == "PB2" and label in ("PB2", "TPUB2", ""):
+        label = "PB2 · Фруктовый сад #2"
+    build_id = str(row.get("buildId") or "").strip()
     return {
         "key": key,
         "name": label,
@@ -2908,8 +3573,257 @@ def _status_row(row: dict) -> dict:
         "uptimeSec": uptime_sec,
         "roundSec": round_sec,
         "matchState": match_state,
+        "buildId": build_id or None,
         "error": None,
     }
+
+
+def steam_remote_build() -> dict[str, Any]:
+    """Steam public branch buildid for Squad Dedicated Server (403240)."""
+    now = time.time()
+    if STEAM_BUILD_CACHE.is_file():
+        try:
+            cached = json.loads(STEAM_BUILD_CACHE.read_text(encoding="utf-8"))
+            if (
+                isinstance(cached, dict)
+                and cached.get("buildId")
+                and now - float(cached.get("fetchedAt") or 0) < STEAM_BUILD_TTL_SEC
+            ):
+                return cached
+        except (OSError, ValueError, json.JSONDecodeError, TypeError):
+            pass
+    url = f"https://api.steamcmd.net/v1/info/{SQUAD_DS_APP_ID}"
+    out: dict[str, Any] = {
+        "buildId": "",
+        "timeUpdated": None,
+        "fetchedAt": now,
+        "error": None,
+    }
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "BB-Panelka/1.0"})
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            data = json.loads(resp.read().decode("utf-8", "replace"))
+        node: Any = data.get("data") or data
+        if isinstance(node, dict) and SQUAD_DS_APP_ID in node:
+            node = node[SQUAD_DS_APP_ID]
+        if isinstance(node, dict) and "data" in node:
+            node = node["data"]
+        branches = {}
+        if isinstance(node, dict):
+            depots = node.get("depots") or {}
+            if isinstance(depots, dict):
+                branches = depots.get("branches") or {}
+            if not branches:
+                branches = node.get("branches") or {}
+        pub = branches.get("public") if isinstance(branches, dict) else {}
+        if isinstance(pub, dict):
+            bid = str(pub.get("buildid") or pub.get("buildId") or "").strip()
+            out["buildId"] = bid
+            tu = pub.get("timeupdated") or pub.get("timeUpdated")
+            try:
+                out["timeUpdated"] = int(tu) if tu is not None else None
+            except (TypeError, ValueError):
+                out["timeUpdated"] = None
+    except Exception as exc:
+        out["error"] = str(exc)
+    try:
+        STEAM_BUILD_CACHE.write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+    return out
+
+
+def game_versions() -> dict[str, Any]:
+    """Local buildids per UI key vs Steam public."""
+    remote = steam_remote_build()
+    steam_bid = str(remote.get("buildId") or "").strip()
+    local: dict[str, str] = {}
+    try:
+        data = ssh_job({"op": "buildids"}, timeout=40)
+        raw = data.get("buildids") if isinstance(data, dict) else {}
+        if isinstance(raw, dict):
+            for k in KEYS:
+                local[k] = str(raw.get(k) or "").strip()
+    except Exception as exc:
+        return {
+            "ok": False,
+            "error": f"не прочитал локальные buildid: {exc}",
+            "appId": SQUAD_DS_APP_ID,
+            "appName": "Squad Dedicated Server",
+            "steamBuildId": steam_bid,
+            "servers": [],
+            "anyStale": False,
+        }
+    servers = []
+    for k in KEYS:
+        bid = local.get(k) or ""
+        stale = bool(steam_bid and bid and bid != steam_bid)
+        unknown = not bid
+        servers.append(
+            {
+                "key": k,
+                "buildId": bid or None,
+                "stale": stale,
+                "unknown": unknown,
+            }
+        )
+    return {
+        "ok": True,
+        "appId": SQUAD_DS_APP_ID,
+        "appName": "Squad Dedicated Server",
+        "steamBuildId": steam_bid or None,
+        "steamTimeUpdated": remote.get("timeUpdated"),
+        "steamError": remote.get("error"),
+        "servers": servers,
+        "anyStale": any(bool(s.get("stale")) for s in servers),
+        "fetchedAt": remote.get("fetchedAt"),
+    }
+
+
+def server_update(key: str, target_build_id: str = "") -> dict:
+    """SteamCMD update via startserverN.sh. Public → Seed later; no ModLoader on PB."""
+    if not target_build_id:
+        try:
+            target_build_id = str(steam_remote_build().get("buildId") or "")
+        except Exception:
+            target_build_id = ""
+    result = ssh_job(
+        {
+            "op": "server-update",
+            "key": key,
+            "targetBuildId": target_build_id,
+        },
+        timeout=90,
+    )
+    if isinstance(result, dict) and result.get("ok"):
+        result = dict(result)
+        if key in ("PB1", "PB2"):
+            tip = "После старта: любая Seed-карта (ModLoader на паблике не нужен)."
+        elif key == "TR1":
+            tip = "После старта: ModLoader_v1."
+        else:
+            tip = "После старта проверь карту в панели."
+        prev = str(result.get("reply") or "").strip()
+        result["reply"] = f"{prev} {tip}".strip() if prev else tip
+        result["targetBuildId"] = target_build_id or result.get("targetBuildId")
+    return result
+
+
+def server_update_multi(keys: list[str]) -> dict:
+    """Update selected servers (steamcmd app_update + start)."""
+    ordered: list[str] = []
+    seen: set[str] = set()
+    for raw in keys:
+        key = str(raw or "").strip().upper()
+        if key not in KEYS or key in seen:
+            continue
+        seen.add(key)
+        ordered.append(key)
+    if not ordered:
+        return {"ok": False, "error": "не выбраны сервера"}
+
+    target = ""
+    try:
+        target = str(steam_remote_build().get("buildId") or "")
+    except Exception:
+        target = ""
+
+    results: dict[str, dict] = {}
+    for key in ordered:
+        try:
+            results[key] = server_update(key, target_build_id=target)
+        except Exception as exc:
+            results[key] = {"ok": False, "error": str(exc)}
+
+    ok_keys = [k for k, v in results.items() if v.get("ok")]
+    fail_keys = [k for k, v in results.items() if not v.get("ok")]
+    bits = []
+    if ok_keys:
+        bits.append("update ок: " + ", ".join(ok_keys))
+    if fail_keys:
+        bits.append("ошибка: " + ", ".join(fail_keys))
+    bits.append("прогресс % в панели")
+    return {
+        "ok": len(fail_keys) == 0 and len(ok_keys) > 0,
+        "reply": "; ".join(bits) or "готово",
+        "results": results,
+        "targetBuildId": target or None,
+        "updatingKeys": ok_keys,
+    }
+
+
+def _maybe_apply_default_after_update(key: str, result: dict) -> dict:
+    """Once steamcmd finishes and process is up — Seed on PB, ModLoader on TR1."""
+    if not result.get("ok") or not result.get("done"):
+        return result
+    if key not in DEFAULT_LAYER_AFTER_RESTART:
+        return result
+    started = result.get("startedAt")
+    mark = Path(f"/tmp/bb-panelka-update-default-{key}")
+    try:
+        if mark.is_file() and mark.read_text(encoding="utf-8").strip() == str(started or ""):
+            result = dict(result)
+            result["defaultApplied"] = True
+            return result
+    except OSError:
+        pass
+    try:
+        default = ensure_default_layer_after_restart(key)
+    except Exception as exc:
+        default = {"ok": False, "error": str(exc)}
+    result = dict(result)
+    result["defaultLayer"] = default
+    result["defaultApplied"] = bool(isinstance(default, dict) and default.get("ok"))
+    try:
+        mark.write_text(str(started or ""), encoding="utf-8")
+    except OSError:
+        pass
+    return result
+
+
+def update_progress(key: str) -> dict:
+    key = str(key or "").strip().upper()
+    if key not in KEYS:
+        return {"ok": False, "error": "нет такого сервера", "key": key}
+    result = ssh_job({"op": "update-progress", "key": key}, timeout=25)
+    if isinstance(result, dict):
+        return _maybe_apply_default_after_update(key, result)
+    return {"ok": False, "error": "плохой ответ progress", "key": key}
+
+
+def update_progress_multi(keys: list[str]) -> dict:
+    ordered: list[str] = []
+    seen: set[str] = set()
+    for raw in keys:
+        key = str(raw or "").strip().upper()
+        if key not in KEYS or key in seen:
+            continue
+        seen.add(key)
+        ordered.append(key)
+    if not ordered:
+        return {"ok": True, "rows": [], "active": False}
+    # Prefer one SSH round-trip when possible
+    bundled = ssh_job(
+        {"op": "update-progress-multi", "keys": ordered},
+        timeout=40,
+    )
+    rows: list[dict] = []
+    if isinstance(bundled, dict) and isinstance(bundled.get("rows"), list):
+        for row in bundled["rows"]:
+            if not isinstance(row, dict):
+                continue
+            k = str(row.get("key") or "").upper()
+            rows.append(_maybe_apply_default_after_update(k, row) if k else row)
+    else:
+        for key in ordered:
+            try:
+                rows.append(update_progress(key))
+            except Exception as exc:
+                rows.append({"ok": False, "key": key, "error": str(exc)})
+    any_active = any(
+        r.get("ok") and not r.get("done") and not r.get("failed") for r in rows
+    )
+    return {"ok": True, "rows": rows, "active": any_active}
 
 
 def status(only_key: str | None = None) -> dict:
@@ -3563,7 +4477,11 @@ def layers() -> dict:
     if data.get("ok") is False:
         return data
     text = data.get("text") or ""
-    grouped: dict[str, list[str]] = {"SQ": [], **{name: [] for name in MODS}}
+    grouped: dict[str, list[str]] = {
+        "SQ": [],
+        "JENSEN": [],
+        **{name: [] for name in MODS},
+    }
     by_id = {mod_id: name for name, mod_id in MODS.items()}
     seen: set[tuple[str, str]] = set()
     for line in text.splitlines():
@@ -3579,14 +4497,15 @@ def layers() -> dict:
             seen.add((mode, layer))
             grouped[mode].append(layer)
             continue
-        if not re.fullmatch(r"[A-Za-z0-9_]+", raw):
+        if not LAYER_ID_RE.fullmatch(raw):
             continue
         if any(skip in raw for skip in SKIP_VANILLA):
             continue
-        if ("SQ", raw) in seen:
+        bucket = "JENSEN" if JENSEN_LAYER_RE.match(raw) else "SQ"
+        if (bucket, raw) in seen:
             continue
-        seen.add(("SQ", raw))
-        grouped["SQ"].append(raw)
+        seen.add((bucket, raw))
+        grouped[bucket].append(raw)
     for name in grouped:
         grouped[name].sort()
     if "LOADER" in grouped and "ModLoader_v1" in grouped["LOADER"]:
@@ -3935,36 +4854,41 @@ def mod_remove(key: str, raw: str) -> dict:
     return ssh_job({"op": "mod-remove", "key": key, "modId": mid}, timeout=40)
 
 
-def ensure_pb1_seed_after_restart(
-    layer: str = "",
-    wait_sec: float = 180.0,
-) -> dict:
-    """Canon: after any PB1 restart put a Seed-mode map (see pb1-restart-seed.mdc)."""
+def _wait_rcon_ready(key: str, wait_sec: float = 180.0) -> dict:
     deadline = time.time() + max(30.0, float(wait_sec))
-    ready = False
     last_err = ""
     while time.time() < deadline:
         try:
             out = ssh_job(
-                {"op": "cmd", "key": "PB1", "command": "ShowCurrentMap"},
+                {"op": "cmd", "key": key, "command": "ShowCurrentMap"},
                 timeout=25,
             )
             if out.get("ok") and str(out.get("text") or "").strip():
-                ready = True
-                break
+                return {"ok": True}
             last_err = str(out.get("error") or out.get("text") or "empty")
         except Exception as exc:
             last_err = str(exc)
         time.sleep(5)
-    if not ready:
-        return {"ok": False, "error": f"RCON not ready: {last_err}"}
+    return {"ok": False, "error": f"RCON not ready: {last_err}"}
+
+
+def ensure_pb1_seed_after_restart(
+    layer: str = "",
+    wait_sec: float = 180.0,
+    key: str = "PB1",
+) -> dict:
+    """Canon: after PB1/PB2 restart put a Seed-mode map (see pb1-restart-seed.mdc)."""
+    pub = key if key in ("PB1", "PB2") else "PB1"
+    ready = _wait_rcon_ready(pub, wait_sec=wait_sec)
+    if not ready.get("ok"):
+        return ready
 
     chosen = (layer or "").strip()
-    if not chosen or not re.fullmatch(r"[A-Za-z0-9_]+", chosen):
+    if not chosen or not LAYER_ID_RE.fullmatch(chosen):
         chosen = "Sanxian_Seed_v1"
         try:
-            layers = ssh_job({"op": "layers"}, timeout=60)
-            text = str(layers.get("text") or "")
+            layers_raw = ssh_job({"op": "layers", "key": pub}, timeout=60)
+            text = str(layers_raw.get("text") or "")
             seeds = sorted(
                 {
                     m.group(0)
@@ -3983,7 +4907,7 @@ def ensure_pb1_seed_after_restart(
             pass
 
     try:
-        ch = command("PB1", "change-now", chosen, "")
+        ch = command(pub, "change-now", chosen, "")
     except Exception as exc:
         ch = {"ok": False, "error": str(exc)}
     if isinstance(ch, dict):
@@ -3993,17 +4917,112 @@ def ensure_pb1_seed_after_restart(
     return {"ok": False, "error": "bad change reply", "layer": chosen}
 
 
-def server_restart(key: str) -> dict:
+def ensure_tr1_loader_after_restart(
+    layer: str = "ModLoader_v1",
+    wait_sec: float = 180.0,
+) -> dict:
+    """Canon: after any TR1 restart put ModLoader_v1 (HitZone / stats init)."""
+    ready = _wait_rcon_ready("TR1", wait_sec=wait_sec)
+    if not ready.get("ok"):
+        return ready
+
+    chosen = (layer or "").strip() or "ModLoader_v1"
+    if not LAYER_ID_RE.fullmatch(chosen):
+        chosen = "ModLoader_v1"
+    try:
+        ch = command("TR1", "change-now", chosen, "")
+    except Exception as exc:
+        ch = {"ok": False, "error": str(exc)}
+    if isinstance(ch, dict):
+        ch = dict(ch)
+        ch["layer"] = chosen
+        return ch
+    return {"ok": False, "error": "bad change reply", "layer": chosen}
+
+
+def ensure_default_layer_after_restart(key: str) -> dict | None:
+    """Apply post-restart default map for servers that have one."""
+    if key in ("PB1", "PB2"):
+        return ensure_pb1_seed_after_restart(key=key)
+    if key == "TR1":
+        return ensure_tr1_loader_after_restart()
+    return None
+
+
+def server_restart(key: str, ensure_default: bool = True) -> dict:
     result = ssh_job({"op": "server-restart", "key": key}, timeout=90)
-    # PB1: always land on Seed after process restart
-    if key == "PB1" and isinstance(result, dict) and result.get("ok"):
+    if (
+        ensure_default
+        and key in DEFAULT_LAYER_AFTER_RESTART
+        and isinstance(result, dict)
+        and result.get("ok")
+    ):
         try:
-            seed = ensure_pb1_seed_after_restart()
+            default = ensure_default_layer_after_restart(key)
         except Exception as exc:
-            seed = {"ok": False, "error": str(exc)}
+            default = {"ok": False, "error": str(exc)}
         result = dict(result)
-        result["seed"] = seed
+        result["defaultLayer"] = default
+        # keep legacy key for PB1 callers / logs
+        if key in ("PB1", "PB2"):
+            result["seed"] = default
     return result
+
+
+def server_restart_multi(keys: list[str]) -> dict:
+    """Restart selected servers; PB1/PB2→SEED, TR1→ModLoader_v1 after process up."""
+    ordered: list[str] = []
+    seen: set[str] = set()
+    for raw in keys:
+        key = str(raw or "").strip().upper()
+        if key not in KEYS or key in seen:
+            continue
+        seen.add(key)
+        ordered.append(key)
+    if not ordered:
+        return {"ok": False, "error": "не выбраны сервера"}
+
+    results: dict[str, dict] = {}
+    for key in ordered:
+        try:
+            results[key] = server_restart(key, ensure_default=False)
+        except Exception as exc:
+            results[key] = {"ok": False, "error": str(exc)}
+
+    for key in ordered:
+        row = results.get(key) or {}
+        if not row.get("ok") or key not in DEFAULT_LAYER_AFTER_RESTART:
+            continue
+        try:
+            default = ensure_default_layer_after_restart(key)
+        except Exception as exc:
+            default = {"ok": False, "error": str(exc)}
+        row = dict(row)
+        row["defaultLayer"] = default
+        if key in ("PB1", "PB2"):
+            row["seed"] = default
+        results[key] = row
+
+    ok_keys = [k for k, v in results.items() if v.get("ok")]
+    fail_keys = [k for k, v in results.items() if not v.get("ok")]
+    bits = []
+    if ok_keys:
+        bits.append("ок: " + ", ".join(ok_keys))
+    if fail_keys:
+        bits.append("ошибка: " + ", ".join(fail_keys))
+    for key in ("PB1", "PB2", "TR1"):
+        if key not in results or not results[key].get("ok"):
+            continue
+        layer_info = results[key].get("defaultLayer") or {}
+        layer_name = layer_info.get("layer") if isinstance(layer_info, dict) else None
+        if layer_name:
+            bits.append(f"{key}→{layer_name}")
+    return {
+        "ok": len(fail_keys) == 0 and len(ok_keys) > 0,
+        "reply": "; ".join(bits) or "готово",
+        "results": results,
+        "keys": ordered,
+    }
 
 
 def vips_list() -> dict:
@@ -4020,6 +5039,7 @@ def vip_add(
     until: str = "",
     granted: str = "",
     note: str = "",
+    scope: str = "both",
 ) -> dict:
     return ssh_job(
         {
@@ -4029,13 +5049,17 @@ def vip_add(
             "until": until,
             "granted": granted,
             "note": note,
+            "scope": scope or "both",
         },
-        timeout=25,
+        timeout=45,
     )
 
 
-def vip_remove(steam_id: str) -> dict:
-    return ssh_job({"op": "vip-remove", "steamId": steam_id}, timeout=25)
+def vip_remove(steam_id: str, scope: str = "") -> dict:
+    return ssh_job(
+        {"op": "vip-remove", "steamId": steam_id, "scope": scope or ""},
+        timeout=45,
+    )
 
 
 def cameras_list() -> dict:
@@ -4057,6 +5081,7 @@ def camera_add(
     note: str = "",
     key: str = "",
     name: str = "",
+    scope: str = "",
 ) -> dict:
     return ssh_job(
         {
@@ -4067,13 +5092,17 @@ def camera_add(
             "note": note,
             "key": key,
             "name": name,
+            "scope": scope,
         },
-        timeout=25,
+        timeout=40,
     )
 
 
-def camera_remove(steam_id: str) -> dict:
-    return ssh_job({"op": "camera-remove", "steamId": steam_id}, timeout=25)
+def camera_remove(steam_id: str, scope: str = "") -> dict:
+    return ssh_job(
+        {"op": "camera-remove", "steamId": steam_id, "scope": scope},
+        timeout=40,
+    )
 
 
 def bans_list() -> dict:
@@ -4225,12 +5254,14 @@ def main() -> int:
                 str(extra.get("until") or ""),
                 str(extra.get("granted") or ""),
                 str(extra.get("note") or ""),
+                str(extra.get("scope") or extra.get("serversScope") or "both"),
             )
         elif op == "vip-remove":
-            steam_id = sys.argv[2] if len(sys.argv) > 2 else ""
+            extra = _extra_payload()
+            steam_id = sys.argv[2] if len(sys.argv) > 2 else str(extra.get("steamId") or "")
             if not re.fullmatch(r"7656\d{13}", steam_id):
                 raise SystemExit("bad steam")
-            result = vip_remove(steam_id)
+            result = vip_remove(steam_id, str(extra.get("scope") or ""))
         elif op == "cameras-list":
             result = cameras_list()
         elif op == "cameras-heal":
@@ -4252,12 +5283,14 @@ def main() -> int:
                 str(extra.get("note") or ""),
                 str(extra.get("key") or ""),
                 str(extra.get("name") or extra.get("targetName") or ""),
+                str(extra.get("scope") or ""),
             )
         elif op == "camera-remove":
-            steam_id = sys.argv[2] if len(sys.argv) > 2 else ""
+            extra = _extra_payload()
+            steam_id = sys.argv[2] if len(sys.argv) > 2 else str(extra.get("steamId") or "")
             if not re.fullmatch(r"7656\d{13}", steam_id):
                 raise SystemExit("bad steam")
-            result = camera_remove(steam_id)
+            result = camera_remove(steam_id, str(extra.get("scope") or ""))
         elif op == "bans-list":
             result = bans_list()
         elif op == "ban-annotate":
@@ -4319,13 +5352,43 @@ def main() -> int:
             if key not in KEYS:
                 raise SystemExit("bad server")
             result = server_restart(key)
+        elif op == "server-restart-multi":
+            extra = _extra_payload()
+            raw_keys = extra.get("keys") if isinstance(extra.get("keys"), list) else []
+            if not raw_keys and len(sys.argv) > 2:
+                raw_keys = [x for x in sys.argv[2:] if x]
+            result = server_restart_multi([str(x) for x in raw_keys])
+        elif op == "versions":
+            result = game_versions()
+        elif op == "server-update":
+            key = sys.argv[2] if len(sys.argv) > 2 else ""
+            if key not in KEYS:
+                raise SystemExit("bad server")
+            result = server_update(key)
+        elif op == "server-update-multi":
+            extra = _extra_payload()
+            raw_keys = extra.get("keys") if isinstance(extra.get("keys"), list) else []
+            if not raw_keys and len(sys.argv) > 2:
+                raw_keys = [x for x in sys.argv[2:] if x]
+            result = server_update_multi([str(x) for x in raw_keys])
+        elif op == "update-progress":
+            key = sys.argv[2] if len(sys.argv) > 2 else ""
+            if key not in KEYS:
+                raise SystemExit("bad server")
+            result = update_progress(key)
+        elif op == "update-progress-multi":
+            extra = _extra_payload()
+            raw_keys = extra.get("keys") if isinstance(extra.get("keys"), list) else []
+            if not raw_keys and len(sys.argv) > 2:
+                raw_keys = [x for x in sys.argv[2:] if x]
+            result = update_progress_multi([str(x) for x in raw_keys])
         elif op == "cmd":
             key, action = sys.argv[2], sys.argv[3]
             layer = sys.argv[4] if len(sys.argv) > 4 else ""
             steam_id = sys.argv[5] if len(sys.argv) > 5 else ""
             if key not in KEYS:
                 raise SystemExit("bad server")
-            if action in ("change-now", "change-next") and not re.fullmatch(r"[A-Za-z0-9_]+", layer):
+            if action in ("change-now", "change-next") and not LAYER_ID_RE.fullmatch(layer):
                 raise SystemExit("bad layer")
             if action in ("kick", "ban", "team", "unsquad", "warn") and not re.fullmatch(
                 r"7656\d{13}", steam_id

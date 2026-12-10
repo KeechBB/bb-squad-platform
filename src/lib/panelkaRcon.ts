@@ -16,7 +16,47 @@ export type PanelkaServer = {
   /** Секунды с Match State → InProgress (если раунд идёт) */
   roundSec?: number | null;
   matchState?: string | null;
+  /** Squad Dedicated Server steamapps buildid */
+  buildId?: string | null;
   error: string | null;
+};
+
+export type PanelkaGameVersionServer = {
+  key: string;
+  buildId?: string | null;
+  stale?: boolean;
+  unknown?: boolean;
+};
+
+export type PanelkaGameVersions = {
+  ok?: boolean;
+  appId?: string;
+  appName?: string;
+  steamBuildId?: string | null;
+  steamTimeUpdated?: number | null;
+  steamError?: string | null;
+  servers?: PanelkaGameVersionServer[];
+  anyStale?: boolean;
+  error?: string;
+};
+
+export type PanelkaUpdateProgress = {
+  ok?: boolean;
+  key?: string;
+  pct?: number | null;
+  etaSec?: number | null;
+  elapsedSec?: number | null;
+  state?: string | null;
+  done?: boolean;
+  failed?: boolean;
+  buildIdBefore?: string | null;
+  buildIdNow?: string | null;
+  targetBuildId?: string | null;
+  steamcmdAlive?: boolean;
+  serverAlive?: boolean;
+  rawLine?: string;
+  defaultApplied?: boolean;
+  error?: string;
 };
 
 export type PanelkaPlayer = {
@@ -26,7 +66,7 @@ export type PanelkaPlayer = {
   team: string;
 };
 
-const KEYS = new Set(["TR1", "TR2", "TR3", "TR4", "TR5", "PB1"]);
+const KEYS = new Set(["TR1", "TR2", "TR3", "TR4", "TR5", "PB1", "PB2"]);
 
 function pythonBin(): string {
   return path.join(process.cwd(), "scripts", ".venv-collector", "bin", "python");
