@@ -34,6 +34,14 @@ type Lot = {
   bids: LotBid[];
 };
 
+type WeeklyBuy = {
+  used: number;
+  limit: number;
+  remaining: number;
+  weekStart: string;
+  resetsAt: string;
+};
+
 type Payload = {
   canManage: boolean;
   factionId: string;
@@ -45,6 +53,8 @@ type Payload = {
   listingHours?: number;
   recruitCutRatio: number;
   presetFactions?: string[];
+  weeklyBuyLimit?: number;
+  weeklyBuy?: WeeklyBuy | null;
   lots: Lot[];
   error?: string;
 };
@@ -159,6 +169,9 @@ export function FactionAuctionPanel({
   const doneLots = data.lots.filter((l) => l.status !== "OPEN");
   const presets =
     data.presetFactions?.length === 5 ? data.presetFactions : FALLBACK_FACTIONS;
+  const buyLimitHit = Boolean(
+    data.weeklyBuy && data.weeklyBuy.remaining <= 0,
+  );
 
   return (
     <div className="faction-auction">
@@ -169,7 +182,10 @@ export function FactionAuctionPanel({
           <strong>01:00 МСК</strong>; в 01:00 рекрут уже во фракции с
           наибольшей ставкой. Проигравшие получают B$ обратно.{" "}
           {Math.round(data.recruitCutRatio * 100)}% победной ставки — рекруту,
-          остальное в банк Аукциона.
+          остальное в банк Аукциона. Лимит покупок фракции —{" "}
+          <strong>{data.weeklyBuyLimit ?? 5}</strong> игроков в неделю
+          (аукцион + трансферы), сброс в{" "}
+          <strong>понедельник 00:00 МСК</strong>.
         </p>
         <p className="faction-auction-meta">
           Казна «{data.factionName}»:{" "}
@@ -181,6 +197,16 @@ export function FactionAuctionPanel({
           <strong>
             <BdAmount n={data.bankBalance} />
           </strong>
+          {data.weeklyBuy ? (
+            <>
+              {" · "}
+              Покупки за неделю:{" "}
+              <strong>
+                {data.weeklyBuy.used}/{data.weeklyBuy.limit}
+              </strong>
+              {data.weeklyBuy.remaining <= 0 ? " · лимит исчерпан" : null}
+            </>
+          ) : null}
           {season ? (
             <>
               {" · "}
@@ -240,29 +266,37 @@ export function FactionAuctionPanel({
                     ) : null}
                   </p>
                   {manage ? (
-                    <div className="faction-auction-bidform">
-                      <input
-                        className="xfer-nick-filter-input"
-                        type="text"
-                        inputMode="numeric"
-                        placeholder="Сумма B$"
-                        value={bidDraft[l.id] || ""}
-                        onChange={(e) =>
-                          setBidDraft((d) => ({
-                            ...d,
-                            [l.id]: e.target.value,
-                          }))
-                        }
-                      />
-                      <button
-                        type="button"
-                        className="btn primary"
-                        disabled={busy}
-                        onClick={() => void placeBid(l.id)}
-                      >
-                        Поставить
-                      </button>
-                    </div>
+                    buyLimitHit ? (
+                      <p className="xfer-err">
+                        Лимит покупок на неделю исчерпан (
+                        {data.weeklyBuy?.used}/{data.weeklyBuy?.limit}). Сброс
+                        в понедельник 00:00 МСК.
+                      </p>
+                    ) : (
+                      <div className="faction-auction-bidform">
+                        <input
+                          className="xfer-nick-filter-input"
+                          type="text"
+                          inputMode="numeric"
+                          placeholder="Сумма B$"
+                          value={bidDraft[l.id] || ""}
+                          onChange={(e) =>
+                            setBidDraft((d) => ({
+                              ...d,
+                              [l.id]: e.target.value,
+                            }))
+                          }
+                        />
+                        <button
+                          type="button"
+                          className="btn primary"
+                          disabled={busy}
+                          onClick={() => void placeBid(l.id)}
+                        >
+                          Поставить
+                        </button>
+                      </div>
+                    )
                   ) : (
                     <p className="muted">Ставки — только штаб фракции.</p>
                   )}

@@ -201,6 +201,8 @@ export async function POST(req: Request, ctx: Ctx) {
         lot_ended: "Время лота вышло",
         faction_not_allowed: "Эта фракция не участвует в аукционе",
         bad_amount: "Некорректная сумма",
+        weekly_buy_limit:
+          "Лимит покупок на неделю исчерпан (5 игроков). Сброс в понедельник 00:00 МСК",
       };
       return NextResponse.json(
         { error: map[res.error] || res.error },

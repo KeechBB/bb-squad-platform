@@ -19,8 +19,16 @@ import {
   type RecruitDossier,
 } from "@/lib/recruitBotLookup";
 import { listSriFactions, isSlagCandidate, SRI_FACTION_NAMES } from "@/lib/sri";
+import {
+  FACTION_WEEKLY_PLAYER_BUY_LIMIT,
+  countFactionPlayerBuysThisWeek,
+  factionCanBuyPlayerThisWeek,
+  getFactionWeeklyBuyQuota,
+} from "@/lib/factionWeeklyBuys";
 
 export const AUCTION_SENDER_KIND = "auction";
+/** Реэкспорт для UI / FAQ. */
+export { FACTION_WEEKLY_PLAYER_BUY_LIMIT };
 export const AUCTION_SENDER_LABEL = "Аукцион";
 /** @deprecated рекруты больше не на фиксированные N часов — до 01:00 МСК. */
 export const AUCTION_HOURS = 16;
@@ -355,6 +363,16 @@ export async function placeAuctionBid(opts: {
     return { ok: false, error: "faction_not_allowed" };
   }
 
+  // Выкуп своего лота (штаб выставил) не жрёт недельный лимит покупок.
+  const isOwnListBuyback =
+    Boolean(lot.sourceFactionId) &&
+    lot.sourceFactionId === opts.factionId &&
+    lotKeepsFactionSeat(lot.lotKind || "recruit");
+  if (!isOwnListBuyback) {
+    const can = await factionCanBuyPlayerThisWeek(opts.factionId);
+    if (!can.ok) return { ok: false, error: "weekly_buy_limit" };
+  }
+
   const minBid = Math.max(0, Math.round(Number(lot.minBidBd) || 0));
   if (minBid > 0 && amount < minBid) return { ok: false, error: "below_min" };
 
@@ -499,7 +517,6 @@ export async function settleAuctionLot(lotId: string): Promise<{
 
   const active = lot.bids.filter((b) => b.status === "ACTIVE");
   active.sort((a, b) => b.amountBd - a.amountBd || a.createdAt.getTime() - b.createdAt.getTime());
-  const winner = active[0] || null;
   const nick = personLabel(lot.user);
   const dossier = lot.user.steamId
     ? loadRecruitDossierBySteam(lot.user.steamId)
@@ -509,29 +526,78 @@ export async function settleAuctionLot(lotId: string): Promise<{
   const isSelfList = lotKind === "self_list";
   const isFactionList = lotKind === "faction_list";
   const staysInFaction = lotKeepsFactionSeat(lotKind);
+  const sourceFactionIdEarly = lot.sourceFactionId || null;
+
+  /** Победитель: высшая ставка среди фракций, у которых ещё есть слот недельной покупки (выкуп своего лота — всегда ок). */
+  let winner: (typeof active)[number] | null = null;
+  const overLimitBids: (typeof active)[number][] = [];
+  for (const bid of active) {
+    const ownBuyback =
+      staysInFaction &&
+      Boolean(sourceFactionIdEarly) &&
+      sourceFactionIdEarly === bid.factionId;
+    if (ownBuyback) {
+      winner = bid;
+      break;
+    }
+    const used = await countFactionPlayerBuysThisWeek(bid.factionId);
+    if (used >= FACTION_WEEKLY_PLAYER_BUY_LIMIT) {
+      overLimitBids.push(bid);
+      continue;
+    }
+    winner = bid;
+    break;
+  }
 
   if (!winner) {
+    if (active.length) {
+      // Все ставки от фракций на лимите — вернуть B$ и закрыть.
+      await refundAllBids(
+        lot.id,
+        active.map((b) => b.id),
+      );
+    }
     await prisma.factionAuctionLot.update({
       where: { id: lot.id },
       data: { status: "EXPIRED" },
     });
     const recipients = await staffIdsForAuctionFactions();
+    const limitNote = overLimitBids.length
+      ? `Все ставки сняты: у фракций лимит покупок на неделю (${FACTION_WEEKLY_PLAYER_BUY_LIMIT}, сброс в пн 00:00 МСК).`
+      : null;
     await mailAuction({
       authorId: keech.id,
       recipientIds: staysInFaction ? [...recipients, lot.userId] : recipients,
-      title: `Аукцион · ${nick} · без ставок`,
+      title: limitNote
+        ? `Аукцион · ${nick} · лимит покупок`
+        : `Аукцион · ${nick} · без ставок`,
       body: [
-        staysInFaction
-          ? isFactionList
-            ? `Лот «${nick}» снят с аукциона без ставок. Игрок остаётся во фракции.`
-            : `Лот самовыставления ${nick} закрыт без ставок. Игрок остаётся в своей фракции.`
-          : `Лот на ${nick} закрыт без ставок. Игрок остаётся свободным агентом.`,
+        limitNote
+          ? staysInFaction
+            ? `Лот «${nick}» закрыт без победителя. ${limitNote} Игрок остаётся во фракции.`
+            : `Лот на ${nick} закрыт без победителя. ${limitNote} Игрок остаётся свободным агентом.`
+          : staysInFaction
+            ? isFactionList
+              ? `Лот «${nick}» снят с аукциона без ставок. Игрок остаётся во фракции.`
+              : `Лот самовыставления ${nick} закрыт без ставок. Игрок остаётся в своей фракции.`
+            : `Лот на ${nick} закрыт без ставок. Игрок остаётся свободным агентом.`,
         "",
         "— Аукцион",
       ].join("\n"),
       sourceKey: `auction:expire:${lot.id}`,
     });
-    return { ok: true, reason: "no_bids" };
+    return {
+      ok: true,
+      reason: overLimitBids.length ? "weekly_buy_limit" : "no_bids",
+    };
+  }
+
+  // Перебитые лимитом выше победителя — сразу рефанд (не участвуют).
+  if (overLimitBids.length) {
+    await refundAllBids(
+      lot.id,
+      overLimitBids.map((b) => b.id),
+    );
   }
 
   if (lot.user.factionMembership && !staysInFaction) {
@@ -545,8 +611,12 @@ export async function settleAuctionLot(lotId: string): Promise<{
   }
 
   const winAmt = winner.amountBd;
-  const losers = active.filter((b) => b.id !== winner.id);
-  const sourceFactionId = lot.sourceFactionId || null;
+  const overLimitIds = new Set(overLimitBids.map((b) => b.id));
+  // Уже рефанднули по лимиту — не трогать повторно в транзакции.
+  const losers = active.filter(
+    (b) => b.id !== winner.id && !overLimitIds.has(b.id),
+  );
+  const sourceFactionId = sourceFactionIdEarly;
   const sameFaction =
     staysInFaction && sourceFactionId && sourceFactionId === winner.factionId;
   /** Рекрут/штраф: 10% игроку + банк. Сам: 20% игроку. Фракция→продажа: 20% игроку + 80% казне продавца. */
@@ -1065,6 +1135,10 @@ export async function listAuctionBoard(opts?: { factionId?: string }) {
     selfCutRatio: AUCTION_SELF_CUT_RATIO,
     /** Фиксированный пресет 5 фракций для сетки ставок. */
     presetFactions: [...SRI_FACTION_NAMES],
+    weeklyBuyLimit: FACTION_WEEKLY_PLAYER_BUY_LIMIT,
+    weeklyBuy: opts?.factionId
+      ? await getFactionWeeklyBuyQuota(opts.factionId)
+      : null,
     lots: lots.map((l) => {
       const active = l.bids.filter((b) => b.status === "ACTIVE" || b.status === "WON");
       const top = active[0] || null;

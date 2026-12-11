@@ -56,6 +56,18 @@ export async function POST(req: Request, ctx: Ctx) {
       return NextResponse.json({ error: "Это ваш листинг" }, { status: 400 });
     }
 
+    const { factionCanBuyPlayerThisWeek, FACTION_WEEKLY_PLAYER_BUY_LIMIT } =
+      await import("@/lib/factionWeeklyBuys");
+    const buyQuota = await factionCanBuyPlayerThisWeek(loaded.view.id);
+    if (!buyQuota.ok) {
+      return NextResponse.json(
+        {
+          error: `Лимит покупок на неделю: ${FACTION_WEEKLY_PLAYER_BUY_LIMIT}. Сброс в понедельник 00:00 МСК (уже ${buyQuota.quota.used}).`,
+        },
+        { status: 400 },
+      );
+    }
+
     const cashAmount = Math.max(0, Math.round(Number(body?.cashAmount) || 0));
     const swapUserId = body?.swapUserId ? String(body.swapUserId).trim() : null;
 

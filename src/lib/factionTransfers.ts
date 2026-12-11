@@ -1379,6 +1379,15 @@ export async function acceptTransferOffer(opts: ExecOpts) {
   await assertFactionEligibleForTransfers(listingFactionId);
   await assertFactionEligibleForTransfers(buyerFactionId);
 
+  const { factionCanBuyPlayerThisWeek, FACTION_WEEKLY_PLAYER_BUY_LIMIT } =
+    await import("@/lib/factionWeeklyBuys");
+  const buyQuota = await factionCanBuyPlayerThisWeek(buyerFactionId);
+  if (!buyQuota.ok) {
+    throw new Error(
+      `Лимит покупок на неделю: ${FACTION_WEEKLY_PLAYER_BUY_LIMIT}. Сброс в понедельник 00:00 МСК (уже ${buyQuota.quota.used}).`,
+    );
+  }
+
   const playerId = offer.listing.playerUserId;
   const lock = await getUserTransferLock(playerId);
   if (lock) throw new Error("Игрок ещё на трансферном локе.");
