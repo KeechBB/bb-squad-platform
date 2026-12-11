@@ -1269,20 +1269,21 @@ body:has(.vip-access-page) .site-footer {
 .vip-access-plans {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-  margin: 16px 0 0;
+  gap: 12px;
+  margin: 12px 0 0;
 }
 .vip-access-plan {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 20px 18px 16px;
+  gap: 8px;
+  padding: 14px 14px 12px;
   border-radius: 16px;
   border: 1px solid rgba(52, 211, 153, 0.28);
   background:
     radial-gradient(ellipse 90% 60% at 50% 0%, rgba(52, 211, 153, 0.12), transparent 55%),
     rgba(8, 18, 16, 0.82);
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22);
+  min-height: 0;
 }
 .vip-access-plan.is-pb1 {
   border-color: rgba(74, 222, 128, 0.4);
@@ -1296,44 +1297,74 @@ body:has(.vip-access-page) .site-footer {
     radial-gradient(ellipse 90% 60% at 50% 0%, rgba(250, 204, 21, 0.12), transparent 55%),
     rgba(12, 16, 12, 0.88);
 }
+.vip-access-plan-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.vip-access-plan-icon {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 auto;
+  object-fit: contain;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.35));
+}
+.vip-access-plan-titles {
+  min-width: 0;
+}
 .vip-access-plan-server {
-  margin: 0;
-  font-size: 0.78rem;
+  margin: 0 0 2px;
+  font-size: 0.68rem;
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: rgba(167, 243, 208, 0.72);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .vip-access-plan.is-both .vip-access-plan-server {
   color: rgba(253, 230, 138, 0.85);
 }
 .vip-access-plan h2 {
   margin: 0;
-  font-size: 1.35rem;
-  letter-spacing: 0.03em;
+  font-family: "Russo One", var(--font-display), Oxanium, sans-serif;
+  font-size: clamp(1.35rem, 1.8vw, 1.7rem);
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  line-height: 1.05;
   color: #ecfdf5;
+  text-shadow: 0 2px 12px rgba(52, 211, 153, 0.22);
+}
+.vip-access-plan.is-both h2 {
+  color: #fef9c3;
+  text-shadow: 0 2px 12px rgba(250, 204, 21, 0.28);
 }
 .vip-access-plan-blurb {
   margin: 0;
-  line-height: 1.45;
+  line-height: 1.35;
   color: rgba(226, 232, 240, 0.82);
-  font-size: 0.94rem;
-  min-height: 2.8em;
+  font-size: 0.88rem;
+  min-height: 0;
 }
 .vip-access-plan-list {
   margin: 0;
-  padding-left: 1.1em;
-  line-height: 1.45;
+  padding-left: 1.05em;
+  line-height: 1.35;
   color: rgba(220, 252, 231, 0.88);
-  font-size: 0.9rem;
+  font-size: 0.84rem;
   flex: 1;
 }
 .vip-access-plan-list li + li {
-  margin-top: 6px;
+  margin-top: 4px;
 }
 .vip-access-buy {
-  margin-top: 8px;
+  margin-top: 4px;
   width: 100%;
-  min-height: 44px;
+  min-height: 40px;
   border-radius: 12px;
   border: 1px solid rgba(110, 231, 183, 0.9);
   color: #042f2e;

@@ -17,27 +17,35 @@ const PLANS: {
   server: string;
   blurb: string;
   accent: string;
+  icon: string;
+  iconAlt: string;
 }[] = [
   {
     id: "pb1",
-    title: "VIP · PB1",
+    title: "Яблоко",
     server: "Фруктовый сад #1",
-    blurb: "Приоритет и смена команды только на первом паблике.",
+    blurb: "Приоритет и смена команды на первом паблике.",
     accent: "is-pb1",
+    icon: "/vip/apple.svg",
+    iconAlt: "Яблоко",
   },
   {
     id: "pb2",
-    title: "VIP · PB2",
+    title: "Киви",
     server: "Фруктовый сад #2",
-    blurb: "Приоритет и смена команды только на втором паблике.",
+    blurb: "Приоритет и смена команды на втором паблике.",
     accent: "is-pb2",
+    icon: "/vip/kiwi.svg",
+    iconAlt: "Киви",
   },
   {
     id: "both",
-    title: "VIP · Оба",
-    server: "PB1 + PB2",
-    blurb: "Один доступ сразу на оба фруктовых сада.",
+    title: "Банан",
+    server: "Оба сада · PB1 + PB2",
+    blurb: "Один VIP сразу на оба фруктовых сада.",
     accent: "is-both",
+    icon: "/vip/banana.svg",
+    iconAlt: "Банан",
   },
 ];
 
@@ -95,10 +103,10 @@ function VipAccessInner() {
   return (
     <main className="vip-access-page">
       <header className="vip-access-hero">
-        <p className="vip-access-kicker">Паблик · три тарифа</p>
+        <p className="vip-access-kicker">Паблик · три фрукта</p>
         <h1>VIP Доступ</h1>
         <p className="vip-access-lead">
-          Один функционал — разные сервера. Выбери PB1, PB2 или оба. Покупка
+          Один функционал — разные сады. Выбери Яблоко, Киви или Банан. Покупка
           привязывается к Steam ID после входа.
         </p>
         <ul className="vip-access-perks" aria-label="Что даёт любой VIP">
@@ -111,8 +119,21 @@ function VipAccessInner() {
       <section className="vip-access-plans" aria-label="Тарифы VIP">
         {PLANS.map((p) => (
           <article key={p.id} className={`vip-access-plan ${p.accent}`}>
-            <p className="vip-access-plan-server">{p.server}</p>
-            <h2>{p.title}</h2>
+            <div className="vip-access-plan-head">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={p.icon}
+                alt={p.iconAlt}
+                width={44}
+                height={44}
+                className="vip-access-plan-icon"
+                draggable={false}
+              />
+              <div className="vip-access-plan-titles">
+                <p className="vip-access-plan-server">{p.server}</p>
+                <h2>{p.title}</h2>
+              </div>
+            </div>
             <p className="vip-access-plan-blurb">{p.blurb}</p>
             <ul className="vip-access-plan-list">
               {PERKS.map((line) => (
