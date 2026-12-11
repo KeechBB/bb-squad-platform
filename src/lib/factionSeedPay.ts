@@ -1,19 +1,21 @@
 /**
  * SEED pay + рейтинг сидеров.
- * Пока на PB1/PB2 слой Seed — участникам фракций +400 B$ / 10 мин на личный кошелёк.
- * 50% заработка входит в рыночную стоимость (см. blueberryDollar.SEED_VALUE_RATIO).
+ * PB1/PB2 Seed: +400 B$ / 10 мин на участника фракции —
+ * 50% на личный кошелёк, 50% в казну (и в прогресс гонки).
+ * seedEarnedBd += полные 400 (рейтинг / 50% в стоимость игрока).
  */
 import { prisma } from "@/lib/prisma";
 import {
   SEED_PAY_BD,
   SEED_PAY_INTERVAL_MIN,
   SEED_VALUE_RATIO,
+  seedPaySplit,
 } from "@/lib/blueberryDollar";
 import { listBalanceFactions } from "@/lib/factionBalances";
 import { getFruitGardenStatus } from "@/lib/fruitGardenStatus";
 import { isSeedLayer } from "@/lib/publicMatches";
 
-export { SEED_PAY_BD, SEED_PAY_INTERVAL_MIN, SEED_VALUE_RATIO };
+export { SEED_PAY_BD, SEED_PAY_INTERVAL_MIN, SEED_VALUE_RATIO, seedPaySplit };
 
 const BUCKET_MS = SEED_PAY_INTERVAL_MIN * 60 * 1000;
 
@@ -83,18 +85,27 @@ export async function tickSeedPay(): Promise<SeedPayTickReport> {
     select: {
       id: true,
       steamId: true,
+      nick: true,
+      steamName: true,
       factionMembership: { select: { factionId: true } },
     },
   });
 
-  const eligible: { userId: string; serverUi: string }[] = [];
+  const eligible: {
+    userId: string;
+    factionId: string;
+    nick: string;
+    serverUi: string;
+  }[] = [];
   let skippedNoUser = steamIds.size;
   for (const u of users) {
     skippedNoUser -= 1;
-    if (!u.factionMembership) continue;
+    if (!u.factionMembership?.factionId) continue;
     const sid = String(u.steamId || "");
     eligible.push({
       userId: u.id,
+      factionId: u.factionMembership.factionId,
+      nick: u.nick || u.steamName || "игрок",
       serverUi: steamToServer.get(sid) || seedServers[0] || "PB1",
     });
   }
@@ -103,10 +114,12 @@ export async function tickSeedPay(): Promise<SeedPayTickReport> {
   let skippedDup = 0;
   let errors = 0;
   const kind = "seed_pay";
+  const { personal: personalShare, treasury: treasuryShare } =
+    seedPaySplit(SEED_PAY_BD);
 
   for (const row of eligible) {
     const ref = String(bucket);
-    const note = `SEED · ${SEED_PAY_INTERVAL_MIN} мин · ${row.serverUi}`;
+    const note = `SEED · ${SEED_PAY_INTERVAL_MIN} мин · ${row.serverUi} · ${personalShare}/${treasuryShare} лично/казна`;
     try {
       const result = await prisma.$transaction(async (tx) => {
         const exists = await tx.personalBdTx.findUnique({
@@ -116,10 +129,11 @@ export async function tickSeedPay(): Promise<SeedPayTickReport> {
           select: { id: true },
         });
         if (exists) return "dup" as const;
+
         const u = await tx.user.update({
           where: { id: row.userId },
           data: {
-            blueberryBalance: { increment: SEED_PAY_BD },
+            blueberryBalance: { increment: personalShare },
             seedEarnedBd: { increment: SEED_PAY_BD },
             seedMinutes: { increment: SEED_PAY_INTERVAL_MIN },
           },
@@ -128,13 +142,30 @@ export async function tickSeedPay(): Promise<SeedPayTickReport> {
         await tx.personalBdTx.create({
           data: {
             userId: row.userId,
-            delta: SEED_PAY_BD,
+            delta: personalShare,
             balanceAfter: Math.max(0, u.blueberryBalance || 0),
             kind,
             ref,
             note,
           },
         });
+
+        if (treasuryShare > 0) {
+          await tx.faction.update({
+            where: { id: row.factionId },
+            data: { blueberryBalance: { increment: treasuryShare } },
+          });
+          await tx.factionLedgerEntry.create({
+            data: {
+              factionId: row.factionId,
+              amount: treasuryShare,
+              kind: "seed_pay",
+              sourceKey: `seed_pay:${row.userId}:${ref}`,
+              note: `SEED · ${row.nick} · ${SEED_PAY_INTERVAL_MIN} мин · ${row.serverUi} (+${treasuryShare.toLocaleString("ru-RU")} B$ в казну)`,
+              userId: row.userId,
+            },
+          });
+        }
         return "paid" as const;
       });
       if (result === "dup") skippedDup += 1;

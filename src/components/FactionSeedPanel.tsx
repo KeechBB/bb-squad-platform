@@ -247,9 +247,8 @@ export function FactionSeedPanel({ slug }: { slug: string }) {
         <h3 className="xfer-title">✦ SEED рейтинг</h3>
         <p className="muted faction-online-sub">
           +{payBd.toLocaleString("ru-RU")} B$ каждые {intervalMin} мин на Seed
-          (PB1/PB2) · в стоимость игрока идёт{" "}
-          {Math.round(valueRatio * 100)}% заработка · место по деньгам ·{" "}
-          {liveLabel}
+          (PB1/PB2): 50% лично / 50% в казну и гонку · в стоимость игрока{" "}
+          {Math.round(valueRatio * 100)}% · место по сумме · {liveLabel}
           {updatedLabel ? ` · обновлено ${updatedLabel}` : ""}
         </p>
       </div>

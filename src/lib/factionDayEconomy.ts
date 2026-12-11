@@ -84,6 +84,7 @@ export function ledgerKindLabelRu(kind: string): string {
   if (kind === "member_gift") return "Подарок участнику";
   if (kind === "officer_withdraw") return "Вывод из казны себе";
   if (kind === "base_vault") return "Пассив базы";
+  if (kind === "seed_pay") return "SEED (доля в казну)";
   if (kind === "base_upgrade") return "Апгрейд базы";
   if (kind === "bank_deposit") return "Вклад банка из казны";
   if (kind === "bank_deposit_return") return "Возврат тела вклада в казну";

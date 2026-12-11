@@ -84,11 +84,22 @@ export type PlayerPriceStats = {
   seedBroughtBd?: number;
 };
 
-/** Выплата личному кошельку за 10 мин на SEED (PB1/PB2). */
+/** Полная выплата за 10 мин на SEED (PB1/PB2): 50% лично / 50% в казну. */
 export const SEED_PAY_BD = 400;
 export const SEED_PAY_INTERVAL_MIN = 10;
+/** Доля тика на личный кошелёк (остальное → казна + гонка). */
+export const SEED_PAY_PERSONAL_RATIO = 0.5;
 /** Доля SEED-заработка в рыночной стоимости игрока. */
 export const SEED_VALUE_RATIO = 0.5;
+
+export function seedPaySplit(total = SEED_PAY_BD): {
+  personal: number;
+  treasury: number;
+} {
+  const t = Math.max(0, Math.round(Number(total) || 0));
+  const personal = Math.floor(t * SEED_PAY_PERSONAL_RATIO);
+  return { personal, treasury: t - personal };
+}
 
 /**
  * Оценочная стоимость игрока.
