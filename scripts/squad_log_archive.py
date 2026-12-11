@@ -51,9 +51,12 @@ FOLDER_FROM_REMOTE = {
     "TPUB1": "PB1",
     "PB1": "PB1",
     "PUB": "PB1",
+    "TPUB2": "PB2",
+    "PB2": "PB2",
 }
 REMOTE_FROM_FOLDER = {
     "PB1": "TPUB1",
+    "PB2": "TPUB2",
 }
 
 BACKUP_RE = re.compile(
