@@ -3,12 +3,41 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { signIn, useSession } from "next-auth/react";
-import { Suspense, useEffect, useId, useState } from "react";
+import { Suspense, useEffect, useId, useMemo, useState } from "react";
 
 export type VipPlanId = "pb1" | "pb2" | "both";
+export type VipTermId = "1m" | "3m" | "12m";
 
 function isVipPlanId(v: string | null): v is VipPlanId {
   return v === "pb1" || v === "pb2" || v === "both";
+}
+
+function isVipTermId(v: string | null): v is VipTermId {
+  return v === "1m" || v === "3m" || v === "12m";
+}
+
+const TERMS: { id: VipTermId; label: string; short: string }[] = [
+  { id: "1m", label: "1 месяц", short: "1 мес." },
+  { id: "3m", label: "3 месяца", short: "3 мес." },
+  { id: "12m", label: "12 месяцев", short: "12 мес." },
+];
+
+/** Яблоко / Киви — одна сетка; Банан — дороже. */
+const PRICE_RUB: Record<"single" | "both", Record<VipTermId, number>> = {
+  single: { "1m": 499, "3m": 1199, "12m": 3999 },
+  both: { "1m": 799, "3m": 1999, "12m": 4999 },
+};
+
+function planPriceGroup(id: VipPlanId): "single" | "both" {
+  return id === "both" ? "both" : "single";
+}
+
+function priceRub(planId: VipPlanId, termId: VipTermId): number {
+  return PRICE_RUB[planPriceGroup(planId)][termId];
+}
+
+function formatRub(n: number): string {
+  return `${n.toLocaleString("ru-RU")} ₽`;
 }
 
 const PLANS: {
@@ -61,19 +90,39 @@ function VipAccessInner() {
   const router = useRouter();
   const titleId = useId();
   const [plan, setPlan] = useState<VipPlanId | null>(null);
+  const [terms, setTerms] = useState<Record<VipPlanId, VipTermId>>({
+    pb1: "1m",
+    pb2: "1m",
+    both: "1m",
+  });
   const [consent, setConsent] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const authed = Boolean(session?.user?.steamId);
   const active = PLANS.find((p) => p.id === plan) || null;
+  const activeTerm = plan ? terms[plan] : "1m";
+  const activePrice = useMemo(
+    () => (plan ? priceRub(plan, activeTerm) : 0),
+    [plan, activeTerm]
+  );
+  const activeTermLabel =
+    TERMS.find((t) => t.id === activeTerm)?.label || "1 месяц";
 
   useEffect(() => {
     const buy = searchParams.get("buy");
     if (!isVipPlanId(buy)) return;
+    const termRaw = searchParams.get("term");
     setPlan(buy);
+    if (isVipTermId(termRaw)) {
+      setTerms((prev) => ({ ...prev, [buy]: termRaw }));
+    }
     setConsent(false);
     setNotice(null);
     router.replace("/vip", { scroll: false });
   }, [searchParams, router]);
+
+  function setTerm(id: VipPlanId, term: VipTermId) {
+    setTerms((prev) => ({ ...prev, [id]: term }));
+  }
 
   function openBuy(id: VipPlanId) {
     setPlan(id);
@@ -88,15 +137,16 @@ function VipAccessInner() {
   }
 
   function onContinue() {
-    if (!consent || !active) return;
+    if (!consent || !active || !plan) return;
+    const term = terms[plan];
     if (!authed) {
       void signIn("steam", {
-        callbackUrl: `/vip?buy=${encodeURIComponent(active.id)}`,
+        callbackUrl: `/vip?buy=${encodeURIComponent(active.id)}&term=${encodeURIComponent(term)}`,
       });
       return;
     }
     setNotice(
-      "Steam привязан. Оплату и выдачу VIP подключим следующим шагом — пока заявка не списывается."
+      `Steam привязан · ${active.title} · ${activeTermLabel} · ${formatRub(activePrice)}. Оплату подключим следующим шагом — пока списания нет.`
     );
   }
 
@@ -106,8 +156,8 @@ function VipAccessInner() {
         <p className="vip-access-kicker">Паблик · три фрукта</p>
         <h1>VIP Доступ</h1>
         <p className="vip-access-lead">
-          Один функционал — разные сады. Выбери Яблоко, Киви или Банан. Покупка
-          привязывается к Steam ID после входа. Условия:{" "}
+          Один функционал — разные сады. Выбери Яблоко, Киви или Банан и срок.
+          Покупка привязывается к Steam ID после входа. Условия:{" "}
           <Link href="/offer">публичная оферта</Link>.
         </p>
         <ul className="vip-access-perks" aria-label="Что даёт любой VIP">
@@ -118,41 +168,78 @@ function VipAccessInner() {
       </header>
 
       <section className="vip-access-plans" aria-label="Тарифы VIP">
-        {PLANS.map((p) => (
-          <article key={p.id} className={`vip-access-plan ${p.accent}`}>
-            <div className="vip-access-plan-head">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={p.icon}
-                alt={p.iconAlt}
-                width={44}
-                height={44}
-                className="vip-access-plan-icon"
-                draggable={false}
-              />
-              <div className="vip-access-plan-titles">
-                <p className="vip-access-plan-server">{p.server}</p>
-                <h2>{p.title}</h2>
+        {PLANS.map((p) => {
+          const term = terms[p.id];
+          const price = priceRub(p.id, term);
+          return (
+            <article key={p.id} className={`vip-access-plan ${p.accent}`}>
+              <div className="vip-access-plan-head">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={p.icon}
+                  alt={p.iconAlt}
+                  width={56}
+                  height={56}
+                  className="vip-access-plan-icon"
+                  draggable={false}
+                />
+                <div className="vip-access-plan-titles">
+                  <p className="vip-access-plan-server">{p.server}</p>
+                  <h2>{p.title}</h2>
+                </div>
               </div>
-            </div>
-            <p className="vip-access-plan-blurb">{p.blurb}</p>
-            <ul className="vip-access-plan-list">
-              {PERKS.map((line) => (
-                <li key={line}>{line}</li>
-              ))}
-            </ul>
-            <button
-              type="button"
-              className="vip-access-buy"
-              onClick={() => openBuy(p.id)}
-            >
-              Купить
-            </button>
-          </article>
-        ))}
+              <p className="vip-access-plan-blurb">{p.blurb}</p>
+              <ul className="vip-access-plan-list">
+                {PERKS.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+
+              <div
+                className="vip-access-terms"
+                role="group"
+                aria-label={`Срок VIP ${p.title}`}
+              >
+                {TERMS.map((t) => {
+                  const rub = priceRub(p.id, t.id);
+                  const on = term === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      className={`vip-access-term${on ? " is-on" : ""}`}
+                      aria-pressed={on}
+                      onClick={() => setTerm(p.id, t.id)}
+                    >
+                      <span className="vip-access-term-label">{t.short}</span>
+                      <span className="vip-access-term-price">
+                        {formatRub(rub)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="vip-access-price-row">
+                <span className="vip-access-price-now">{formatRub(price)}</span>
+                <span className="vip-access-price-term">
+                  {TERMS.find((t) => t.id === term)?.label}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                className="vip-access-buy"
+                onClick={() => openBuy(p.id)}
+              >
+                Купить · {formatRub(price)}
+              </button>
+            </article>
+          );
+        })}
       </section>
 
-      {active ? (
+      {active && plan ? (
         <div
           className="vip-buy-modal"
           role="dialog"
@@ -172,7 +259,9 @@ function VipAccessInner() {
             >
               ×
             </button>
-            <p className="vip-buy-modal-kicker">{active.title}</p>
+            <p className="vip-buy-modal-kicker">
+              {active.title} · {activeTermLabel} · {formatRub(activePrice)}
+            </p>
             <h2 id={titleId}>Нужен вход через Steam</h2>
             <p className="vip-buy-modal-text">
               Чтобы купить VIP, зайди через Steam — так мы привяжем доступ к твоему
@@ -234,7 +323,9 @@ function VipAccessInner() {
                 disabled={!consent || status === "loading"}
                 onClick={onContinue}
               >
-                {authed ? "Продолжить" : "Войти через Steam"}
+                {authed
+                  ? `Продолжить · ${formatRub(activePrice)}`
+                  : "Войти через Steam"}
               </button>
               <button type="button" className="btn" onClick={closeModal}>
                 Отмена

@@ -1207,13 +1207,13 @@ body:has(.vip-access-page) .site-footer {
 }
 
 .vip-access-page {
-  width: min(1180px, 100%);
+  width: min(1380px, 100%);
   margin: 0 auto;
-  padding: 0 12px 8px;
+  padding: 0 16px 12px;
   color: #e8f5ef;
 }
 .vip-access-hero {
-  padding: 26px 24px 20px;
+  padding: 22px 24px 18px;
   border-radius: 18px;
   border: 1px solid rgba(52, 211, 153, 0.35);
   background:
@@ -1269,20 +1269,20 @@ body:has(.vip-access-page) .site-footer {
 .vip-access-plans {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  margin: 12px 0 0;
+  gap: 16px;
+  margin: 16px 0 0;
 }
 .vip-access-plan {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 14px 14px 12px;
-  border-radius: 16px;
+  gap: 12px;
+  padding: 22px 20px 18px;
+  border-radius: 18px;
   border: 1px solid rgba(52, 211, 153, 0.28);
   background:
     radial-gradient(ellipse 90% 60% at 50% 0%, rgba(52, 211, 153, 0.12), transparent 55%),
     rgba(8, 18, 16, 0.82);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.24);
   min-height: 0;
 }
 .vip-access-plan.is-pb1 {
@@ -1300,12 +1300,12 @@ body:has(.vip-access-page) .site-footer {
 .vip-access-plan-head {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 14px;
   min-width: 0;
 }
 .vip-access-plan-icon {
-  width: 44px;
-  height: 44px;
+  width: 56px;
+  height: 56px;
   flex: 0 0 auto;
   object-fit: contain;
   background: none;
@@ -1317,8 +1317,8 @@ body:has(.vip-access-page) .site-footer {
   min-width: 0;
 }
 .vip-access-plan-server {
-  margin: 0 0 2px;
-  font-size: 0.68rem;
+  margin: 0 0 4px;
+  font-size: 0.72rem;
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: rgba(167, 243, 208, 0.72);
@@ -1332,7 +1332,7 @@ body:has(.vip-access-page) .site-footer {
 .vip-access-plan h2 {
   margin: 0;
   font-family: "Russo One", var(--font-display), Oxanium, sans-serif;
-  font-size: clamp(1.35rem, 1.8vw, 1.7rem);
+  font-size: clamp(1.55rem, 2.2vw, 2rem);
   font-weight: 400;
   letter-spacing: 0.04em;
   line-height: 1.05;
@@ -1345,30 +1345,109 @@ body:has(.vip-access-page) .site-footer {
 }
 .vip-access-plan-blurb {
   margin: 0;
-  line-height: 1.35;
+  line-height: 1.4;
   color: rgba(226, 232, 240, 0.82);
-  font-size: 0.88rem;
+  font-size: 0.95rem;
   min-height: 0;
 }
 .vip-access-plan-list {
   margin: 0;
-  padding-left: 1.05em;
-  line-height: 1.35;
+  padding-left: 1.1em;
+  line-height: 1.4;
   color: rgba(220, 252, 231, 0.88);
-  font-size: 0.84rem;
+  font-size: 0.9rem;
   flex: 1;
 }
 .vip-access-plan-list li + li {
-  margin-top: 4px;
+  margin-top: 6px;
+}
+.vip-access-terms {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.vip-access-term {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  margin: 0;
+  padding: 10px 6px 8px;
+  border-radius: 12px;
+  border: 1px solid rgba(167, 243, 208, 0.22);
+  background: rgba(4, 16, 14, 0.55);
+  color: #d1fae5;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.vip-access-term:hover {
+  border-color: rgba(110, 231, 183, 0.55);
+}
+.vip-access-term.is-on {
+  border-color: rgba(52, 211, 153, 0.9);
+  background: rgba(6, 78, 59, 0.45);
+  box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.35);
+}
+.vip-access-plan.is-both .vip-access-term {
+  border-color: rgba(253, 230, 138, 0.22);
+  color: #fef9c3;
+}
+.vip-access-plan.is-both .vip-access-term:hover {
+  border-color: rgba(250, 204, 21, 0.55);
+}
+.vip-access-plan.is-both .vip-access-term.is-on {
+  border-color: rgba(250, 204, 21, 0.95);
+  background: rgba(113, 63, 18, 0.42);
+  box-shadow: 0 0 0 1px rgba(250, 204, 21, 0.35);
+}
+.vip-access-term-label {
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  opacity: 0.82;
+}
+.vip-access-term-price {
+  font-family: "Russo One", var(--font-display), Oxanium, sans-serif;
+  font-size: 0.95rem;
+  letter-spacing: 0.02em;
+  line-height: 1.1;
+}
+.vip-access-price-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 2px;
+}
+.vip-access-price-now {
+  font-family: "Russo One", var(--font-display), Oxanium, sans-serif;
+  font-size: 1.55rem;
+  letter-spacing: 0.02em;
+  color: #ecfdf5;
+  line-height: 1;
+}
+.vip-access-plan.is-both .vip-access-price-now {
+  color: #fef08a;
+}
+.vip-access-price-term {
+  font-size: 0.82rem;
+  color: rgba(167, 243, 208, 0.78);
+}
+.vip-access-plan.is-both .vip-access-price-term {
+  color: rgba(253, 230, 138, 0.78);
 }
 .vip-access-buy {
-  margin-top: 4px;
+  margin-top: 2px;
   width: 100%;
-  min-height: 40px;
+  min-height: 48px;
   border-radius: 12px;
   border: 1px solid rgba(110, 231, 183, 0.9);
   color: #042f2e;
   font-weight: 800;
+  font-size: 1rem;
   letter-spacing: 0.04em;
   cursor: pointer;
   background: linear-gradient(180deg, #6ee7b7, #34d399);
