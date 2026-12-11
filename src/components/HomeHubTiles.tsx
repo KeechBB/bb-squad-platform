@@ -400,6 +400,7 @@ export function HomeHubTiles({ tiles, initialLayout, canEdit }: Props) {
             <Link
               key={tile.id}
               href={tile.href}
+              prefetch={false}
               className={className}
               title={tile.title}
               aria-label={tile.title}

@@ -47,15 +47,25 @@ export default async function HomePage() {
     redirect("/register");
   }
 
-  const { publicTop } = await getHomeDashboardData();
-  await syncCwMails();
-  await syncTournamentEliminationMails();
+  // Mail sync must not block TTFB — fire-and-forget (own 30–60s debounce).
+  void syncCwMails();
+  void syncTournamentEliminationMails();
+
   const userId = session?.user?.id || "";
-  const showCw = await viewerIsBlackberry(userId);
+  const [
+    { publicTop },
+    showCw,
+    tileLayout,
+    homeClanId,
+    homeFactionSlug,
+  ] = await Promise.all([
+    getHomeDashboardData(),
+    viewerIsBlackberry(userId),
+    readHubTileLayout(),
+    getUserHomeClanId(session?.user?.steamId),
+    factionSlugForSteam(session?.user?.steamId),
+  ]);
   const canEditTiles = isBuiltinSuperAdmin(session?.user?.steamId);
-  const tileLayout = await readHubTileLayout();
-  const homeClanId = await getUserHomeClanId(session?.user?.steamId);
-  const homeFactionSlug = await factionSlugForSteam(session?.user?.steamId);
   const hubTiles = withViewerHubHrefs(HOME_HUB_TILES, {
     clanId: homeClanId,
     factionSlug: homeFactionSlug,
