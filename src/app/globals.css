@@ -1174,36 +1174,41 @@ a.nav-vip-access-btn:focus-visible {
   }
 }
 
-/* VIP: одно окно на viewport, тонкий футер снизу, скролл только в shell */
+/* VIP: страница по контенту (без растягивания в чёрную дыру), футер сразу под блоками */
 html:has(.vip-access-page),
 body:has(.vip-access-page) {
-  height: 100%;
-  overflow: hidden;
+  height: auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 body:has(.vip-access-page) {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  min-height: 100dvh;
-  height: 100dvh;
+  min-height: 0;
+  height: auto;
+}
+
+body:has(.vip-access-page) .site-footer {
+  margin-top: 0;
 }
 
 .shell:has(.vip-access-page) {
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: 0 0 auto;
   width: 100%;
   max-width: none;
   margin: 0;
-  padding: 8px 0 10px;
-  overflow: auto;
+  padding: 8px 0 6px;
+  overflow: visible;
   box-sizing: border-box;
 }
 
 .vip-access-page {
   width: min(1180px, 100%);
   margin: 8px auto 0;
-  padding: 0 12px 8px;
+  padding: 0 12px 4px;
   color: #e8f5ef;
 }
 .vip-access-hero {
