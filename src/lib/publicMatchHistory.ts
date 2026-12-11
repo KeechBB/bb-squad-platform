@@ -1,9 +1,11 @@
 /**
- * История матчей паблика (PB1) для профиля — аналог train match history.
+ * История матчей паблика (PB1+PB2) для профиля — аналог train match history.
  * Источник: slim public RP ladder (+ net) и опционально PublicMatch (счёт).
  */
 import { prisma } from "@/lib/prisma";
 import { loadPublicRpLadder, lookupPlayerPublicRp } from "@/lib/publicRp";
+import { publicServerLabel } from "@/lib/publicMatches";
+import { publicMatchServerOrFilter, publicServerUiLabel } from "@/lib/squadServers";
 import { rpRankFromScore } from "@/lib/trainRp";
 import {
   sortTrainHistoryNewestFirst,
@@ -43,12 +45,24 @@ function mapSlugFromName(name: string): string {
 type ScoreHit = {
   slug: string;
   endedMs: number;
+  /** Сторона (USA / WPMC…), не юнит «112th…». */
   faction1: string;
   score1: number;
   faction2: string;
   score2: number;
   winnerTeam: number;
+  serverLabel: string;
 };
+
+/** Для счёта в профиле — faction*Side; юнит только если стороны нет. */
+function sideOrUnit(
+  side: string | null | undefined,
+  unit: string | null | undefined,
+): string {
+  const s = String(side || "").trim();
+  if (s) return s;
+  return String(unit || "").trim() || "—";
+}
 
 async function loadPublicScoresByDay(
   ymds: string[]
@@ -66,13 +80,7 @@ async function loadPublicScoresByDay(
   const rows = await prisma.publicMatch.findMany({
     where: {
       AND: [
-        {
-          OR: [
-            { serverKey: "TPUB1" },
-            { serverKey: "PB1" },
-            { serverKey: "PUB" },
-          ],
-        },
+        { OR: publicMatchServerOrFilter() },
         { OR: ors },
       ],
     },
@@ -81,10 +89,13 @@ async function loadPublicScoresByDay(
       mapName: true,
       layerName: true,
       faction1: true,
+      faction1Side: true,
       score1: true,
       faction2: true,
+      faction2Side: true,
       score2: true,
       winnerTeam: true,
+      serverKey: true,
     },
   });
 
@@ -96,11 +107,12 @@ async function loadPublicScoresByDay(
     list.push({
       slug: mapSlugFromName(r.mapName || r.layerName || ""),
       endedMs: r.endedAt.getTime(),
-      faction1: r.faction1,
+      faction1: sideOrUnit(r.faction1Side, r.faction1),
       score1: r.score1,
-      faction2: r.faction2,
+      faction2: sideOrUnit(r.faction2Side, r.faction2),
       score2: r.score2,
       winnerTeam: r.winnerTeam,
+      serverLabel: publicServerLabel(r.serverKey),
     });
     out.set(ymd, list);
   }
@@ -120,7 +132,8 @@ function pickScore(
   dayHits: ScoreHit[],
   mapSlug: string,
   mapName: string,
-  startMs: number | null
+  startMs: number | null,
+  preferServer?: string | null
 ): ScoreHit | null {
   if (!dayHits?.length) return null;
   const want = mapSlug || mapSlugFromName(mapName);
@@ -131,6 +144,11 @@ function pickScore(
     );
     if (!same.length) return null;
     pool = same;
+  }
+  const prefer = publicServerUiLabel(preferServer) || preferServer || "";
+  if (prefer === "PB1" || prefer === "PB2") {
+    const sameSrv = pool.filter((h) => h.serverLabel === prefer);
+    if (sameSrv.length) pool = sameSrv;
   }
   if (startMs == null) return pool.length === 1 ? pool[0] : null;
   const near = pool.filter(
@@ -143,6 +161,12 @@ function pickScore(
   return near[0];
 }
 
+function serverFromMatchId(id: string): string {
+  const raw = String(id || "").toLowerCase();
+  if (raw.endsWith("-pb2") || raw.includes("-pb2-")) return "PB2";
+  return "PB1";
+}
+
 type SlimM = {
   id?: string;
   net?: number;
@@ -153,9 +177,10 @@ type SlimM = {
   nok?: number | unknown;
   map?: string;
   date?: string;
+  server?: string;
 };
 
-/** История PB1 матчей игрока с ΔRP (свежие сверху). */
+/** История матчей паблика (PB1+PB2) с ΔRP (свежие сверху). */
 export async function buildPlayerPublicMatchHistory(
   nick: string,
   opts?: { steamId?: string | null }
@@ -235,6 +260,11 @@ export async function buildPlayerPublicMatchHistory(
     .map((m) => {
       const meta = metaById.get(String(m.id));
       const parsed = parseMatchId(String(m.id));
+      const metaServer =
+        (meta as { server?: string; serverKey?: string } | undefined)?.server ||
+        (meta as { server?: string; serverKey?: string } | undefined)?.serverKey ||
+        m.server ||
+        serverFromMatchId(String(m.id));
       return {
         id: String(m.id),
         date: String(m.date || meta?.date || parsed?.ymd || ""),
@@ -246,6 +276,7 @@ export async function buildPlayerPublicMatchHistory(
         nok: Number(m.nok) || 0,
         kills: Number(m.kills) || 0,
         deaths: Number(m.deaths) || 0,
+        server: publicServerLabel(String(metaServer)),
         parsed,
       };
     })
@@ -333,7 +364,8 @@ export async function buildPlayerPublicMatchHistory(
       dayHits,
       m.parsed?.mapSlug || "",
       m.map,
-      Number.isFinite(startMs) ? startMs : null
+      Number.isFinite(startMs) ? startMs : null,
+      m.server
     );
     const metaScore = metaById.get(m.id) as
       | {
@@ -341,6 +373,8 @@ export async function buildPlayerPublicMatchHistory(
           score2?: number | null;
           faction1?: string;
           faction2?: string;
+          server?: string;
+          serverKey?: string;
         }
       | undefined;
 
@@ -349,6 +383,12 @@ export async function buildPlayerPublicMatchHistory(
       (m.date.length >= 10
         ? `${m.date.slice(8, 10)}.${m.date.slice(5, 7)}.${m.date.slice(0, 4)}`
         : m.date);
+
+    const serverLabel =
+      score?.serverLabel ||
+      publicServerLabel(
+        String(metaScore?.server || metaScore?.serverKey || m.server || "PB1")
+      );
 
     history.push({
       matchId: m.id,
@@ -377,7 +417,7 @@ export async function buildPlayerPublicMatchHistory(
           ? score.faction1
           : score.faction2
         : undefined,
-      server: "PB1",
+      server: serverLabel,
       playersUrl: "", // паблик: разбор через RP ledger, не KV players
       won: m.won,
       res: m.res,

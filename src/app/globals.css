@@ -1675,6 +1675,20 @@ body:has(.vip-access-page) .site-footer {
   box-sizing: border-box;
 }
 
+/* Canon: колонка «Сервер» в истории/рейтинге паблика */
+.pb-server-chip {
+  display: inline-block;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
+.pb-server-chip--pb1 {
+  color: #7dd3fc; /* голубой PB1 */
+}
+.pb-server-chip--pb2 {
+  color: #fb923c; /* янтарный PB2 — контраст к PB1 */
+}
+
 .public-rating-shell {
   position: relative;
   z-index: 1;
@@ -6550,6 +6564,69 @@ body:has(.profile-page) {
   text-overflow: ellipsis;
 }
 
+/* Паблик: 7 колонок (Дата · Карта · Сервер · Счёт · ΔRP · Результат · RP).
+   Не наследовать ширины тренировок (там нет «Сервер»). */
+.profile-area-train-hist .profile-public-hist-card .training-sessions-table th:nth-child(2),
+.profile-area-train-hist .profile-public-hist-card .training-sessions-table td:nth-child(2) {
+  width: 16%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.profile-area-train-hist .profile-public-hist-card .training-sessions-table th:nth-child(3),
+.profile-area-train-hist .profile-public-hist-card .training-sessions-table td:nth-child(3) {
+  width: 3.4rem;
+  min-width: 3.2rem;
+  max-width: 3.6rem;
+  overflow: hidden;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+
+.profile-area-train-hist .profile-public-hist-card .training-sessions-table th:nth-child(4),
+.profile-area-train-hist .profile-public-hist-card .training-sessions-table td:nth-child(4) {
+  width: 10.5rem;
+  min-width: 9.5rem;
+  max-width: 11.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.profile-area-train-hist .profile-public-hist-card .training-sessions-table th:nth-child(5),
+.profile-area-train-hist .profile-public-hist-card .training-sessions-table td:nth-child(5) {
+  width: 4rem;
+  min-width: 3.6rem;
+  max-width: 4.4rem;
+  overflow: hidden;
+  text-overflow: clip;
+}
+
+.profile-area-train-hist .profile-public-hist-card .training-sessions-table th:nth-child(6),
+.profile-area-train-hist .profile-public-hist-card .training-sessions-table td:nth-child(6) {
+  width: 5.6rem;
+  min-width: 5.2rem;
+  max-width: 6rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.profile-area-train-hist .profile-public-hist-card .training-sessions-table th:nth-child(7),
+.profile-area-train-hist .profile-public-hist-card .training-sessions-table td:nth-child(7) {
+  width: 7.2rem;
+  min-width: 6.5rem;
+  max-width: 8rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.profile-area-train-hist .profile-public-hist-card .profile-hist-pwr {
+  max-width: 100%;
+  overflow: hidden;
+}
+
 .profile-area-kv-hist .training-sessions-table th:nth-child(4),
 .profile-area-kv-hist .training-sessions-table td:nth-child(4) {
   width: 5.5rem;
@@ -8751,10 +8828,20 @@ body:has(.profile-page) {
   white-space: nowrap;
 }
 
+.clan-vip-where {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  opacity: 0.9;
+  margin-top: 2px;
+}
+
 button.clan-vip-revoke {
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 0;
   margin: 0;
   padding: 4px 10px;
   border-radius: 999px;
@@ -8766,6 +8853,10 @@ button.clan-vip-revoke {
   letter-spacing: 0.02em;
   color: #4ade80;
   transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+button.btn.ghost .clan-vip-where {
+  line-height: 1.1;
 }
 
 button.clan-vip-revoke:hover:not(:disabled) {

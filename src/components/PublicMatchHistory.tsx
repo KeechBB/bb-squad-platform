@@ -9,6 +9,7 @@ import { RpHuntMatchBreakdown } from "@/components/RpHuntMatchBreakdown";
 import { ListPager } from "@/components/ListPager";
 import { useFitPageSize } from "@/hooks/useFitPageSize";
 import { useProfileHistoryPage } from "@/hooks/useProfileHistoryPage";
+import { publicServerChipClass } from "@/lib/squadServers";
 
 type Props = {
   matchHistory?: TrainMatchHistoryRow[];
@@ -110,7 +111,7 @@ export function PublicMatchHistory({
         </p>
       ) : pageSize > 0 && sliced.total === 0 && !remote.loading ? (
         <p className="muted" style={{ margin: "8px 0 0" }}>
-          Пока нет каток паблика (PB1) с этим ником в рейтинге — история
+          Пока нет каток паблика (PB1/PB2) с этим ником в рейтинге — история
           появится после матчей с give-up киллами.
         </p>
       ) : (
@@ -119,6 +120,7 @@ export function PublicMatchHistory({
               <tr>
                 <th>Дата</th>
                 <th>Карта</th>
+                <th>Сервер</th>
                 <th>Счёт</th>
                 <th className="num">Δ RP</th>
                 <th>Результат</th>
@@ -128,7 +130,7 @@ export function PublicMatchHistory({
             <tbody>
               {remote.loading && sliced.rows.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="muted">
+                  <td colSpan={7} className="muted">
                     Загрузка истории паблика…
                   </td>
                 </tr>
@@ -150,12 +152,15 @@ export function PublicMatchHistory({
                       ? `+${delta}`
                       : String(delta);
                 const hasScore = m.ticketsA != null && m.ticketsB != null;
-                const side = (name: string) =>
-                  name && name !== "—" ? `${abbreviateFaction(name)} ` : "";
-                const sideEnd = (name: string) =>
-                  name && name !== "—" ? ` ${abbreviateFaction(name)}` : "";
+                const abbrA = abbreviateFaction(m.factionA || "");
+                const abbrB = abbreviateFaction(m.factionB || "");
                 const score = hasScore
-                  ? `${side(m.factionA)}${m.ticketsA} : ${m.ticketsB}${sideEnd(m.factionB)}`
+                  ? `${abbrA !== "—" ? abbrA : "—"} ${m.ticketsA} : ${m.ticketsB}${
+                      abbrB !== "—" ? ` ${abbrB}` : " —"
+                    }`
+                  : "—";
+                const scoreTitle = hasScore
+                  ? `${m.factionA || "—"} ${m.ticketsA} : ${m.ticketsB} ${m.factionB || "—"}`
                   : "—";
                 const resultCls =
                   m.won === true
@@ -188,7 +193,12 @@ export function PublicMatchHistory({
                     <td title={m.map}>
                       <span className="training-match-map">{shortMapName(m.map)}</span>
                     </td>
-                    <td className="training-match-score" title={score}>
+                    <td>
+                      <span className={publicServerChipClass(m.server || "PB1")}>
+                        {m.server || "PB1"}
+                      </span>
+                    </td>
+                    <td className="training-match-score" title={scoreTitle}>
                       {score}
                     </td>
                     <td className={`num ${deltaCls}`}>
