@@ -205,7 +205,8 @@ function pickLedgerMatchId(
     let score = 0;
     if (parsed) {
       const dt = hmDiffMinutes(parsed.hm, hm);
-      if (dt > 45) continue;
+      // Layer id = start MSK; PublicMatch.endedAt = end. Long pubs 50–90 мин.
+      if (dt > 120) continue;
       score += dt;
     } else {
       score += 30;
