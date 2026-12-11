@@ -23767,15 +23767,24 @@ body:has(.home-page.is-hub),
 }
 
 .home-layout.is-hub {
+  /* cover fallback (JS HomeFit overrides) — иначе на 4K после HD остаются чёрные поля */
+  --home-scale: max(calc(100vw / 1920px), calc((100dvh - 84px) / 1004px));
   grid-template-columns: minmax(0, 1fr);
   grid-template-areas: "hub";
   padding: 0;
   column-gap: 0;
+  transform: scale(var(--home-scale));
   transform-origin: center center;
   margin: 0;
   /* фон оболочки на канве 1920×1004 — пазы и плитки в одной системе координат */
   background: url("/home-hub/hub-poly-empty-shell.jpg?v=ny2026tip") center / 100% 100% no-repeat;
   background-color: #0a1218;
+}
+
+.home-page.is-hub {
+  height: 100%;
+  min-height: 0;
+  flex: 1 1 auto;
 }
 
 .home-hub {

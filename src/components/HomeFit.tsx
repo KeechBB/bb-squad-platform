@@ -6,6 +6,8 @@ import { isMobileLayout } from "@/lib/mobileLayout";
 /** Design canvas: the desktop 4-column home. Scaled to the live viewport. */
 const DESIGN_W = 1920;
 const DESIGN_H = 1004;
+/** Approx. top chrome (nav + NY garland). Hub cover uses live host box first. */
+const NAV_CHROME_PX = 84;
 
 export function HomeFit({
   children,
@@ -24,10 +26,15 @@ export function HomeFit({
     if (!host || !board) return;
 
     const fit = () => {
-      document.documentElement.classList.remove("bb-compact", "bb-phone-flow", "bb-phone-pan", "bb-hub-phone");
+      document.documentElement.classList.remove(
+        "bb-compact",
+        "bb-phone-flow",
+        "bb-phone-pan",
+        "bb-hub-phone"
+      );
       if (isMobileLayout()) {
         board.style.removeProperty("--home-scale");
-        board.style.transform = "none";
+        board.style.removeProperty("transform");
         board.style.width = "";
         board.style.height = "";
         host.style.width = "";
@@ -42,16 +49,30 @@ export function HomeFit({
         host.style.overflow = "hidden";
       }
 
-      const w = host.clientWidth;
-      const h = host.clientHeight;
+      // Prefer host box; fall back to viewport (monitor drag / DPI change can leave host stale for a frame).
+      let w = host.clientWidth;
+      let h = host.clientHeight;
+      const vw = window.visualViewport?.width ?? window.innerWidth;
+      const vh = window.visualViewport?.height ?? window.innerHeight;
+      if (w < 8 || h < 8 || (hub && (w < vw * 0.85 || h < vh * 0.55))) {
+        w = Math.max(w, Math.floor(vw));
+        h = Math.max(h, Math.floor(vh - (hub ? NAV_CHROME_PX : 0)));
+      }
       if (w < 8 || h < 8) return;
+
       const scale = hub
-        ? Math.max(w / DESIGN_W, h / DESIGN_H)
+        ? Math.max(w / DESIGN_W, h / DESIGN_H) // cover — no letterbox on ultrawide / 4K
         : Math.min(w / DESIGN_W, h / DESIGN_H);
       if (!Number.isFinite(scale) || scale <= 0) return;
+
       board.style.setProperty("--home-scale", String(scale));
       board.style.setProperty("--home-hero-lift", "0px");
       board.style.setProperty("--home-hero-nudge-x", "0px");
+      board.style.width = `${DESIGN_W}px`;
+      board.style.height = `${DESIGN_H}px`;
+      board.style.transform = `scale(${scale})`;
+      board.style.transformOrigin = hub ? "center center" : "top left";
+
       if (hub) {
         // Cover crop (origin center): keep CW / event-day inside the visible viewport.
         const pad = 14;
@@ -83,20 +104,49 @@ export function HomeFit({
     };
 
     fit();
-    // После смены viewport layout пересчитывается асинхронно.
+    // После смены viewport / монитора layout пересчитывается асинхронно.
     const raf = window.requestAnimationFrame(() => {
       fit();
       window.requestAnimationFrame(fit);
     });
-    const ro = new ResizeObserver(fit);
+    const ro = new ResizeObserver(() => fit());
     ro.observe(host);
+    if (document.documentElement) ro.observe(document.documentElement);
+
     window.addEventListener("resize", fit);
+    window.addEventListener("orientationchange", fit);
+    window.addEventListener("focus", fit);
     window.visualViewport?.addEventListener("resize", fit);
+    window.visualViewport?.addEventListener("scroll", fit);
+    document.addEventListener("visibilitychange", fit);
+
+    // Windows HD↔4K: DPI change often skips a plain resize — watch resolution.
+    const dprMq =
+      typeof window.matchMedia === "function"
+        ? window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`)
+        : null;
+    const onDpr = () => {
+      fit();
+      window.requestAnimationFrame(fit);
+    };
+    dprMq?.addEventListener?.("change", onDpr);
+
+    // Short burst after mount / monitor move — catches late layout.
+    const burst = window.setInterval(fit, 250);
+    const burstStop = window.setTimeout(() => window.clearInterval(burst), 2000);
+
     return () => {
       window.cancelAnimationFrame(raf);
+      window.clearInterval(burst);
+      window.clearTimeout(burstStop);
       ro.disconnect();
       window.removeEventListener("resize", fit);
+      window.removeEventListener("orientationchange", fit);
+      window.removeEventListener("focus", fit);
       window.visualViewport?.removeEventListener("resize", fit);
+      window.visualViewport?.removeEventListener("scroll", fit);
+      document.removeEventListener("visibilitychange", fit);
+      dprMq?.removeEventListener?.("change", onDpr);
       document.documentElement.classList.remove("bb-phone-pan");
       document.documentElement.classList.remove("bb-hub-phone");
       document.documentElement.classList.remove("bb-phone-flow");
