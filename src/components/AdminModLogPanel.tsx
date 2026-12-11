@@ -5,6 +5,13 @@ import {
   PlayerModModal,
   type RosterPerson,
 } from "@/components/AdminPanelka";
+import {
+  matchesPublicServerFilter,
+  normalizePublicServerKey,
+  PUBLIC_SERVER_FILTER_OPTS,
+  publicServerTagClass,
+  type PublicServerFilter,
+} from "@/lib/publicServerFilter";
 import "@/app/admin/panelka/panelka.css";
 
 type StaffLogEntry = {
@@ -41,6 +48,7 @@ export function AdminModLogPanel() {
   const [q, setQ] = useState("");
   const [qApplied, setQApplied] = useState("");
   const [kind, setKind] = useState<string>("");
+  const [server, setServer] = useState<PublicServerFilter>("");
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -86,6 +94,7 @@ export function AdminModLogPanel() {
     const needle = qApplied.trim().toLowerCase();
     return entries.filter((row) => {
       if (kind && row.kind !== kind) return false;
+      if (!matchesPublicServerFilter(row.key, server)) return false;
       if (!needle) return true;
       const blob = [
         row.name,
@@ -99,7 +108,7 @@ export function AdminModLogPanel() {
         .toLowerCase();
       return blob.includes(needle);
     });
-  }, [entries, kind, qApplied]);
+  }, [entries, kind, server, qApplied]);
 
   function applySearch(e: FormEvent) {
     e.preventDefault();
@@ -109,7 +118,7 @@ export function AdminModLogPanel() {
   function openCard(row: StaffLogEntry) {
     if (!row.steamId || !row.key) return;
     setCard({
-      serverKey: row.key,
+      serverKey: normalizePublicServerKey(row.key) || row.key,
       player: {
         id: 0,
         name: row.name || row.steamId,
@@ -163,6 +172,18 @@ export function AdminModLogPanel() {
             autoComplete="off"
           />
         </label>
+        <div className="attend-mode-toggle" role="group" aria-label="Сервер">
+          {PUBLIC_SERVER_FILTER_OPTS.map(({ value, label, className }) => (
+            <button
+              key={value || "both"}
+              type="button"
+              className={`${className}${server === value ? " active" : ""}`.trim()}
+              onClick={() => setServer(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <div className="attend-mode-toggle" role="group" aria-label="Тип">
           {(
             [
@@ -195,7 +216,7 @@ export function AdminModLogPanel() {
 
       <div className="journal-window">
         <div className="journal-window-head">
-          <span>Лог администраторов и модераторов</span>
+          <span>Лог администраторов и модераторов · {server || "PB1+PB2"}</span>
           <span className="muted">
             {filtered.length ? `${filtered.length} записей` : "пусто"}
             {qApplied ? ` · «${qApplied}»` : ""}
@@ -219,7 +240,9 @@ export function AdminModLogPanel() {
                 </time>
                 <span className="journal-msg-badge">{kindLabel(row.kind)}</span>
                 {row.key ? (
-                  <span className="journal-msg-tag">{row.key}</span>
+                  <span className={publicServerTagClass(row.key)}>
+                    {normalizePublicServerKey(row.key)}
+                  </span>
                 ) : null}
                 {row.duration ? (
                   <span className="journal-msg-tag">срок {row.duration}</span>

@@ -5,6 +5,13 @@ import {
   PlayerModModal,
   type RosterPerson,
 } from "@/components/AdminPanelka";
+import {
+  matchesPublicServerFilter,
+  normalizePublicServerKey,
+  PUBLIC_SERVER_FILTER_OPTS,
+  publicServerTagClass,
+  type PublicServerFilter,
+} from "@/lib/publicServerFilter";
 import "@/app/admin/panelka/panelka.css";
 
 type ReportEntry = {
@@ -24,6 +31,7 @@ export function AdminReportsPanel() {
   const [entries, setEntries] = useState<ReportEntry[]>([]);
   const [q, setQ] = useState("");
   const [qApplied, setQApplied] = useState("");
+  const [server, setServer] = useState<PublicServerFilter>("");
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -67,14 +75,15 @@ export function AdminReportsPanel() {
 
   const filtered = useMemo(() => {
     const needle = qApplied.trim().toLowerCase();
-    if (!needle) return entries;
     return entries.filter((row) => {
+      if (!matchesPublicServerFilter(row.key, server)) return false;
+      if (!needle) return true;
       const blob = [row.name, row.byNick, row.reason, row.key, row.steamId, row.bySteamId]
         .join(" ")
         .toLowerCase();
       return blob.includes(needle);
     });
-  }, [entries, qApplied]);
+  }, [entries, qApplied, server]);
 
   function applySearch(e: FormEvent) {
     e.preventDefault();
@@ -84,7 +93,7 @@ export function AdminReportsPanel() {
   function openCard(serverKey: string, steamId: string, nick: string) {
     if (!steamId || !serverKey) return;
     setCard({
-      serverKey,
+      serverKey: normalizePublicServerKey(serverKey) || serverKey,
       player: {
         id: 0,
         name: nick || steamId,
@@ -138,6 +147,18 @@ export function AdminReportsPanel() {
             autoComplete="off"
           />
         </label>
+        <div className="attend-mode-toggle" role="group" aria-label="Сервер">
+          {PUBLIC_SERVER_FILTER_OPTS.map(({ value, label, className }) => (
+            <button
+              key={value || "both"}
+              type="button"
+              className={`${className}${server === value ? " active" : ""}`.trim()}
+              onClick={() => setServer(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <button type="submit" className="btn" disabled={loading}>
           {loading ? "…" : "Найти"}
         </button>
@@ -147,7 +168,7 @@ export function AdminReportsPanel() {
 
       <div className="journal-window">
         <div className="journal-window-head">
-          <span>Жалобы с серверов (!r)</span>
+          <span>Жалобы с серверов (!r) · {server || "PB1+PB2"}</span>
           <span className="muted">
             {filtered.length ? `${filtered.length} записей` : "пусто"}
             {qApplied ? ` · «${qApplied}»` : ""}
@@ -173,7 +194,9 @@ export function AdminReportsPanel() {
                   <time>{when}</time>
                   <span className="journal-msg-badge">Жалоба</span>
                   {row.key ? (
-                    <span className="journal-msg-tag">{row.key}</span>
+                    <span className={publicServerTagClass(row.key)}>
+                      {normalizePublicServerKey(row.key)}
+                    </span>
                   ) : null}
                 </header>
                 <p className="journal-msg-body">

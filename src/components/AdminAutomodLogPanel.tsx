@@ -6,6 +6,13 @@ import {
   type RosterPerson,
 } from "@/components/AdminPanelka";
 import { ListPager, pageSlice } from "@/components/ListPager";
+import {
+  matchesPublicServerFilter,
+  normalizePublicServerKey,
+  PUBLIC_SERVER_FILTER_OPTS,
+  publicServerTagClass,
+  type PublicServerFilter,
+} from "@/lib/publicServerFilter";
 import "@/app/admin/panelka/panelka.css";
 
 type AutomodEntry = {
@@ -63,6 +70,7 @@ export function AdminAutomodLogPanel() {
   const [q, setQ] = useState("");
   const [qApplied, setQApplied] = useState("");
   const [action, setAction] = useState<string>("");
+  const [server, setServer] = useState<PublicServerFilter>("");
   const [date, setDate] = useState<string>("");
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
@@ -111,6 +119,7 @@ export function AdminAutomodLogPanel() {
     const day = date.trim();
     return entries.filter((row) => {
       if (action && row.action !== action) return false;
+      if (!matchesPublicServerFilter(row.key, server)) return false;
       if (day && normalizeEntryDate(row.date) !== day) return false;
       if (!needle) return true;
       const blob = [
@@ -127,11 +136,11 @@ export function AdminAutomodLogPanel() {
         .toLowerCase();
       return blob.includes(needle);
     });
-  }, [entries, action, qApplied, date]);
+  }, [entries, action, server, qApplied, date]);
 
   useEffect(() => {
     setPage(1);
-  }, [action, qApplied, date]);
+  }, [action, server, qApplied, date]);
 
   const sliced = useMemo(
     () => pageSlice(filtered, page, PAGE_SIZE),
@@ -150,7 +159,7 @@ export function AdminAutomodLogPanel() {
   function openCard(row: AutomodEntry) {
     if (!row.steamId) return;
     setCard({
-      serverKey: row.key || "PB1",
+      serverKey: normalizePublicServerKey(row.key) || "PB1",
       player: {
         id: 0,
         name: row.name || row.steamId,
@@ -224,6 +233,18 @@ export function AdminAutomodLogPanel() {
             Все даты
           </button>
         ) : null}
+        <div className="attend-mode-toggle" role="group" aria-label="Сервер">
+          {PUBLIC_SERVER_FILTER_OPTS.map(({ value, label, className }) => (
+            <button
+              key={value || "both"}
+              type="button"
+              className={`${className}${server === value ? " active" : ""}`.trim()}
+              onClick={() => setServer(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <div className="attend-mode-toggle" role="group" aria-label="Тип">
           {(
             [
@@ -253,7 +274,10 @@ export function AdminAutomodLogPanel() {
 
       <div className="journal-window">
         <div className="journal-window-head">
-          <span>Глаз бога · лог автомода PB1/PB2</span>
+          <span>
+            Глаз бога · лог автомода{" "}
+            {server || "PB1+PB2"}
+          </span>
           <span className="muted">
             {filtered.length
               ? `${filtered.length} записей · стр. ${sliced.page}/${sliced.pageCount}`
@@ -282,7 +306,9 @@ export function AdminAutomodLogPanel() {
                   {actionLabel(row.action)}
                 </span>
                 {row.key ? (
-                  <span className="journal-msg-tag">{row.key}</span>
+                  <span className={publicServerTagClass(row.key)}>
+                    {normalizePublicServerKey(row.key)}
+                  </span>
                 ) : null}
                 {row.rule ? (
                   <span className="journal-msg-tag">{row.rule}</span>
