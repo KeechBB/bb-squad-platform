@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Build public (PB1/TPUB1) RP ledger from logs.
+Build public (PB1/TPUB1 + PB2/TPUB2) RP ledger from logs.
 
 - Auto-discover non-SEED matches (InProgress → WaitingPostMatch)
 - Weight = current public RP (not PWR)
@@ -70,8 +70,37 @@ def load_alias_keys() -> dict[str, str]:
     return out
 
 
+def _sync_one_remote_dir(
+    sftp, remote_dir: str, cache: Path, *, prefix: str = ""
+) -> None:
+    """Pull SquadGame.log + recent backups. prefix='' for TPUB1, 'tpub2-' for TPUB2."""
+    names = []
+    try:
+        names = sftp.listdir(remote_dir)
+    except Exception as e:
+        print(f"listdir fail {remote_dir}: {e}", flush=True)
+        return
+    backups = sorted(
+        [n for n in names if n.startswith("SquadGame-backup-") and n.endswith(".log")],
+        reverse=True,
+    )[:5]
+    to_get = ["SquadGame.log"] + backups
+    for name in to_get:
+        rpath = f"{remote_dir}/{name}"
+        lname = f"{prefix}{name}" if prefix else name
+        lpath = cache / lname
+        try:
+            st = sftp.stat(rpath)
+            if lpath.is_file() and lpath.stat().st_size == st.st_size:
+                continue
+            print(f"sftp ← {remote_dir.split('/')[-3]}/{name} ({st.st_size})", flush=True)
+            sftp.get(rpath, str(lpath))
+        except Exception as e:
+            print(f"skip {lname}: {e}", flush=True)
+
+
 def sync_logs_via_ssh(cache: Path) -> list[Path]:
-    """Download TPUB1 current log + recent backups into cache."""
+    """Download TPUB1 + TPUB2 current logs + recent backups into cache."""
     try:
         import paramiko
     except ImportError as e:
@@ -83,7 +112,7 @@ def sync_logs_via_ssh(cache: Path) -> list[Path]:
             )
             return local
         raise SystemExit(
-            "paramiko required for SSH sync (or put TPUB1 logs in "
+            "paramiko required for SSH sync (or put TPUB1/TPUB2 logs in "
             f"{cache}). Prefer: .venv-collector/bin/python scripts/build_public_rp_ledger.py"
         ) from e
 
@@ -96,7 +125,10 @@ def sync_logs_via_ssh(cache: Path) -> list[Path]:
 
     port = int(os.environ.get("SQUAD_SSH_PORT") or "2022")
     root = (os.environ.get("SQUAD_LOG_ROOT") or "/home/squad/servers").rstrip("/")
-    remote_dir = f"{root}/TPUB1/SquadGame/Saved/Logs"
+    remotes = (
+        (f"{root}/TPUB1/SquadGame/Saved/Logs", ""),
+        (f"{root}/TPUB2/SquadGame/Saved/Logs", "tpub2-"),
+    )
     cache.mkdir(parents=True, exist_ok=True)
 
     last_err: Exception | None = None
@@ -108,27 +140,8 @@ def sync_logs_via_ssh(cache: Path) -> list[Path]:
             transport.connect(username=user, password=password)
             sftp = paramiko.SFTPClient.from_transport(transport)
             assert sftp is not None
-            names = []
-            try:
-                names = sftp.listdir(remote_dir)
-            except Exception as e:
-                print(f"listdir fail: {e}", flush=True)
-            backups = sorted(
-                [n for n in names if n.startswith("SquadGame-backup-") and n.endswith(".log")],
-                reverse=True,
-            )[:5]
-            to_get = ["SquadGame.log"] + backups
-            for name in to_get:
-                rpath = f"{remote_dir}/{name}"
-                lpath = cache / name
-                try:
-                    st = sftp.stat(rpath)
-                    if lpath.is_file() and lpath.stat().st_size == st.st_size:
-                        continue
-                    print(f"sftp ← {name} ({st.st_size})", flush=True)
-                    sftp.get(rpath, str(lpath))
-                except Exception as e:
-                    print(f"skip {name}: {e}", flush=True)
+            for remote_dir, prefix in remotes:
+                _sync_one_remote_dir(sftp, remote_dir, cache, prefix=prefix)
             sftp.close()
             transport.close()
             break
@@ -147,28 +160,72 @@ def sync_logs_via_ssh(cache: Path) -> list[Path]:
     return sorted(cache.glob("*.log"))
 
 
-def _pick_tpub1_logs(paths: list[Path], limit: int = 10) -> list[Path]:
-    """Prefer SquadGame.log / backups / rotated SquadGame_N.log / local tails."""
-    named = [
-        p
-        for p in paths
-        if p.name == "SquadGame.log"
-        or p.name.startswith("SquadGame-backup-")
-        or (p.name.startswith("SquadGame_") and p.name.endswith(".log") and "CRC" not in p.name)
-        or p.name.startswith("_tmp_tpub1")
-        or "tpub1" in p.name.lower()
-    ]
-    if not named:
-        named = [p for p in paths if "CRC" not in p.name]
+def _pick_server_logs(
+    paths: list[Path], *, prefix: str = "", limit: int = 10
+) -> list[Path]:
+    """Pick live/backup logs for one public server.
+
+    prefix='' → TPUB1 (SquadGame.log…); prefix='tpub2-' → TPUB2 copies.
+    """
+    pref = (prefix or "").lower()
+    named: list[Path] = []
+    for p in paths:
+        n = p.name
+        nl = n.lower()
+        if pref:
+            if not nl.startswith(pref):
+                continue
+            # tpub2-SquadGame.log / tpub2-SquadGame-backup-…
+            rest = n[len(prefix) :]
+            if not (
+                rest == "SquadGame.log"
+                or rest.startswith("SquadGame-backup-")
+                or (
+                    rest.startswith("SquadGame_")
+                    and rest.endswith(".log")
+                    and "CRC" not in rest
+                )
+            ):
+                continue
+        else:
+            if nl.startswith("tpub2-"):
+                continue
+            if not (
+                n == "SquadGame.log"
+                or n.startswith("SquadGame-backup-")
+                or (
+                    n.startswith("SquadGame_")
+                    and n.endswith(".log")
+                    and "CRC" not in n
+                )
+                or n.startswith("_tmp_tpub1")
+                or "tpub1" in nl
+            ):
+                continue
+        named.append(p)
+    if not named and not pref:
+        named = [p for p in paths if "CRC" not in p.name and not p.name.lower().startswith("tpub2-")]
     named.sort(key=lambda p: p.stat().st_mtime if p.is_file() else 0, reverse=True)
     return named[:limit]
+
+
+def _pick_tpub1_logs(paths: list[Path], limit: int = 10) -> list[Path]:
+    """Back-compat alias — TPUB1 only."""
+    return _pick_server_logs(paths, prefix="", limit=limit)
+
+
+def _pick_public_logs(paths: list[Path], limit_each: int = 10) -> list[Path]:
+    """TPUB1 + TPUB2 (tpub2-* prefix). Never drop PB2 again."""
+    return _pick_server_logs(paths, prefix="", limit=limit_each) + _pick_server_logs(
+        paths, prefix="tpub2-", limit=limit_each
+    )
 
 
 def resolve_log_paths(local_only: bool) -> list[Path]:
     env_dir = os.environ.get("PUBLIC_RP_LOG_DIR", "").strip()
     if env_dir:
         d = Path(env_dir)
-        paths = _pick_tpub1_logs(sorted(d.glob("*.log")), limit=20)
+        paths = _pick_public_logs(sorted(d.glob("*.log")), limit_each=12)
         if paths:
             return paths
     if local_only:
@@ -176,32 +233,38 @@ def resolve_log_paths(local_only: bool) -> list[Path]:
         # Prefer live snapshot for fast local/dev; fall back to cache backups.
         if live.is_file() and not os.environ.get("PUBLIC_RP_USE_CACHE"):
             return [live]
-        paths = _pick_tpub1_logs(sorted(CACHE.glob("*.log")), limit=16)
+        paths = _pick_public_logs(sorted(CACHE.glob("*.log")), limit_each=10)
         if live.is_file():
             paths = [live] + [p for p in paths if p.resolve() != live.resolve()]
-        return paths[:16]
-    # Hot path after map end: skip multi‑hundred‑MB SFTP when local SquadGame.log
-    # is already fresh (collector just tailed TPUB1). Fall back to SSH sync if stale.
+        return paths
+    # Hot path after map end: skip multi‑hundred‑MB SFTP when BOTH pubs are fresh.
     local_first = (os.environ.get("PUBLIC_RP_LOCAL_FIRST") or "").strip().lower() in (
         "1",
         "true",
         "yes",
     )
     live_cache = CACHE / "SquadGame.log"
+    tpub2_live = CACHE / "tpub2-SquadGame.log"
+    max_age = int(os.environ.get("PUBLIC_RP_LOCAL_MAX_AGE_SEC") or "900")
     if local_first and live_cache.is_file():
         age = time.time() - live_cache.stat().st_mtime
-        max_age = int(os.environ.get("PUBLIC_RP_LOCAL_MAX_AGE_SEC") or "900")
-        if age <= max_age:
+        tpub2_age = (
+            time.time() - tpub2_live.stat().st_mtime if tpub2_live.is_file() else 10**9
+        )
+        if age <= max_age and tpub2_age <= max_age:
             print(
-                f"local-first: use cache SquadGame.log (age={int(age)}s ≤ {max_age}s)",
+                f"local-first: use cache PB1+PB2 "
+                f"(pb1={int(age)}s pb2={int(tpub2_age)}s ≤ {max_age}s)",
                 flush=True,
             )
-            return _pick_tpub1_logs(sorted(CACHE.glob("*.log")), limit=10)
+            return _pick_public_logs(sorted(CACHE.glob("*.log")), limit_each=10)
         print(
-            f"local-first: cache stale (age={int(age)}s) — SSH sync",
+            f"local-first: cache stale/missing "
+            f"(pb1={int(age)}s pb2={int(tpub2_age) if tpub2_age < 10**9 else 'none'}) "
+            f"— SSH sync",
             flush=True,
         )
-    return _pick_tpub1_logs(sync_logs_via_ssh(CACHE), limit=10)
+    return _pick_public_logs(sync_logs_via_ssh(CACHE), limit_each=10)
 
 
 def write_empty(note: str) -> None:
@@ -293,7 +356,7 @@ def load_history_matches() -> list[dict]:
                     select "endedAt", "mapName", "layerName", score1, score2,
                            "winnerTeam", "winnerName", "serverKey"
                     from "PublicMatch"
-                    where "serverKey" in ('TPUB1','PB1','PUB')
+                    where "serverKey" in ('TPUB1','PB1','PUB','TPUB2','PB2')
                     order by "endedAt" asc
                     """
                 )
@@ -404,6 +467,15 @@ def _map_blob(m: dict) -> str:
     )
 
 
+def _norm_pub_server(key: str | None) -> str:
+    k = str(key or "").strip().upper()
+    if k in ("TPUB1", "PB1", "PUB"):
+        return "TPUB1"
+    if k in ("TPUB2", "PB2"):
+        return "TPUB2"
+    return k
+
+
 def match_in_history(m: dict, history: list[dict]) -> dict | None:
     """Link a log-discovered match to a PublicMatch history row."""
     if not history:
@@ -412,9 +484,13 @@ def match_in_history(m: dict, history: list[dict]) -> dict | None:
     if end.tzinfo is not None:
         end = end.astimezone(timezone.utc).replace(tzinfo=None)
     blob = _map_blob(m)
+    m_srv = _norm_pub_server(m.get("serverKey"))
     best = None
     best_dt = 10**9
     for h in history:
+        h_srv = _norm_pub_server(h.get("serverKey"))
+        if m_srv and h_srv and m_srv != h_srv:
+            continue
         hend = h["endedAt"]
         if hend.tzinfo is not None:
             hend = hend.astimezone(timezone.utc).replace(tzinfo=None)
@@ -500,26 +576,8 @@ def process_match(
     team_switch_late = R.team_switch_late_keys(idx, t0, t1, faction_to_team)
     dies, die_noks = R.dies_in_window(idx, t0, t1, steam_to_nick, aliases)
     wound_noks = R.wounds_in_window(idx, t0, t1, steam_to_nick, aliases)
-    # Prefer real Wound() downs; keep Die-without-Inactive only if no Wound nearby.
-    noks: list[dict] = list(wound_noks)
-    for d in die_noks:
-        # Skip fallback Die-nok if a Wound for same pair exists within ±2 min
-        dt = d.get("at_dt")
-        skip = False
-        if dt is not None:
-            for w in wound_noks:
-                wdt = w.get("at_dt")
-                if wdt is None:
-                    continue
-                if (
-                    w["killerKey"] == d["killerKey"]
-                    and w["victimKey"] == d["victimKey"]
-                    and abs((wdt - dt).total_seconds()) <= 120
-                ):
-                    skip = True
-                    break
-        if not skip:
-            noks.append(d)
+    # Wound + Die-without-Inactive + orphan give-up/one-shot → knocks >= kills.
+    noks: list[dict] = R.noks_covering_kills(wound_noks, dies, die_noks)
     revives = R.revives_in_window(idx, t0, t1)
     R.annotate_angel_steam(dies, idx, aliases, killer_from_steam_field=True)
     R.annotate_angel_steam(noks, idx, aliases, killer_from_steam_field=True)
@@ -696,6 +754,40 @@ def process_match(
             rp["angel"] = float(rp.get("angel", R.START_RP)) - orphan
         combatants.discard("angel")
 
+    # teams_in_window → nick keys; hist/players — s#steam. Без fold won=null
+    # на всех катках после steam-first (Result «—» в профиле).
+    nick_to_steam: dict[str, str] = {}
+    for steam, nick in (steam_to_nick or {}).items():
+        st = str(steam or "").strip()
+        if not (st.startswith("7656") and len(st) >= 17):
+            continue
+        raw = str(nick or "").strip()
+        if not raw:
+            continue
+        ck = R.canon_key(raw, aliases)
+        nick_to_steam[ck] = st
+        nick_to_steam[aliases.get(ck, ck)] = st
+        nick_to_steam[raw.lower()] = st
+    folded_teams: dict[str, str] = dict(teams)
+    for kk, team in list(teams.items()):
+        sk = str(kk)
+        steam = ""
+        if sk.startswith("s#"):
+            continue
+        if sk.startswith("angel#"):
+            steam = sk.split("#", 1)[-1]
+        else:
+            ck = aliases.get(sk, sk)
+            steam = (
+                nick_to_steam.get(sk)
+                or nick_to_steam.get(ck)
+                or nick_to_steam.get(R.canon_key(sk, aliases))
+                or ""
+            )
+        if steam.startswith("7656") and len(steam) >= 17:
+            folded_teams.setdefault(f"s#{steam}", team)
+    teams = folded_teams
+
     nok_n = sum(1 for e in events if e.get("kind") == "nok")
     print(
         f"{m['id']}: {die_n} Die, {tk_n} TK, {rev_n} rev, nok={nok_n}, "
@@ -704,10 +796,14 @@ def process_match(
         flush=True,
     )
 
+    server_key = _norm_pub_server(m.get("serverKey")) or "TPUB1"
+    server_label = "PB2" if server_key == "TPUB2" else "PB1"
     return {
         "id": m["id"],
         "map": m["map"],
         "date": m["date"],
+        "serverKey": server_key,
+        "server": server_label,
         "giveUpKills": die_n,
         "teamkills": tk_n,
         "revives": rev_n,
@@ -823,8 +919,20 @@ def _actor_matches(e: dict, k: str, aliases: dict[str, str], *, side: str) -> bo
     return R.canon_key(e.get(nick_field) or "", aliases) == k
 
 
-def _match_hist_row(mb: dict, k: str, aliases: dict[str, str]) -> dict:
-    team = (mb.get("teamsByKey") or {}).get(k)
+def _match_hist_row(
+    mb: dict, k: str, aliases: dict[str, str], *, nick_hint: str | None = None
+) -> dict:
+    teams_map = mb.get("teamsByKey") or {}
+    team = teams_map.get(k)
+    if team is None and nick_hint:
+        for cand in (
+            nick_hint,
+            R.canon_key(nick_hint, aliases),
+            aliases.get(R.canon_key(nick_hint, aliases), ""),
+        ):
+            if cand and cand in teams_map:
+                team = teams_map.get(cand)
+                break
     won = None
     if team is not None and mb.get("winnerTeam") is not None:
         try:
@@ -849,10 +957,15 @@ def _match_hist_row(mb: dict, k: str, aliases: dict[str, str]) -> dict:
         if e.get("kind") in ("vehicle_loss", "vehicle_loss_driver")
         and _actor_matches(e, k, aliases, side="victim")
     ]
+    server = str(mb.get("server") or "").strip().upper()
+    if server not in ("PB1", "PB2"):
+        sk = _norm_pub_server(mb.get("serverKey"))
+        server = "PB2" if sk == "TPUB2" else "PB1"
     return {
         "id": mb["id"],
         "map": mb["map"],
         "date": mb["date"],
+        "server": server,
         "net": mb["netByKey"].get(k, 0.0),
         "won": won,
         "dmg": round((mb.get("dmgByKey") or {}).get(k, 0.0)),
@@ -898,6 +1011,14 @@ def main() -> None:
         sys.stdout.reconfigure(encoding="utf-8")
     except Exception:
         pass
+
+    # Deploy-gate: refuse to score if VPS rp_log_parse lags behind build_public_rp_ledger
+    # (missing noks_covering_kills crashed every tick on 10–11.12 → history froze).
+    if not hasattr(R, "noks_covering_kills"):
+        raise SystemExit(
+            "FATAL: rp_log_parse.noks_covering_kills missing — "
+            "deploy scripts/rp_log_parse.py before scoring"
+        )
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--local-only", action="store_true")
@@ -978,17 +1099,41 @@ def main() -> None:
     aliases = load_alias_keys()
     log_paths = resolve_log_paths(local_only=args.local_only)
     if not log_paths:
-        write_empty("No TPUB1 logs found")
+        write_empty("No TPUB1/TPUB2 logs found")
         return
 
     print(f"logs: {len(log_paths)} {[p.name for p in log_paths]}", flush=True)
-    matches = R.discover_matches(log_paths)
+    # Discover per-server — mixing TPUB1+TPUB2 timelines breaks layer windows.
+    tpub1_logs = [
+        p
+        for p in log_paths
+        if not p.name.lower().startswith("tpub2-")
+    ]
+    tpub2_logs = [
+        p for p in log_paths if p.name.lower().startswith("tpub2-")
+    ]
+    matches: list[dict] = []
+    for server_key, paths in (("TPUB1", tpub1_logs), ("TPUB2", tpub2_logs)):
+        if not paths:
+            continue
+        found = R.discover_matches(paths)
+        for m in found:
+            m = dict(m)
+            m["serverKey"] = server_key
+            if server_key == "TPUB2":
+                mid = str(m.get("id") or "")
+                if mid and not mid.lower().endswith("-pb2"):
+                    m["id"] = f"{mid}-pb2"[:80]
+            matches.append(m)
     cutoff = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(
         days=MATCH_LOOKBACK_DAYS
     )
     matches = [m for m in matches if m["start"].replace(tzinfo=None) >= cutoff]
+    matches.sort(key=lambda m: m["start"])
     print(
-        f"discovered matches (last {MATCH_LOOKBACK_DAYS}d): {len(matches)}",
+        f"discovered matches (last {MATCH_LOOKBACK_DAYS}d): {len(matches)} "
+        f"(PB1={sum(1 for m in matches if _norm_pub_server(m.get('serverKey'))=='TPUB1')}, "
+        f"PB2={sum(1 for m in matches if _norm_pub_server(m.get('serverKey'))=='TPUB2')})",
         flush=True,
     )
 
@@ -1250,7 +1395,14 @@ def main() -> None:
             # or rp drifts above Σnets on the next rescore/load.
             if k not in (mb.get("netByKey") or {}):
                 continue
-            match_hist.append(_match_hist_row(mb, k, aliases))
+            nick_hint = str(
+                disp.get(k)
+                or (prior_by_key.get(k) or {}).get("nick")
+                or ""
+            )
+            match_hist.append(
+                _match_hist_row(mb, k, aliases, nick_hint=nick_hint or None)
+            )
         steam_id = k[2:] if str(k).startswith("s#") else str((prior_by_key.get(k) or {}).get("steamId") or "")
         row = {
             "nick": disp.get(k, k),
