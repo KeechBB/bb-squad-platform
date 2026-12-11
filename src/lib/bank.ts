@@ -758,26 +758,35 @@ export async function respondCreditOffer(opts: {
   });
 }
 
-async function takePayment(row: {
-  id: string;
-  userId: string;
-  factionId: string | null;
-  payFrom: string;
-  currency: string;
-  remaining: number;
-  dailyPayment: number;
-  /** LEADER | DEPUTY | MEMBER — с кредита; live seat уточняем при фолбэке. */
-  seat?: string | null;
-}) {
+async function takePayment(
+  row: {
+    id: string;
+    userId: string;
+    factionId: string | null;
+    payFrom: string;
+    currency: string;
+    remaining: number;
+    dailyPayment: number;
+    /** LEADER | DEPUTY | MEMBER — с кредита; live seat уточняем при фолбэке. */
+    seat?: string | null;
+  },
+  opts?: { mode?: "daily" | "full" | "partial"; tag?: string }
+) {
   const amount = Math.min(row.remaining, row.dailyPayment);
   if (amount < 1) return { ok: true as const, paid: 0 };
   const ymd = todayYmdMsk();
+  const mode = opts?.mode || "daily";
+  // full/partial — отдельный ключ: иначе дневной sourceKey даёт ложный ok без списания.
+  const keyTail =
+    mode === "daily"
+      ? ymd
+      : `${mode}:${ymd}:${amount}:${opts?.tag || Date.now()}`;
   if (row.currency === "BBC") {
     const d = await debitBbCoins({
       userId: row.userId,
       amount,
       kind: "bank_payment",
-      ref: `${row.id}:${ymd}`,
+      ref: `${row.id}:${keyTail}`,
       note: `Платёж по кредиту ${amount.toLocaleString("ru-RU")} BBC`,
     });
     if (!d.ok) return { ok: false as const, error: d.error };
@@ -787,7 +796,7 @@ async function takePayment(row: {
       amount,
       userId: row.userId,
       note: `Платёж по кредиту ${amount.toLocaleString("ru-RU")} ${BD_MARK}`,
-      sourceKey: `bank_pay:${row.id}:${ymd}`,
+      sourceKey: `bank_pay:${row.id}:${keyTail}`,
     });
     if (!d.ok) return { ok: false as const, error: d.error };
   } else {
@@ -797,10 +806,14 @@ async function takePayment(row: {
       amount,
       kind: "bank_payment",
       note: `Платёж по кредиту ${amount.toLocaleString("ru-RU")} $`,
-      ref: `pay:${row.id}:${ymd}`,
+      ref: `pay:${row.id}:${keyTail}`,
     });
     if (!d.ok) {
-      // Глава/зам: нет на личном → тот же платёж с казны фракции (каждый день сначала личный).
+      // Глава/зам: нет на личном → казна только для ежедневного тика.
+      // Досрочный full/partial — без автосписания с казны.
+      if (mode !== "daily") {
+        return { ok: false as const, error: d.error };
+      }
       const live = await factionSeat(row.userId);
       const seat = live?.seat || row.seat || "MEMBER";
       const factionId = live?.factionId || row.factionId;
@@ -813,7 +826,7 @@ async function takePayment(row: {
         amount,
         userId: row.userId,
         note: `Платёж по кредиту ${amount.toLocaleString("ru-RU")} ${BD_MARK} (личный пуст → казна)`,
-        sourceKey: `bank_pay_treasury_fallback:${row.id}:${ymd}`,
+        sourceKey: `bank_pay_treasury_fallback:${row.id}:${keyTail}`,
       });
       if (!t.ok) return { ok: false as const, error: t.error };
     }
@@ -825,6 +838,8 @@ async function takePayment(row: {
 export async function repayCreditFull(opts: {
   userId: string;
   creditId: string;
+  /** Частичное погашение; иначе весь остаток. */
+  amount?: number;
 }) {
   const row = await prisma.bankCredit.findUnique({ where: { id: opts.creditId } });
   if (!row || row.status !== "active") {
@@ -833,26 +848,39 @@ export async function repayCreditFull(opts: {
   if (row.userId !== opts.userId) {
     return { ok: false as const, error: "forbidden" };
   }
-  const amount = Math.max(0, row.remaining);
+  const want =
+    opts.amount != null && Number.isFinite(Number(opts.amount))
+      ? Math.trunc(Number(opts.amount))
+      : Math.max(0, row.remaining);
+  if (want < 1) {
+    return { ok: false as const, error: "amount" };
+  }
+  const amount = Math.min(want, Math.max(0, row.remaining));
   if (amount < 1) {
     await prisma.bankCredit.update({
       where: { id: row.id },
       data: { status: "paid", remaining: 0, trainingGarnish: false },
     });
-    return { ok: true as const };
+    return { ok: true as const, paid: 0, remaining: 0 };
   }
-  const pay = await takePayment({ ...row, dailyPayment: amount, remaining: amount });
+  const mode = amount >= row.remaining ? "full" : "partial";
+  const pay = await takePayment(
+    { ...row, dailyPayment: amount, remaining: amount },
+    { mode, tag: String(amount) }
+  );
   if (!pay.ok) return pay;
+  const remaining = Math.max(0, row.remaining - pay.paid);
+  const paidOff = remaining <= 0;
   await prisma.bankCredit.update({
     where: { id: row.id },
     data: {
-      status: "paid",
-      remaining: 0,
-      missedStreak: 0,
-      trainingGarnish: false,
+      status: paidOff ? "paid" : "active",
+      remaining,
+      missedStreak: paidOff ? 0 : row.missedStreak,
+      trainingGarnish: paidOff ? false : row.trainingGarnish,
     },
   });
-  return { ok: true as const };
+  return { ok: true as const, paid: pay.paid, remaining };
 }
 
 /** Банкир ставит обычного бойца «на счётчик»: ЗП с TR → в долг. */
@@ -998,7 +1026,14 @@ async function sendMemberToAuction(opts: {
     where: { factionId: opts.factionId, userId: opts.userId },
     include: {
       user: {
-        select: { id: true, nick: true, name: true, steamName: true, steamId: true },
+        select: {
+          id: true,
+          nick: true,
+          name: true,
+          steamName: true,
+          steamId: true,
+          seedEarnedBd: true,
+        },
       },
       faction: { select: { id: true, name: true, clanId: true } },
     },
@@ -1017,7 +1052,10 @@ async function sendMemberToAuction(opts: {
     _sum: { amount: true },
   });
   const grindBroughtBd = Math.max(0, Math.round(grindRows[0]?._sum.amount || 0));
-  const minBidBd = estimatePlayerPrice({ grindBroughtBd });
+  const minBidBd = estimatePlayerPrice({
+    grindBroughtBd,
+    seedBroughtBd: Math.max(0, member.user.seedEarnedBd || 0),
+  });
   const nick = personLabel(member.user);
   const startsAt = new Date();
   const { auctionEndsAt: endsFn } = await import("@/lib/factionAuction");

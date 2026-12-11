@@ -88,7 +88,7 @@ export type FactionMemberRow = {
   mainCwWins: number;
   juniorCwWins: number;
   foundingBonus: number;
-  /** 20 000 + grindBroughtBd (CW-бонус в цену не входит). */
+  /** 20 000 + grindBroughtBd + 50% seedEarnedBd (CW-бонус в цену не входит). */
   playerValue: number;
 };
 
@@ -300,7 +300,7 @@ export async function loadFactionView(slug: string, steamId: string | null) {
       mainCwWins: bonus?.mainWins || 0,
       juniorCwWins: bonus?.juniorWins || 0,
       foundingBonus: bonus?.foundingBonus || 0,
-      /** Канон: 20 000 + гринд. CW-бонус в цену больше не входит. */
+      /** Канон: 20 000 + гринд + 50% SEED. CW-бонус в цену больше не входит. */
       playerValue,
     };
   });

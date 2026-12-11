@@ -361,8 +361,8 @@ nohup curl -sk --max-time 600 -H 'Host: bb-squad.ru' \
   "https://127.0.0.1/api/warm/clan-public-stats" \
   >/var/log/bb-warm-clan-public-stats.log 2>&1 &
 
-# Keep /public hot every 5 min (shared disk snapshot across cluster workers)
-# Rewrite each deploy so secret header stays in sync with .env
+# Keep /public hot every 5 min (shared disk snapshot across cluster workers).
+# Single owner of public-rating warm — do NOT also curl it from bb-squad-warm.
 if [[ -n "${WARM_SECRET}" ]]; then
   cat >/etc/cron.d/bb-squad-warm-public <<EOF
 CRON_TZ=Europe/Moscow
@@ -370,6 +370,13 @@ CRON_TZ=Europe/Moscow
 EOF
   chmod 644 /etc/cron.d/bb-squad-warm-public
 fi
+
+# Home boards warm — WITHOUT public-rating (owned by bb-squad-warm-public above).
+cat >/etc/cron.d/bb-squad-warm <<EOF
+CRON_TZ=Europe/Moscow
+*/5 * * * * root curl -sk --max-time 60 -o /dev/null https://127.0.0.1/api/warm/rp-ledgers -H 'Host: bb-squad.ru' --resolve bb-squad.ru:443:127.0.0.1; curl -sk --max-time 25 -o /dev/null https://127.0.0.1/api/home-cw-pwr -H 'Host: bb-squad.ru' --resolve bb-squad.ru:443:127.0.0.1; curl -sk --max-time 25 -o /dev/null https://127.0.0.1/api/home-attendance-streaks -H 'Host: bb-squad.ru' --resolve bb-squad.ru:443:127.0.0.1; curl -sk --max-time 15 -o /dev/null https://127.0.0.1/api/home-mvp -H 'Host: bb-squad.ru' --resolve bb-squad.ru:443:127.0.0.1; curl -sk --max-time 15 -o /dev/null https://127.0.0.1/api/home-train-pwr -H 'Host: bb-squad.ru' --resolve bb-squad.ru:443:127.0.0.1
+EOF
+chmod 644 /etc/cron.d/bb-squad-warm
 
 # tier-board живёт вне git (KV autofit) — подтянуть с локального blackberry-kv зеркала
 if [[ -f /var/www/blackberry-kv/data/tier-board.json ]]; then
@@ -411,18 +418,18 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 EOF
 chmod 644 /etc/cron.d/bb-solo-clans
 
-echo "==> profile view files (OFF under load — was 100%+ CPU + Prisma pool=1 timeouts)"
+echo "==> profile view warm (throttled: 1 nick / 15 min, flock, Prisma pool=1)"
 chmod +x "$ROOT/scripts/warm-profile-views.sh" 2>/dev/null || true
-# Keep disabled: deploy must NOT re-enable minute warm. Manual: rename .disabled → active.
-rm -f /etc/cron.d/bb-profile-warm
-cat >/etc/cron.d/bb-profile-warm.disabled <<EOF
+rm -f /etc/cron.d/bb-profile-warm.disabled /etc/cron.d/bb-profile-warm.off
+cat >/etc/cron.d/bb-profile-warm <<EOF
 CRON_TZ=Europe/Moscow
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-# DISABLED 2026-12-04: hung warmNextProfileViews + P2024 pool timeout.
-# */10 * * * * root flock -n /tmp/bb-profile-warm.lock env BB_PLATFORM_ROOT=$ROOT bash $ROOT/scripts/warm-profile-views.sh 1 >>/var/log/bb-profile-warm.log 2>&1
+*/15 * * * * root flock -n /tmp/bb-profile-warm.lock env BB_PLATFORM_ROOT=$ROOT bash $ROOT/scripts/warm-profile-views.sh 1 >>/var/log/bb-profile-warm.log 2>&1
 EOF
-chmod 644 /etc/cron.d/bb-profile-warm.disabled
+chmod 644 /etc/cron.d/bb-profile-warm
+touch /var/log/bb-profile-warm.log
+chmod 644 /var/log/bb-profile-warm.log
 
 echo "==> ensure runtime gold still healthy (post-deploy)"
 bash scripts/ensure_runtime_gold.sh || true
@@ -500,6 +507,18 @@ EOF
 chmod 644 /etc/cron.d/bb-bank-collect
 touch /var/log/bb-bank-collect.log
 chmod 644 /var/log/bb-bank-collect.log
+
+echo "==> SEED pay cron (every 1 min: +400 B$ / 10 min on Seed PB1/PB2)"
+chmod +x "$ROOT/scripts/collect_seed_pay_cron.sh" || true
+cat >/etc/cron.d/bb-seed-pay <<EOF
+CRON_TZ=Europe/Moscow
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+* * * * * root flock -n /tmp/bb-seed-pay.lock bash $ROOT/scripts/collect_seed_pay_cron.sh >>/var/log/bb-seed-pay.log 2>&1
+EOF
+chmod 644 /etc/cron.d/bb-seed-pay
+touch /var/log/bb-seed-pay.log
+chmod 644 /var/log/bb-seed-pay.log
 
 echo "==> faction base vault daily cron (12:00 MSK)"
 chmod +x "$ROOT/scripts/collect_base_vault_cron.sh" || true

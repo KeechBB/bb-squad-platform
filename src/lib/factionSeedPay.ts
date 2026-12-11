@@ -1,0 +1,278 @@
+/**
+ * SEED pay + рейтинг сидеров.
+ * Пока на PB1/PB2 слой Seed — участникам фракций +400 B$ / 10 мин на личный кошелёк.
+ * 50% заработка входит в рыночную стоимость (см. blueberryDollar.SEED_VALUE_RATIO).
+ */
+import { prisma } from "@/lib/prisma";
+import {
+  SEED_PAY_BD,
+  SEED_PAY_INTERVAL_MIN,
+  SEED_VALUE_RATIO,
+} from "@/lib/blueberryDollar";
+import { listBalanceFactions } from "@/lib/factionBalances";
+import { getFruitGardenStatus } from "@/lib/fruitGardenStatus";
+import { isSeedLayer } from "@/lib/publicMatches";
+
+export { SEED_PAY_BD, SEED_PAY_INTERVAL_MIN, SEED_VALUE_RATIO };
+
+const BUCKET_MS = SEED_PAY_INTERVAL_MIN * 60 * 1000;
+
+function seedBucket(nowMs = Date.now()): number {
+  return Math.floor(nowMs / BUCKET_MS);
+}
+
+/** UI PB1/PB2 → ключи сессий в БД. */
+function sessionKeysForUi(ui: "PB1" | "PB2"): string[] {
+  if (ui === "PB2") return ["TPUB2", "PB2"];
+  return ["TPUB1", "PB1", "PUB"];
+}
+
+export type SeedPayTickReport = {
+  ok: true;
+  bucket: number;
+  seedServers: string[];
+  onlineFaction: number;
+  paid: number;
+  skippedDup: number;
+  skippedNoUser: number;
+  errors: number;
+};
+
+export async function tickSeedPay(): Promise<SeedPayTickReport> {
+  const bucket = seedBucket();
+  const seedServers: string[] = [];
+  const steamIds = new Set<string>();
+  const steamToServer = new Map<string, string>();
+
+  for (const ui of ["PB1", "PB2"] as const) {
+    const st = await getFruitGardenStatus({ key: ui, force: true }).catch(
+      () => null,
+    );
+    const layer = String(st?.layer || st?.map || "");
+    if (!st || !isSeedLayer(layer)) continue;
+    seedServers.push(ui);
+    const keys = sessionKeysForUi(ui);
+    const open = await prisma.squadServerSession.findMany({
+      where: { leftAt: null, serverKey: { in: keys } },
+      select: { steamId: true, userId: true, serverKey: true },
+      take: 200,
+    });
+    for (const row of open) {
+      const sid = String(row.steamId || "").trim();
+      if (!sid) continue;
+      steamIds.add(sid);
+      if (!steamToServer.has(sid)) steamToServer.set(sid, ui);
+    }
+  }
+
+  if (!seedServers.length || !steamIds.size) {
+    return {
+      ok: true,
+      bucket,
+      seedServers,
+      onlineFaction: 0,
+      paid: 0,
+      skippedDup: 0,
+      skippedNoUser: 0,
+      errors: 0,
+    };
+  }
+
+  const users = await prisma.user.findMany({
+    where: { steamId: { in: [...steamIds] } },
+    select: {
+      id: true,
+      steamId: true,
+      factionMembership: { select: { factionId: true } },
+    },
+  });
+
+  const eligible: { userId: string; serverUi: string }[] = [];
+  let skippedNoUser = steamIds.size;
+  for (const u of users) {
+    skippedNoUser -= 1;
+    if (!u.factionMembership) continue;
+    const sid = String(u.steamId || "");
+    eligible.push({
+      userId: u.id,
+      serverUi: steamToServer.get(sid) || seedServers[0] || "PB1",
+    });
+  }
+
+  let paid = 0;
+  let skippedDup = 0;
+  let errors = 0;
+  const kind = "seed_pay";
+
+  for (const row of eligible) {
+    const ref = String(bucket);
+    const note = `SEED · ${SEED_PAY_INTERVAL_MIN} мин · ${row.serverUi}`;
+    try {
+      const result = await prisma.$transaction(async (tx) => {
+        const exists = await tx.personalBdTx.findUnique({
+          where: {
+            userId_kind_ref: { userId: row.userId, kind, ref },
+          },
+          select: { id: true },
+        });
+        if (exists) return "dup" as const;
+        const u = await tx.user.update({
+          where: { id: row.userId },
+          data: {
+            blueberryBalance: { increment: SEED_PAY_BD },
+            seedEarnedBd: { increment: SEED_PAY_BD },
+            seedMinutes: { increment: SEED_PAY_INTERVAL_MIN },
+          },
+          select: { blueberryBalance: true },
+        });
+        await tx.personalBdTx.create({
+          data: {
+            userId: row.userId,
+            delta: SEED_PAY_BD,
+            balanceAfter: Math.max(0, u.blueberryBalance || 0),
+            kind,
+            ref,
+            note,
+          },
+        });
+        return "paid" as const;
+      });
+      if (result === "dup") skippedDup += 1;
+      else paid += 1;
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "";
+      if (msg.includes("Unique constraint")) {
+        skippedDup += 1;
+        continue;
+      }
+      console.error("tickSeedPay user", row.userId, e);
+      errors += 1;
+    }
+  }
+
+  return {
+    ok: true,
+    bucket,
+    seedServers,
+    onlineFaction: eligible.length,
+    paid,
+    skippedDup,
+    skippedNoUser: Math.max(0, skippedNoUser),
+    errors,
+  };
+}
+
+export type SeedRatingFaction = {
+  id: string;
+  name: string;
+  slug: string;
+  logoUrl: string | null;
+  color: string;
+};
+
+export type SeedRatingRow = {
+  place: number;
+  userId: string;
+  nick: string;
+  factionId: string;
+  factionName: string;
+  factionSlug: string;
+  factionLogoUrl: string | null;
+  factionColor: string;
+  earnedBd: number;
+  minutes: number;
+  hours: number;
+};
+
+export type SeedRatingPayload = {
+  payBd: number;
+  intervalMin: number;
+  valueRatio: number;
+  seedLive: string[];
+  updatedAt: string;
+  factions: SeedRatingFaction[];
+  rows: SeedRatingRow[];
+};
+
+export async function loadSeedRating(): Promise<SeedRatingPayload> {
+  const factions = await listBalanceFactions();
+  const facMeta: SeedRatingFaction[] = factions.map((f) => ({
+    id: f.id,
+    name: f.name,
+    slug: f.slug,
+    logoUrl: f.logoUrl,
+    color: f.color,
+  }));
+  const facById = new Map(facMeta.map((f) => [f.id, f]));
+
+  const members = await prisma.factionMember.findMany({
+    where: { factionId: { in: factions.map((f) => f.id) } },
+    select: {
+      userId: true,
+      factionId: true,
+      user: {
+        select: {
+          id: true,
+          nick: true,
+          steamName: true,
+          name: true,
+          seedEarnedBd: true,
+          seedMinutes: true,
+        },
+      },
+    },
+  });
+
+  const raw = members
+    .map((m) => {
+      const earned = Math.max(0, m.user.seedEarnedBd || 0);
+      const minutes = Math.max(0, m.user.seedMinutes || 0);
+      if (earned <= 0 && minutes <= 0) return null;
+      const fac = facById.get(m.factionId);
+      if (!fac) return null;
+      const nick =
+        String(m.user.nick || m.user.steamName || m.user.name || "—").trim() ||
+        "—";
+      return {
+        userId: m.userId,
+        nick,
+        factionId: fac.id,
+        factionName: fac.name,
+        factionSlug: fac.slug,
+        factionLogoUrl: fac.logoUrl,
+        factionColor: fac.color,
+        earnedBd: earned,
+        minutes,
+        hours: Math.round((minutes / 60) * 10) / 10,
+      };
+    })
+    .filter((r): r is NonNullable<typeof r> => Boolean(r))
+    .sort(
+      (a, b) =>
+        b.earnedBd - a.earnedBd ||
+        b.minutes - a.minutes ||
+        a.nick.localeCompare(b.nick, "ru", { sensitivity: "base" }),
+    );
+
+  const rows: SeedRatingRow[] = raw.map((r, i) => ({
+    ...r,
+    place: i + 1,
+  }));
+
+  const seedLive: string[] = [];
+  for (const ui of ["PB1", "PB2"] as const) {
+    const st = await getFruitGardenStatus({ key: ui }).catch(() => null);
+    const layer = String(st?.layer || st?.map || "");
+    if (st && isSeedLayer(layer)) seedLive.push(ui);
+  }
+
+  return {
+    payBd: SEED_PAY_BD,
+    intervalMin: SEED_PAY_INTERVAL_MIN,
+    valueRatio: SEED_VALUE_RATIO,
+    seedLive,
+    updatedAt: new Date().toISOString(),
+    factions: facMeta,
+    rows,
+  };
+}

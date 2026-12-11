@@ -69,7 +69,12 @@ function categorizeKind(kind: string): WalletFilterId | "other" {
   ) {
     return "cases";
   }
-  if (k === "salary_in" || k === "contract_cut" || k === "auction_recruit_cut") {
+  if (
+    k === "salary_in" ||
+    k === "contract_cut" ||
+    k === "auction_recruit_cut" ||
+    k === "seed_pay"
+  ) {
     return "salary";
   }
   if (
@@ -94,6 +99,9 @@ function categoryLabel(cat: WalletFilterId | "other"): string {
 function kindFallbackNote(kind: string, delta: number, currency: string): string {
   const mark = currency === "BD" ? BD_MARK : "BBC";
   const sign = delta >= 0 ? "+" : "";
+  if (kind === "seed_pay") {
+    return `SEED (${sign}${delta.toLocaleString("ru-RU")} ${mark})`;
+  }
   return `${kind} (${sign}${delta.toLocaleString("ru-RU")} ${mark})`;
 }
 

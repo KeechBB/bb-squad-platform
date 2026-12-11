@@ -17,6 +17,7 @@ import { FactionSeasonsPanel } from "@/components/FactionSeasonsPanel";
 import { FactionFaqPanel } from "@/components/FactionFaqPanel";
 import { FactionBalancesPanel } from "@/components/FactionBalancesPanel";
 import { FactionOnlinePanel } from "@/components/FactionOnlinePanel";
+import { FactionSeedPanel } from "@/components/FactionSeedPanel";
 import { BdAmount } from "@/components/BdMark";
 import { kitAbbrev } from "@/lib/squadKits";
 
@@ -41,6 +42,7 @@ type MgmtPanel =
   | "balances"
   | "faq"
   | "online"
+  | "seed"
   | null;
 
 type NavBtn = {
@@ -62,7 +64,7 @@ const NAV_BUTTONS: NavBtn[] = [
   { id: 9, label: "Балансы", panel: "balances", ready: true },
   { id: 10, label: "FAQ", panel: "faq", ready: true },
   { id: 11, label: "Онлайн", panel: "online", ready: true },
-  { id: 12, label: "Скоро", panel: null, ready: false },
+  { id: 12, label: "SEED рейтинг", panel: "seed", ready: true },
 ];
 
 export function FactionManagementClient({
@@ -368,6 +370,9 @@ export function FactionManagementClient({
                 {panel === "faq" ? <FactionFaqPanel /> : null}
                 {panel === "online" ? (
                   <FactionOnlinePanel slug={view.slug} />
+                ) : null}
+                {panel === "seed" ? (
+                  <FactionSeedPanel slug={view.slug} />
                 ) : null}
                 {!panel ? (
                   <p className="muted">Выберите раздел слева.</p>

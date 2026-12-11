@@ -347,7 +347,7 @@ export async function GET(req: Request, ctx: Ctx) {
 
   return NextResponse.json({
     base: ESTIMATE_BASE,
-    formula: "20000 + гринд",
+    formula: "20000 + гринд + 50% SEED",
     scope: all ? "all" : "faction",
     factions,
     rows,

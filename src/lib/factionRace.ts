@@ -269,7 +269,7 @@ export async function loadRacePenaltyForFaction(
 
   const cands = await eligibleForceCandidates(factionId, row.protectedReserveIds);
   const userIds = cands.map((c) => c.userId);
-  const [grind, trainDays] = await Promise.all([
+  const [grind, trainDays, seedUsers] = await Promise.all([
     userIds.length
       ? prisma.factionLedgerEntry.groupBy({
           by: ["userId"],
@@ -278,20 +278,30 @@ export async function loadRacePenaltyForFaction(
         })
       : Promise.resolve([] as { userId: string | null; _sum: { amount: number | null } }[]),
     loadTrainDaysLastN(userIds, 7),
+    userIds.length
+      ? prisma.user.findMany({
+          where: { id: { in: userIds } },
+          select: { id: true, seedEarnedBd: true },
+        })
+      : Promise.resolve([] as { id: string; seedEarnedBd: number }[]),
   ]);
   const grindBy = new Map(
     grind.map((g) => [g.userId!, Math.max(0, Math.round(g._sum.amount || 0))]),
+  );
+  const seedBy = new Map(
+    seedUsers.map((u) => [u.id, Math.max(0, u.seedEarnedBd || 0)]),
   );
 
   const candidates: FactionRacePenaltyCandidate[] = cands
     .map((c) => {
       const grindBroughtBd = grindBy.get(c.userId) || 0;
+      const seedBroughtBd = seedBy.get(c.userId) || 0;
       const trainDays7 = trainDays.get(c.userId) || 0;
       return {
         userId: c.userId,
         nick: c.nick,
         grindBroughtBd,
-        playerValue: estimatePlayerPrice({ grindBroughtBd }),
+        playerValue: estimatePlayerPrice({ grindBroughtBd, seedBroughtBd }),
         trainDays7,
         auctionAllowed: trainDays7 >= RACE_PENALTY_MIN_TRAIN_DAYS_WEEK,
       };

@@ -72,24 +72,41 @@ export type PlayerPriceStats = {
   lastSeenDaysAgo: number | null;
   /**
    * Сколько B$ игрок капнул в казну гринда (сумма проводок kind=grind).
-   * К оценке плюсуется, округлённое до 1 000.
+   * К оценке плюсуется целиком.
    */
   grindBroughtBd?: number;
   /** Средний гринд за одну катку (сумма / число проводок grind). */
   grindAvgPerMatchBd?: number;
+  /**
+   * Личные B$ с режима SEED (User.seedEarnedBd).
+   * В стоимость входит 50% (см. SEED_VALUE_RATIO).
+   */
+  seedBroughtBd?: number;
 };
+
+/** Выплата личному кошельку за 10 мин на SEED (PB1/PB2). */
+export const SEED_PAY_BD = 400;
+export const SEED_PAY_INTERVAL_MIN = 10;
+/** Доля SEED-заработка в рыночной стоимости игрока. */
+export const SEED_VALUE_RATIO = 0.5;
 
 /**
  * Оценочная стоимость игрока.
  *
  *   20 000 (старт любого игрока)
  * + весь гринд B$, который игрок принёс в казну (все катки)
- *
- * Больше ничего в формулу не входит.
+ * + 50% от B$, заработанных на SEED
  */
 export function roundGrindBonus(grindBroughtBd: number): number {
   // Раньше округляли до 1 000; теперь в стоимость входит полный гринд.
   return Math.max(0, Math.round(Number(grindBroughtBd) || 0));
+}
+
+export function roundSeedValueBonus(seedEarnedBd: number): number {
+  return Math.max(
+    0,
+    Math.floor((Number(seedEarnedBd) || 0) * SEED_VALUE_RATIO),
+  );
 }
 
 export function estimatePlayerPrice(stats: Partial<PlayerPriceStats> & {
@@ -97,7 +114,8 @@ export function estimatePlayerPrice(stats: Partial<PlayerPriceStats> & {
   sri?: number | null;
 } = {}): number {
   const grind = roundGrindBonus(Number(stats.grindBroughtBd) || 0);
-  return ESTIMATE_BASE + grind;
+  const seed = roundSeedValueBonus(Number(stats.seedBroughtBd) || 0);
+  return ESTIMATE_BASE + grind + seed;
 }
 
 /** Тарифы гринда → казна фракции. Линейно, без потолка за катку. (×2 с 27.11.2026) */

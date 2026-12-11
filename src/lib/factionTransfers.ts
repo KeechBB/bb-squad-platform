@@ -19,6 +19,7 @@ import { nickCompact } from "@/lib/nickIdentity";
 import { isPlainAngelLabel } from "@/lib/nickCollisions";
 import { normalizeSteamId } from "@/lib/squadSessions";
 import { loadUploadedTrainingSlices } from "@/lib/uploadedMatchWindows";
+import { memoTtl } from "@/lib/memoTtl";
 
 /** Канон-кит SL в SquadRoleEvent.kit */
 const GRIND_SL_KIT = "Командир отряда";
@@ -778,6 +779,10 @@ export type GrindMatchSummary = {
 
 /** Тренировки с гриндаом: дата / время / карта + заработок всех фракций (убыв.). */
 export async function loadGrindMatchSummaries(): Promise<GrindMatchSummary[]> {
+  return memoTtl("grind-match-summaries-v1", 120_000, loadGrindMatchSummariesUncached);
+}
+
+async function loadGrindMatchSummariesUncached(): Promise<GrindMatchSummary[]> {
   const [entries, factions] = await Promise.all([
     prisma.factionLedgerEntry.findMany({
       where: { kind: "grind", matchId: { not: null }, amount: { gt: 0 } },
@@ -925,6 +930,10 @@ export type GrindPlayerSummary = {
 
 /** Игроки с гриндом: ник / фракция / всего / игр / среднее за катку (убыв. по сумме). */
 export async function loadGrindPlayerSummaries(): Promise<GrindPlayerSummary[]> {
+  return memoTtl("grind-player-summaries-v1", 120_000, loadGrindPlayerSummariesUncached);
+}
+
+async function loadGrindPlayerSummariesUncached(): Promise<GrindPlayerSummary[]> {
   const entries = await prisma.factionLedgerEntry.findMany({
     where: { kind: "grind", userId: { not: null }, amount: { gt: 0 } },
     select: { userId: true, amount: true, matchId: true },
@@ -1041,34 +1050,81 @@ function matchYmdFromCanon(m: {
   return `${y}-${pad2Ymd(mo)}-${pad2Ymd(d)}`;
 }
 
+type PriceStatsCacheHit = { at: number; stats: PlayerPriceStats };
+const PRICE_STATS_TTL_MS = 60_000;
+const priceStatsMem = new Map<string, PriceStatsCacheHit>();
+
+function emptyPriceStats(): PlayerPriceStats {
+  return {
+    trainDays14: 0,
+    matches30: 0,
+    kills30: 0,
+    deaths30: 0,
+    res30: 0,
+    nok30: 0,
+    lastSeenDaysAgo: null,
+    grindBroughtBd: 0,
+    grindAvgPerMatchBd: 0,
+    seedBroughtBd: 0,
+  };
+}
+
 /**
  * Стата для оценочной стоимости / аналитики трансфера.
  * Источник правды по TR = CanonMatchPlayer (как гринд), не залипший ProfileMatchLine.
+ * Per-user TTL cache: transfers route often asks members then offers (overlap).
  */
 export async function loadPlayerPriceStats(
   userIds: string[],
 ): Promise<Map<string, PlayerPriceStats>> {
   const out = new Map<string, PlayerPriceStats>();
   const uniq = [...new Set(userIds.filter(Boolean))];
+  const now = Date.now();
+  const missing: string[] = [];
   for (const id of uniq) {
-    out.set(id, {
-      trainDays14: 0,
-      matches30: 0,
-      kills30: 0,
-      deaths30: 0,
-      res30: 0,
-      nok30: 0,
-      lastSeenDaysAgo: null,
-      grindBroughtBd: 0,
-      grindAvgPerMatchBd: 0,
-    });
+    const hit = priceStatsMem.get(id);
+    if (hit && now - hit.at < PRICE_STATS_TTL_MS) {
+      out.set(id, hit.stats);
+    } else {
+      missing.push(id);
+      out.set(id, emptyPriceStats());
+    }
+  }
+  if (!missing.length) return out;
+
+  const loaded = await loadPlayerPriceStatsUncached(missing);
+  for (const [id, stats] of loaded) {
+    priceStatsMem.set(id, { at: now, stats });
+    out.set(id, stats);
+  }
+  if (priceStatsMem.size > 2000) {
+    for (const [id, hit] of priceStatsMem) {
+      if (now - hit.at >= PRICE_STATS_TTL_MS) priceStatsMem.delete(id);
+    }
+  }
+  return out;
+}
+
+async function loadPlayerPriceStatsUncached(
+  uniq: string[],
+): Promise<Map<string, PlayerPriceStats>> {
+  const out = new Map<string, PlayerPriceStats>();
+  for (const id of uniq) {
+    out.set(id, emptyPriceStats());
   }
   if (!uniq.length) return out;
 
   const now = Date.now();
   const users = await prisma.user.findMany({
     where: { id: { in: uniq } },
-    select: { id: true, nick: true, steamName: true, steamId: true, lastSeenAt: true },
+    select: {
+      id: true,
+      nick: true,
+      steamName: true,
+      steamId: true,
+      lastSeenAt: true,
+      seedEarnedBd: true,
+    },
   });
 
   // Сколько B$ игрок принёс гриндаом в казны (все проводки grind по userId).
@@ -1091,6 +1147,7 @@ export async function loadPlayerPriceStats(
   const steamToUser = new Map<string, string>();
   for (const u of users) {
     const row = out.get(u.id)!;
+    row.seedBroughtBd = Math.max(0, u.seedEarnedBd || 0);
     if (u.lastSeenAt) {
       row.lastSeenDaysAgo = Math.floor((now - u.lastSeenAt.getTime()) / 86_400_000);
     }
@@ -1202,6 +1259,7 @@ export function estimateWithKit(
       lastSeenDaysAgo: null,
       grindBroughtBd: 0,
       grindAvgPerMatchBd: 0,
+      seedBroughtBd: 0,
     }),
     kitKey,
     scarcityLevel: scarcityLevel ?? stats?.scarcityLevel,

@@ -83,6 +83,10 @@ model User {
   bbCoins         Int      @default(0)
   /// Личный баланс Черничных Долларов (подарки из казны главы/зама и т.п.)
   blueberryBalance Int     @default(0)
+  /// Сумма B$, заработанная на режиме SEED (паблик PB1/PB2). Рейтинг сидеров.
+  seedEarnedBd    Int      @default(0)
+  /// Минуты на SEED (тиком по 10 мин вместе с выплатой).
+  seedMinutes     Int      @default(0)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
   /// Последняя активность на сайте (heartbeat из браузера)

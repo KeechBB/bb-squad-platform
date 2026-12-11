@@ -1136,7 +1136,7 @@ export async function getSelfListStatus(userId: string | null): Promise<{
     select: {
       factionId: true,
       faction: { select: { id: true, name: true, slug: true } },
-      user: { select: { blueberryBalance: true } },
+      user: { select: { blueberryBalance: true, seedEarnedBd: true } },
     },
   });
   if (!member) return null;
@@ -1155,7 +1155,10 @@ export async function getSelfListStatus(userId: string | null): Promise<{
   ]);
 
   const grindBroughtBd = Math.max(0, Math.round(grindRows[0]?._sum.amount || 0));
-  const marketBd = estimatePlayerPrice({ grindBroughtBd });
+  const marketBd = estimatePlayerPrice({
+    grindBroughtBd,
+    seedBroughtBd: Math.max(0, member.user.seedEarnedBd || 0),
+  });
   const personalBd = Math.max(0, member.user.blueberryBalance || 0);
   let contractPayload: { factionName: string; endsAt: string } | null = null;
   if (contract) {
@@ -1222,6 +1225,7 @@ export async function openSelfListAuction(opts: {
           steamName: true,
           steamId: true,
           blueberryBalance: true,
+          seedEarnedBd: true,
         },
       },
       faction: { select: { id: true, name: true, clanId: true } },
@@ -1258,7 +1262,10 @@ export async function openSelfListAuction(opts: {
     _sum: { amount: true },
   });
   const grindBroughtBd = Math.max(0, Math.round(grindRows[0]?._sum.amount || 0));
-  const minBidBd = estimatePlayerPrice({ grindBroughtBd });
+  const minBidBd = estimatePlayerPrice({
+    grindBroughtBd,
+    seedBroughtBd: Math.max(0, member.user.seedEarnedBd || 0),
+  });
   const personal = Math.max(0, member.user.blueberryBalance || 0);
   if (personal < minBidBd) return { ok: false, error: "balance_low" };
 
@@ -1372,6 +1379,7 @@ export async function openFactionListAuction(opts: {
           name: true,
           steamName: true,
           steamId: true,
+          seedEarnedBd: true,
         },
       },
       faction: { select: { id: true, name: true, clanId: true } },
@@ -1449,7 +1457,10 @@ export async function openFactionListAuction(opts: {
     _sum: { amount: true },
   });
   const grindBroughtBd = Math.max(0, Math.round(grindRows[0]?._sum.amount || 0));
-  const marketBd = estimatePlayerPrice({ grindBroughtBd });
+  const marketBd = estimatePlayerPrice({
+    grindBroughtBd,
+    seedBroughtBd: Math.max(0, member.user.seedEarnedBd || 0),
+  });
   if (ask < marketBd) {
     return { ok: false, error: "below_market", marketBd };
   }

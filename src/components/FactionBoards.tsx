@@ -1138,7 +1138,7 @@ export function FactionRaceBoard({ slug, loadKey }: { slug: string; loadKey: num
               {fmtBd(penalty.amount)} / {fmtBd(penalty.goal)}
             </mark>
             . Выберите участника — он уйдёт на аукцион по рыночной цене (
-            <mark className="faction-guide-hi">20 000 + весь гринд</mark>
+            <mark className="faction-guide-hi">20 000 + весь гринд + 50% SEED</mark>
             ). Другие фракции будут торговаться. Если не выберете до конца отсрочки
             {penalty.graceEndsAt
               ? ` (${new Date(penalty.graceEndsAt).toLocaleString("ru-RU")})`
@@ -1561,7 +1561,7 @@ export function FactionRaceBoard({ slug, loadKey }: { slug: string; loadKey: num
           </li>
           <li>
             Цена лота — рыночная:{" "}
-            <mark className="faction-guide-hi">20 000 + весь гринд</mark> игрока.
+            <mark className="faction-guide-hi">20 000 + весь гринд + 50% SEED</mark> игрока.
             Выбор — в <strong>Трансферах</strong> и здесь на Гонке. Явка &lt;2 TR/нед —
             нельзя (модалка про онлайн).
           </li>
