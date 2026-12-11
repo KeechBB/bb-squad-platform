@@ -410,19 +410,10 @@ export async function settleNightBetWindow(
             ? `Возврат ставки ${pay.toLocaleString("ru-RU")} ${BD_MARK} (ночь ${bounds.id})`
             : `Выигрыш ставки ${pay.toLocaleString("ru-RU")} ${BD_MARK} (ночь ${bounds.id})`;
         if (b.isPersonal || !b.fromFactionId) {
-          // Keech: безлимит, кошелёк не трогаем. Остальные личные — на User.blueberryBalance.
-          const placer = await tx.user.findUnique({
+          await tx.user.update({
             where: { id: b.placedByUserId },
-            select: { steamId: true },
+            data: { blueberryBalance: { increment: pay } },
           });
-          if (placer?.steamId && isBuiltinSuperAdmin(placer.steamId)) {
-            // no-op
-          } else {
-            await tx.user.update({
-              where: { id: b.placedByUserId },
-              data: { blueberryBalance: { increment: pay } },
-            });
-          }
         } else {
           await tx.factionLedgerEntry.create({
             data: {
@@ -1094,7 +1085,7 @@ export async function nightBetWinsHistory(): Promise<NightHistoryItem[]> {
 /**
  * Поставить / додеп.
  * source=treasury — глава/зам из казны.
- * source=personal — любой участник с личного B$ (Keech — безлимит).
+ * source=personal — любой участник с личного B$ (включая Keech).
  * Отмена запрещена; додеп до 21:30.
  */
 export async function placeNightBet(opts: {
@@ -1113,26 +1104,27 @@ export async function placeNightBet(opts: {
   );
 
   let seat: string | null = null;
+  const mem = await prisma.factionMember.findUnique({
+    where: { userId: opts.actorUserId },
+    select: { factionId: true, seat: true },
+  });
   if (!keech) {
-    const mem = await prisma.factionMember.findUnique({
-      where: { userId: opts.actorUserId },
-      select: { factionId: true, seat: true },
-    });
     if (!mem || mem.factionId !== opts.fromFactionId) {
       return { ok: false, error: "not_member" };
     }
     seat = mem.seat;
+  } else if (mem && mem.factionId === opts.fromFactionId) {
+    seat = mem.seat;
   }
 
+  const staffSeat = seat === "LEADER" || seat === "DEPUTY";
   const wantPersonal =
-    keech ||
     opts.source === "personal" ||
-    (opts.source !== "treasury" && seat === "MEMBER");
-  const usePersonal = wantPersonal;
-  if (!usePersonal) {
-    if (seat !== "LEADER" && seat !== "DEPUTY" && !keech) {
-      return { ok: false, error: "forbidden_seat" };
-    }
+    opts.source !== "treasury" ||
+    !staffSeat;
+  const usePersonal = wantPersonal || !staffSeat;
+  if (!usePersonal && !staffSeat) {
+    return { ok: false, error: "forbidden_seat" };
   }
 
   const bounds = nightBetWindowAt();
@@ -1187,27 +1179,7 @@ export async function placeNightBet(opts: {
 
   try {
     await prisma.$transaction(async (tx) => {
-      if (keech) {
-        // Безлимит: только учёт ставки в пуле, без списания кошелька.
-        if (mode === "topup" && existing) {
-          await tx.factionNightBet.update({
-            where: { id: existing.id },
-            data: { amount: existing.amount + amount },
-          });
-        } else {
-          await tx.factionNightBet.create({
-            data: {
-              windowId: bounds.id,
-              fromFactionId: null,
-              pickFactionId: opts.pickFactionId,
-              amount,
-              placedByUserId: opts.actorUserId,
-              isPersonal: true,
-              status: "pending",
-            },
-          });
-        }
-      } else if (usePersonal) {
+      if (usePersonal) {
         const u = await tx.user.findUnique({
           where: { id: opts.actorUserId },
           select: { blueberryBalance: true },
