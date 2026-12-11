@@ -2,8 +2,11 @@
 
 import { useEffect, useState } from "react";
 
+type FruitKey = "PB1" | "PB2";
+
 type FruitStatus = {
   ok: boolean;
+  key?: FruitKey;
   map: string;
   mode: string | null;
   players: number;
@@ -31,6 +34,11 @@ const EMPTY: FruitStatus = {
   live: false,
   error: null,
 };
+
+const TABS: { key: FruitKey; num: "1" | "2"; label: string }[] = [
+  { key: "PB1", num: "1", label: "Фруктовый сад #1" },
+  { key: "PB2", num: "2", label: "Фруктовый сад #2" },
+];
 
 function formatRound(status: FruitStatus): string {
   if (status.matchState && status.matchState !== "InProgress") {
@@ -95,6 +103,7 @@ function Ring({
 }
 
 export function HomeFruitGardenOnline() {
+  const [tab, setTab] = useState<FruitKey>("PB1");
   const [status, setStatus] = useState<FruitStatus>(EMPTY);
 
   useEffect(() => {
@@ -103,12 +112,16 @@ export function HomeFruitGardenOnline() {
 
     const load = async () => {
       try {
-        const res = await fetch("/api/public/fruit-garden", { cache: "no-store" });
+        const res = await fetch(
+          `/api/public/fruit-garden?key=${encodeURIComponent(tab)}`,
+          { cache: "no-store" }
+        );
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = (await res.json()) as FruitStatus;
         if (!alive) return;
         setStatus({
           ok: Boolean(data.ok),
+          key: data.key === "PB2" ? "PB2" : "PB1",
           map: String(data.map || "—"),
           mode: data.mode ? String(data.mode) : null,
           players: Math.max(0, Number(data.players) || 0),
@@ -141,16 +154,18 @@ export function HomeFruitGardenOnline() {
       }
     };
 
+    setStatus(EMPTY);
     void load();
     return () => {
       alive = false;
       if (timer) clearTimeout(timer);
     };
-  }, []);
+  }, [tab]);
 
   const mapLabel = status.mode
     ? `${status.map} · ${status.mode}`
     : status.map;
+  const activeTab = TABS.find((t) => t.key === tab) || TABS[0];
 
   return (
     <section
@@ -168,11 +183,35 @@ export function HomeFruitGardenOnline() {
       </div>
 
       <header className="home-fruit-online-head">
-        <p className="home-fruit-online-kicker">
-          <i className={status.live ? "is-live" : ""} />
-          Фруктовый сад
-        </p>
-        <h2>Онлайн сервера</h2>
+        <div className="home-fruit-online-kicker-row">
+          <p className="home-fruit-online-kicker">
+            <i className={status.live ? "is-live" : ""} />
+            Фруктовый сад
+          </p>
+          <div
+            className="home-fruit-tabs"
+            role="tablist"
+            aria-label="Сервер Фруктового сада"
+          >
+            {TABS.map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                role="tab"
+                aria-selected={tab === t.key}
+                aria-label={t.label}
+                title={t.label}
+                className={`home-fruit-tab is-n${t.num}${
+                  tab === t.key ? " is-on" : ""
+                }`}
+                onClick={() => setTab(t.key)}
+              >
+                {t.num}
+              </button>
+            ))}
+          </div>
+        </div>
+        <h2>Онлайн сервера · #{activeTab.num}</h2>
       </header>
 
       <div className="home-fruit-online-body">

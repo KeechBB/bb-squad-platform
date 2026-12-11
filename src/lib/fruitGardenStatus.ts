@@ -2,9 +2,11 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { runPanelka, type PanelkaServer } from "@/lib/panelkaRcon";
 
+export type FruitGardenKey = "PB1" | "PB2";
+
 export type FruitGardenStatus = {
   ok: boolean;
-  key: "PB1";
+  key: FruitGardenKey;
   name: string;
   map: string;
   layer: string;
@@ -21,13 +23,23 @@ export type FruitGardenStatus = {
   error: string | null;
 };
 
-const CACHE_PATH = path.join(
-  process.cwd(),
-  "data",
-  "cache",
-  "fruit-garden-status.json"
-);
+const CACHE_DIR = path.join(process.cwd(), "data", "cache");
 const CACHE_TTL_MS = 8_000;
+
+function cachePath(key: FruitGardenKey): string {
+  return path.join(
+    CACHE_DIR,
+    key === "PB1" ? "fruit-garden-status.json" : "fruit-garden-status-pb2.json"
+  );
+}
+
+export function parseFruitGardenKey(raw: string | null | undefined): FruitGardenKey {
+  const k = String(raw || "")
+    .trim()
+    .toUpperCase();
+  if (k === "PB2" || k === "2" || k === "TPUB2") return "PB2";
+  return "PB1";
+}
 
 function layerMode(layer: string): string | null {
   const l = String(layer || "").toLowerCase();
@@ -41,7 +53,14 @@ function layerMode(layer: string): string | null {
   return null;
 }
 
-function normalize(row: PanelkaServer | null | undefined): FruitGardenStatus {
+function defaultName(key: FruitGardenKey): string {
+  return key === "PB2" ? "Фруктовый сад #2" : "Фруктовый сад";
+}
+
+function normalize(
+  key: FruitGardenKey,
+  row: PanelkaServer | null | undefined
+): FruitGardenStatus {
   const players = Math.max(0, Number(row?.players) || 0);
   const maxPlayers = Math.max(1, Number(row?.maxPlayers) || 100);
   const queue = Math.max(0, Number(row?.queue) || 0);
@@ -54,8 +73,8 @@ function normalize(row: PanelkaServer | null | undefined): FruitGardenStatus {
   const err = row?.error ? String(row.error) : null;
   return {
     ok: !err,
-    key: "PB1",
-    name: String(row?.name || "Фруктовый сад").trim() || "Фруктовый сад",
+    key,
+    name: String(row?.name || defaultName(key)).trim() || defaultName(key),
     map,
     layer,
     mode: layerMode(layer),
@@ -72,13 +91,13 @@ function normalize(row: PanelkaServer | null | undefined): FruitGardenStatus {
   };
 }
 
-async function readCache(): Promise<FruitGardenStatus | null> {
+async function readCache(key: FruitGardenKey): Promise<FruitGardenStatus | null> {
   try {
-    const raw = await fs.readFile(CACHE_PATH, "utf8");
+    const raw = await fs.readFile(cachePath(key), "utf8");
     const data = JSON.parse(raw) as FruitGardenStatus & { cachedAt?: number };
     const age = Date.now() - Number(data.cachedAt || 0);
     if (!Number.isFinite(age) || age > CACHE_TTL_MS) return null;
-    if (!data || data.key !== "PB1") return null;
+    if (!data || data.key !== key) return null;
     return data;
   } catch {
     return null;
@@ -87,46 +106,48 @@ async function readCache(): Promise<FruitGardenStatus | null> {
 
 async function writeCache(data: FruitGardenStatus): Promise<void> {
   try {
-    await fs.mkdir(path.dirname(CACHE_PATH), { recursive: true });
-    const tmp = `${CACHE_PATH}.${process.pid}.tmp`;
+    await fs.mkdir(CACHE_DIR, { recursive: true });
+    const file = cachePath(data.key);
+    const tmp = `${file}.${process.pid}.tmp`;
     await fs.writeFile(
       tmp,
       JSON.stringify({ ...data, cachedAt: Date.now() }),
       "utf8"
     );
-    await fs.rename(tmp, CACHE_PATH);
+    await fs.rename(tmp, file);
   } catch {
     /* ignore cache write */
   }
 }
 
 export async function getFruitGardenStatus(
-  opts?: { force?: boolean }
+  opts?: { force?: boolean; key?: FruitGardenKey | string | null }
 ): Promise<FruitGardenStatus> {
+  const key = parseFruitGardenKey(opts?.key);
   if (!opts?.force) {
-    const cached = await readCache();
+    const cached = await readCache(key);
     if (cached) return cached;
   }
   try {
-    const data = (await runPanelka(["status", "PB1"], 25000)) as {
+    const data = (await runPanelka(["status", key], 25000)) as {
       ok?: boolean;
       servers?: PanelkaServer[];
     };
     const row = Array.isArray(data?.servers) ? data.servers[0] : null;
-    const status = normalize(row);
+    const status = normalize(key, row);
     await writeCache(status);
     return status;
   } catch (e) {
-    const cached = await readCache();
+    const cached = await readCache(key);
     if (cached) {
       return {
         ...cached,
         error: cached.error || (e instanceof Error ? e.message : "нет ответа"),
       };
     }
-    return normalize({
-      key: "PB1",
-      name: "Фруктовый сад",
+    return normalize(key, {
+      key,
+      name: defaultName(key),
       map: "нет ответа",
       layer: "",
       players: 0,
