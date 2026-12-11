@@ -1617,6 +1617,8 @@ def migrate_vip_scopes(scope_map=None, default_scope="pb1"):
     rows = _vip_store_load()
     changed = 0
     out_rows = []
+    both_ids = set()
+    all_store_ids = set()
     for row in rows:
         sid = str(row.get("steamId") or "")
         if not re.fullmatch(r"7656\d{13}", sid):
@@ -1632,6 +1634,9 @@ def migrate_vip_scopes(scope_map=None, default_scope="pb1"):
         if old_scope != new_scope:
             changed += 1
         out_rows.append(row)
+        all_store_ids.add(sid)
+        if new_scope == "both":
+            both_ids.add(sid)
         new_line = _vip_line(
             sid,
             str(row.get("byNick") or ""),
@@ -1641,12 +1646,65 @@ def migrate_vip_scopes(scope_map=None, default_scope="pb1"):
             new_scope,
         )
         _vip_apply_to_scope_files(sid, new_line, new_scope)
+    # Also honour scope_map ids not yet in store (BB/HIVE members with cfg-only VIP)
+    for sid, raw_scope in scope_map.items():
+        sid = str(sid or "")
+        if not re.fullmatch(r"7656\d{13}", sid):
+            continue
+        if _norm_vip_scope(raw_scope) == "both":
+            both_ids.add(sid)
     _vip_store_save(out_rows)
+    # Ensure both-scope lines exist on PB2 (incl. cfg-only BB/HIVE), strip the rest
+    pb1_vip = {}
+    for line in _vip_read_lines(ADMINS_PB1_CFG):
+        m = re.match(r"Admin=(7656\d+)\s*:\s*" + VIP_GROUP + r"\b", line.strip(), re.I)
+        if m:
+            pb1_vip[m.group(1)] = line
+    stripped_pb2 = 0
+    pb2_lines = _vip_read_lines(ADMINS_PB2_CFG)
+    kept_pb2 = []
+    present_pb2 = set()
+    for line in pb2_lines:
+        m = re.match(r"Admin=(7656\d+)\s*:\s*" + VIP_GROUP + r"\b", line.strip(), re.I)
+        if m:
+            sid = m.group(1)
+            if sid not in both_ids:
+                stripped_pb2 += 1
+                continue
+            present_pb2.add(sid)
+        kept_pb2.append(line)
+    added_pb2 = 0
+    insert_at = None
+    last_group = 0
+    for i, line in enumerate(kept_pb2):
+        s = line.strip()
+        if s.startswith("Group="):
+            last_group = i
+        if re.match(r"Admin=7656\d+\s*:\s*" + VIP_GROUP + r"\b", s, re.I):
+            insert_at = i + 1
+    if insert_at is None:
+        insert_at = last_group + 1
+    for sid in sorted(both_ids):
+        if sid in present_pb2:
+            continue
+        src = pb1_vip.get(sid)
+        if not src:
+            continue
+        if "scope=pb1" in src:
+            src = src.replace("scope=pb1", "scope=both")
+        kept_pb2.insert(insert_at, src)
+        insert_at += 1
+        added_pb2 += 1
+    if stripped_pb2 or added_pb2:
+        _vip_write_lines(ADMINS_PB2_CFG, kept_pb2)
     reload = _vip_reload("both")
     return {
         "ok": True,
         "count": len(out_rows),
         "changed": changed,
+        "both": len(both_ids),
+        "strippedPb2": stripped_pb2,
+        "addedPb2": added_pb2,
         "defaultScope": default_s,
         "reloaded": reload,
         "split": True,
