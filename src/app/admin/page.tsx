@@ -9,6 +9,7 @@ import {
   isAdmin,
   isBuiltinSuperAdmin,
   isPublicPanelRole,
+  isTrainingPanelRole,
   syncBuiltinAdmins,
   type AppRole,
 } from "@/lib/admin";
@@ -31,10 +32,12 @@ export default async function AdminPage() {
 
   const actorRole = (await getUserRole(session.user.steamId)) || "USER";
   const publicLimited = isPublicPanelRole(actorRole);
+  const trainingLimited = isTrainingPanelRole(actorRole);
   const roleOptions = assignableRoles(actorRole);
-  const showSiteVisits = canViewSiteVisits(actorRole);
+  const showSiteVisits = canViewSiteVisits(actorRole) && !trainingLimited;
   const showMail = canSendAdminMail(actorRole);
   const showReserve = showMail;
+  const showSeedVipLog = showMail;
   const showServers = canAccessPanelka(actorRole);
   const showTransfers = isBuiltinSuperAdmin(session.user.steamId);
 
@@ -89,9 +92,11 @@ export default async function AdminPage() {
       showSiteVisits={showSiteVisits}
       showReserve={showReserve}
       showMail={showMail}
+      showSeedVipLog={showSeedVipLog}
       showServers={showServers}
       showTransfers={showTransfers}
       publicLimited={publicLimited}
+      trainingLimited={trainingLimited}
     />
   );
 }

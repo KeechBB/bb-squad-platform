@@ -19,6 +19,7 @@ import { AdminMailPanel } from "@/components/AdminMailPanel";
 import { AdminMarketLogPanel } from "@/components/AdminMarketLogPanel";
 import { AdminFxLogPanel } from "@/components/AdminFxLogPanel";
 import { AdminCasesLogPanel } from "@/components/AdminCasesLogPanel";
+import { AdminSeedVipLogPanel } from "@/components/AdminSeedVipLogPanel";
 import { AdminBdTransferLogPanel } from "@/components/AdminBdTransferLogPanel";
 import { AdminTransfersPanel } from "@/components/AdminTransfersPanel";
 import { AdminModLogPanel } from "@/components/AdminModLogPanel";
@@ -41,12 +42,16 @@ type Props = {
   showReserve: boolean;
   /** Письмо — Keech / Зам / HR */
   showMail: boolean;
+  /** Лог VIP за SEED — Keech / Зам / HR */
+  showSeedVipLog: boolean;
   /** Серверы (panelka) */
   showServers: boolean;
   /** Трансферы фракций — только Keech (builtin super) */
   showTransfers: boolean;
   /** Админ/мод паблика: только users / journal / servers / visits / load / modlog */
   publicLimited?: boolean;
+  /** Модератор тренировочных: только серверы TR2–TR5 + лог/камеры TR */
+  trainingLimited?: boolean;
 };
 
 type Tab =
@@ -62,6 +67,7 @@ type Tab =
   | "market"
   | "fx"
   | "cases"
+  | "seedvip"
   | "bdlog"
   | "transfers"
   | "modlog"
@@ -98,6 +104,8 @@ const TAB_LEAD: Record<Tab, string> = {
   fx: "Лог обмена валюты: кто менял BBC ↔ B$, когда, сколько и по какому курсу.",
   cases:
     "Лог кейсов Сада: открытия, списания BBC/$, дроп и оценка продажи с площадки.",
+  seedvip:
+    "Покупки VIP за SEED: ник, фракция, порог, сервер (PB1/PB2) и срок. Keech / Зам / HR.",
   bdlog:
     "Лог переводов B$: игрок→игрок, взносы/выводы казны, подарки. Поиск по нику, сортировка по дате, по 50 строк.",
   transfers:
@@ -117,7 +125,7 @@ const TAB_LEAD: Record<Tab, string> = {
   analytics:
     "Аналитика PB1: онлайн по часам, уникальные и новые Steam ID, средний подъём сервера.",
   clanvip:
-    "Вип для кланов: кому главе/заму можно выдавать QueuePriority с сайта. Вкл/выкл по каждому клану.",
+    "Вип для кланов: кому главе/заму можно выдавать QueuePriority с сайта. BB и HIVE — на все сервера, остальные — только PB1.",
 };
 
 const PUBLIC_TABS: Tab[] = [
@@ -134,6 +142,8 @@ const PUBLIC_TABS: Tab[] = [
   "analytics",
 ];
 
+const TRAINING_TABS: Tab[] = ["modlog", "cameras"];
+
 const SERVER_TABS: Tab[] = [
   "vips",
   "cameras",
@@ -146,6 +156,7 @@ const SERVER_TABS: Tab[] = [
 const LOG_TABS: Tab[] = [
   "factions",
   "cases",
+  "seedvip",
   "updates",
   "tournaments",
   "market",
@@ -159,10 +170,16 @@ function readTab(
   allowReserve: boolean,
   allowTransfers: boolean,
   allowMail: boolean,
-  publicLimited: boolean
+  allowSeedVipLog: boolean,
+  publicLimited: boolean,
+  trainingLimited: boolean
 ): Tab {
-  if (typeof window === "undefined") return "users";
+  if (typeof window === "undefined") return trainingLimited ? "modlog" : "users";
   const t = new URLSearchParams(window.location.search).get("tab");
+  if (trainingLimited) {
+    if (t === "modlog" || t === "cameras") return t;
+    return "modlog";
+  }
   if (publicLimited) {
     if (
       t === "journal" ||
@@ -202,6 +219,7 @@ function readTab(
   )
     return t;
   if (t === "tiers") return "factions";
+  if (t === "seedvip" && allowSeedVipLog) return "seedvip";
   if (t === "mail" && allowMail) return "mail";
   if (t === "visits" && allowVisits) return "visits";
   if (t === "reserve" && allowReserve) return "reserve";
@@ -342,22 +360,45 @@ export function AdminShell({
   showSiteVisits,
   showReserve,
   showMail,
+  showSeedVipLog,
   showServers,
   showTransfers,
   publicLimited = false,
+  trainingLimited = false,
 }: Props) {
-  const [tab, setTab] = useState<Tab>("users");
+  const staffLimited = publicLimited || trainingLimited;
+  const [tab, setTab] = useState<Tab>(trainingLimited ? "modlog" : "users");
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
     setTab(
-      readTab(showSiteVisits, showReserve, showTransfers, showMail, publicLimited)
+      readTab(
+        showSiteVisits,
+        showReserve,
+        showTransfers,
+        showMail,
+        showSeedVipLog,
+        publicLimited,
+        trainingLimited
+      )
     );
     setHydrated(true);
-  }, [showSiteVisits, showReserve, showTransfers, showMail, publicLimited]);
+  }, [
+    showSiteVisits,
+    showReserve,
+    showTransfers,
+    showMail,
+    showSeedVipLog,
+    publicLimited,
+    trainingLimited,
+  ]);
 
   useEffect(() => {
     if (!hydrated) return;
+    if (trainingLimited && !TRAINING_TABS.includes(tab)) {
+      setTab("modlog");
+      return;
+    }
     if (publicLimited && !PUBLIC_TABS.includes(tab)) {
       setTab("users");
       return;
@@ -378,6 +419,10 @@ export function AdminShell({
       setTab("users");
       return;
     }
+    if (tab === "seedvip" && !showSeedVipLog) {
+      setTab("users");
+      return;
+    }
     const url = new URL(window.location.href);
     url.searchParams.set("tab", tab);
     window.history.replaceState(
@@ -392,26 +437,37 @@ export function AdminShell({
     showReserve,
     showTransfers,
     showMail,
+    showSeedVipLog,
     publicLimited,
+    trainingLimited,
   ]);
 
   const serversItems: MenuItem[] = showServers
-    ? [
-        { kind: "tab", tab: "vips", label: "Випки с паблика" },
-        { kind: "tab", tab: "cameras", label: "Камеры (лог)" },
-        { kind: "tab", tab: "modlog", label: "Лог модерации" },
-        { kind: "tab", tab: "automod", label: "Глаз бога" },
-        { kind: "tab", tab: "reports", label: "Жалобы" },
-        { kind: "link", href: "/admin/panelka", label: "Серверы" },
-        { kind: "tab", tab: "serverbans", label: "Баны серверов" },
-        { kind: "tab", tab: "analytics", label: "Аналитика" },
-      ]
+    ? trainingLimited
+      ? [
+          { kind: "link", href: "/admin/panelka", label: "Серверы TR2–TR5" },
+          { kind: "tab", tab: "modlog", label: "Лог модерации" },
+          { kind: "tab", tab: "cameras", label: "Камеры (TR)" },
+        ]
+      : [
+          { kind: "tab", tab: "vips", label: "Випки с паблика" },
+          { kind: "tab", tab: "cameras", label: "Камеры (лог)" },
+          { kind: "tab", tab: "modlog", label: "Лог модерации" },
+          { kind: "tab", tab: "automod", label: "Глаз бога" },
+          { kind: "tab", tab: "reports", label: "Жалобы" },
+          { kind: "link", href: "/admin/panelka", label: "Серверы" },
+          { kind: "tab", tab: "serverbans", label: "Баны серверов" },
+          { kind: "tab", tab: "analytics", label: "Аналитика" },
+        ]
     : [];
 
-  const logsItems: MenuItem[] = !publicLimited
+  const logsItems: MenuItem[] = !staffLimited
     ? [
         { kind: "tab", tab: "factions", label: "Лог фракций" },
         { kind: "tab", tab: "cases", label: "Лог кейсов" },
+        ...(showSeedVipLog
+          ? ([{ kind: "tab", tab: "seedvip", label: "Лог VIP за SEED" }] as MenuItem[])
+          : []),
         { kind: "tab", tab: "updates", label: "Лог обновлений" },
         { kind: "tab", tab: "tournaments", label: "Лог турниров" },
         { kind: "tab", tab: "market", label: "Лог магазина" },
@@ -420,21 +476,23 @@ export function AdminShell({
       ]
     : [];
 
-  const manageItems: MenuItem[] = [
-    { kind: "tab", tab: "load", label: "Нагрузка" },
-    ...(showSiteVisits
-      ? ([{ kind: "tab", tab: "visits", label: "Заходы на сайт" }] as MenuItem[])
-      : []),
-    ...(!publicLimited && showMail
-      ? ([{ kind: "tab", tab: "mail", label: "Письмо" }] as MenuItem[])
-      : []),
-    ...(showReserve
-      ? ([{ kind: "tab", tab: "reserve", label: "Резерв" }] as MenuItem[])
-      : []),
-    ...(!publicLimited
-      ? ([{ kind: "tab", tab: "clanvip", label: "Вип для кланов" }] as MenuItem[])
-      : []),
-  ];
+  const manageItems: MenuItem[] = trainingLimited
+    ? []
+    : [
+        { kind: "tab", tab: "load", label: "Нагрузка" },
+        ...(showSiteVisits
+          ? ([{ kind: "tab", tab: "visits", label: "Заходы на сайт" }] as MenuItem[])
+          : []),
+        ...(!staffLimited && showMail
+          ? ([{ kind: "tab", tab: "mail", label: "Письмо" }] as MenuItem[])
+          : []),
+        ...(showReserve
+          ? ([{ kind: "tab", tab: "reserve", label: "Резерв" }] as MenuItem[])
+          : []),
+        ...(!staffLimited
+          ? ([{ kind: "tab", tab: "clanvip", label: "Вип для кланов" }] as MenuItem[])
+          : []),
+      ];
 
   const activeGroup: "servers" | "logs" | "manage" | null = SERVER_TABS.includes(tab)
     ? "servers"
@@ -454,7 +512,7 @@ export function AdminShell({
           : [];
 
   let content: ReactNode = null;
-  if (tab === "users") {
+  if (tab === "users" && !trainingLimited) {
     content = (
       <AdminUsersTable
         initialUsers={users}
@@ -462,11 +520,11 @@ export function AdminShell({
         actorRole={actorRole}
       />
     );
-  } else if (!publicLimited && tab === "reserve" && showReserve) {
+  } else if (!staffLimited && tab === "reserve" && showReserve) {
     content = <AdminReservePanel />;
-  } else if (tab === "journal") {
+  } else if (tab === "journal" && !trainingLimited) {
     content = <AdminJournalPanel />;
-  } else if (!publicLimited && tab === "tournaments") {
+  } else if (!staffLimited && tab === "tournaments") {
     content = (
       <AdminJournalPanel
         fixedCategory="tournament"
@@ -475,41 +533,43 @@ export function AdminShell({
         searchPlaceholder="Ник, тег команды, заявка…"
       />
     );
-  } else if (!publicLimited && tab === "factions") {
+  } else if (!staffLimited && tab === "factions") {
     content = <AdminFactionLogPanel />;
-  } else if (!publicLimited && tab === "market") {
+  } else if (!staffLimited && tab === "market") {
     content = <AdminMarketLogPanel />;
-  } else if (!publicLimited && tab === "fx") {
+  } else if (!staffLimited && tab === "fx") {
     content = <AdminFxLogPanel />;
-  } else if (!publicLimited && tab === "cases") {
+  } else if (!staffLimited && tab === "cases") {
     content = <AdminCasesLogPanel />;
-  } else if (!publicLimited && tab === "bdlog") {
+  } else if (!staffLimited && tab === "seedvip" && showSeedVipLog) {
+    content = <AdminSeedVipLogPanel />;
+  } else if (!staffLimited && tab === "bdlog") {
     content = <AdminBdTransferLogPanel />;
-  } else if (!publicLimited && tab === "updates") {
+  } else if (!staffLimited && tab === "updates") {
     content = <AdminUpdatesPanel />;
-  } else if (!publicLimited && tab === "mail" && showMail) {
+  } else if (!staffLimited && tab === "mail" && showMail) {
     content = <AdminMailPanel />;
-  } else if (tab === "visits" && showSiteVisits) {
+  } else if (tab === "visits" && showSiteVisits && !trainingLimited) {
     content = <AdminVisitsPanel />;
   } else if (tab === "modlog" && showServers) {
     content = <AdminModLogPanel />;
-  } else if (tab === "automod" && showServers) {
+  } else if (tab === "automod" && showServers && !trainingLimited) {
     content = <AdminAutomodLogPanel />;
-  } else if (tab === "reports" && showServers) {
+  } else if (tab === "reports" && showServers && !trainingLimited) {
     content = <AdminReportsPanel />;
-  } else if (tab === "vips" && showServers) {
+  } else if (tab === "vips" && showServers && !trainingLimited) {
     content = <AdminPublicVipsPanel />;
   } else if (tab === "cameras" && showServers) {
     content = <AdminPublicCamerasPanel />;
-  } else if (tab === "serverbans" && showServers) {
+  } else if (tab === "serverbans" && showServers && !trainingLimited) {
     content = <AdminServerBansPanel />;
-  } else if (tab === "analytics" && showServers) {
+  } else if (tab === "analytics" && showServers && !trainingLimited) {
     content = <AdminPb1AnalyticsPanel />;
-  } else if (!publicLimited && tab === "transfers" && showTransfers) {
+  } else if (!staffLimited && tab === "transfers" && showTransfers) {
     content = <AdminTransfersPanel />;
-  } else if (tab === "load") {
+  } else if (tab === "load" && !trainingLimited) {
     content = <AdminLoadPanel />;
-  } else if (!publicLimited && tab === "clanvip") {
+  } else if (!staffLimited && tab === "clanvip") {
     content = <AdminClanVipPanel />;
   }
 
@@ -525,8 +585,12 @@ export function AdminShell({
       <section className="hero">
         <p className="eyebrow">админ</p>
         <h1>Панель</h1>
-        <p className="lead">{TAB_LEAD[tab]}</p>
-        {!publicLimited ? (
+        <p className="lead">
+          {trainingLimited
+            ? "Модератор тренировочных: TR2–TR5. Паблик и TR1 недоступны."
+            : TAB_LEAD[tab]}
+        </p>
+        {!staffLimited ? (
           <div className="admin-export-row">
             <a
               className="btn primary admin-export-btn"
@@ -541,21 +605,25 @@ export function AdminShell({
           </div>
         ) : null}
         <div className="admin-tabs" role="tablist">
-          <button
-            type="button"
-            className={`admin-tab ${tab === "users" ? "active" : ""}`}
-            onClick={() => setTab("users")}
-          >
-            Пользователи
-          </button>
-          <button
-            type="button"
-            className={`admin-tab ${tab === "journal" ? "active" : ""}`}
-            onClick={() => setTab("journal")}
-          >
-            Журнал действий
-          </button>
-          {!publicLimited && showTransfers ? (
+          {!trainingLimited ? (
+            <button
+              type="button"
+              className={`admin-tab ${tab === "users" ? "active" : ""}`}
+              onClick={() => setTab("users")}
+            >
+              Пользователи
+            </button>
+          ) : null}
+          {!trainingLimited ? (
+            <button
+              type="button"
+              className={`admin-tab ${tab === "journal" ? "active" : ""}`}
+              onClick={() => setTab("journal")}
+            >
+              Журнал действий
+            </button>
+          ) : null}
+          {!staffLimited && showTransfers ? (
             <button
               type="button"
               className={`admin-tab ${tab === "transfers" ? "active" : ""}`}
@@ -566,29 +634,37 @@ export function AdminShell({
           ) : null}
 
           <AdminTabMenu
-            label="Панель Управления Серверами"
+            label={
+              trainingLimited
+                ? "Тренировочные TR2–TR5"
+                : "Панель Управления Серверами"
+            }
             tone="servers"
             active={activeGroup === "servers"}
             items={serversItems}
             currentTab={tab}
             onSelectTab={setTab}
           />
-          <AdminTabMenu
-            label="Логи BlackBerry"
-            tone="logs"
-            active={activeGroup === "logs"}
-            items={logsItems}
-            currentTab={tab}
-            onSelectTab={setTab}
-          />
-          <AdminTabMenu
-            label="Упр. BlackBerry"
-            tone="manage"
-            active={activeGroup === "manage"}
-            items={manageItems}
-            currentTab={tab}
-            onSelectTab={setTab}
-          />
+          {!trainingLimited ? (
+            <AdminTabMenu
+              label="Логи BlackBerry"
+              tone="logs"
+              active={activeGroup === "logs"}
+              items={logsItems}
+              currentTab={tab}
+              onSelectTab={setTab}
+            />
+          ) : null}
+          {!trainingLimited ? (
+            <AdminTabMenu
+              label="Упр. BlackBerry"
+              tone="manage"
+              active={activeGroup === "manage"}
+              items={manageItems}
+              currentTab={tab}
+              onSelectTab={setTab}
+            />
+          ) : null}
         </div>
         {activeGroup && activeGroupItems.length ? (
           <SubTabs items={activeGroupItems} currentTab={tab} onSelectTab={setTab} />

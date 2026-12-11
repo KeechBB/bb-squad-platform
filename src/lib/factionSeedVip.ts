@@ -14,11 +14,8 @@ import {
 export const SEED_VIP_THRESHOLD_STEP = 100_000;
 export const SEED_VIP_DAYS = 30;
 
-/**
- * Временно: у Keech первая кнопка (100 000) активна сразу для проверки выдачи.
- * После проверки — поставить false.
- */
-export const SEED_VIP_TEST_FORCE_FIRST = true;
+/** Тест первой кнопки у Keech выключен — у всех реальный порог. */
+export const SEED_VIP_TEST_FORCE_FIRST = false;
 
 export function seedVipThresholdForTier(tier: number): number {
   return Math.max(1, Math.trunc(tier)) * SEED_VIP_THRESHOLD_STEP;
