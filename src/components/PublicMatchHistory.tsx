@@ -155,9 +155,9 @@ export function PublicMatchHistory({
                 const abbrA = abbreviateFaction(m.factionA || "");
                 const abbrB = abbreviateFaction(m.factionB || "");
                 const shortA =
-                  abbrA && abbrA !== "—" && abbrA.length <= 5 ? abbrA : "";
+                  abbrA && abbrA !== "—" && abbrA.length <= 4 ? abbrA : "";
                 const shortB =
-                  abbrB && abbrB !== "—" && abbrB.length <= 5 ? abbrB : "";
+                  abbrB && abbrB !== "—" && abbrB.length <= 4 ? abbrB : "";
                 const scoreTitle = hasScore
                   ? `${m.factionA || "—"} ${m.ticketsA} : ${m.ticketsB} ${m.factionB || "—"}`
                   : "—";
