@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-AGENT_VERSION = "2026-12-08-automod-glaz-v3.63"
+AGENT_VERSION = "2026-12-09-automod-glaz-v3.75"
 
 # Automod module lives next to this file on the game host (/home/squad/).
 _AGENT_DIR = Path(__file__).resolve().parent
@@ -43,9 +43,9 @@ except Exception:
     _pb1_automod = None  # type: ignore
 LISTEN_HOST = "127.0.0.1"
 LISTEN_PORT = 18765
-KEYS = ("TR1", "TR2", "TR3", "TR4", "TR5", "PB1")
+KEYS = ("TR1", "TR2", "TR3", "TR4", "TR5", "PB1", "PB2")
 TRAIN_KEYS = frozenset(("TR1", "TR2", "TR3", "TR4", "TR5"))
-HOST = {"PB1": "TPUB1"}
+HOST = {"PB1": "TPUB1", "PB2": "TPUB2"}
 CHAT_OUT = Path("/home/squad/bb-panelka-chat.jsonl")
 ACTIONS_OUT = Path("/home/squad/bb-panelka-actions.jsonl")
 ADMINS_LOG = Path("/tmp/bb_panelka_admins.log")
@@ -54,6 +54,11 @@ PID_PATH = Path("/tmp/bb_panelka_agent.pid")
 
 CHAT_RE = re.compile(
     r"\[(ChatAll|ChatTeam|ChatSquad|ChatAdmin)\] \[Online IDs:([^\]]*)\] (.+?) : (.*)"
+)
+# Серверное сообщение ТК (не ChatAll): «Beil_715 [TeamKill] Bflm1»
+TEAMKILL_RE = re.compile(
+    r"^\s*(?P<killer>.+?)\s*\[TeamKill\]\s*(?P<victim>.+?)\s*$",
+    re.I,
 )
 STEAM_RE = re.compile(r"steam:\s*(7656\d+)", re.I)
 LABELS = {
@@ -1263,7 +1268,37 @@ def _automod_online_nicks(key: str) -> list[str]:
 
 
 def handle_chat(key: str, body: str, worker: KeyWorker) -> None:
-    match = CHAT_RE.search(body.strip())
+    raw = re.sub(r"\^[0-9]", "", (body or "").strip())
+    # Официальный ТК от Squad — Глаз бога засчитывает даже если Wound/roster мимо
+    tk_m = TEAMKILL_RE.match(raw)
+    if (
+        tk_m
+        and key == "PB1"
+        and _pb1_automod is not None
+    ):
+        killer_nick = (tk_m.group("killer") or "").strip()[:48]
+        victim_nick = (tk_m.group("victim") or "").strip()[:48]
+        if killer_nick and victim_nick:
+            dedupe_key = f"tk|{key}|{killer_nick.lower()}|{victim_nick.lower()}"
+            now = time.time()
+            with _chat_lock:
+                prev = _seen_chat.get(dedupe_key, 0.0)
+                if now - prev < 3.0:
+                    return
+                _seen_chat[dedupe_key] = now
+            killer_steam = _resolve_nick_steam(key, killer_nick)
+            threading.Thread(
+                target=_pb1_automod.AUTOMOD.on_teamkill_message,
+                kwargs={
+                    "killer_nick": killer_nick,
+                    "victim_nick": victim_nick,
+                    "killer_steam": killer_steam,
+                },
+                daemon=True,
+            ).start()
+        return
+
+    match = CHAT_RE.search(raw)
     if not match:
         return
     ids_blob = match.group(2) or ""

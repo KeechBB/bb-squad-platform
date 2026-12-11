@@ -303,23 +303,41 @@ export function AdminPanelka({
   const [modDraft, setModDraft] = useState("");
   const chatRef = useRef<HTMLDivElement>(null);
   const rosterRef = useRef<HTMLDivElement>(null);
+  /** Guard: late fetch for old key must not paint over the selected server. */
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
 
   const mergeServer = useCallback(
     (row: PanelkaServer) => {
       if (!visibleKeys.includes(row.key as (typeof RESTART_KEYS)[number])) return;
       setServers((prev) => {
         const base = prev.length ? prev : placeholderServers(visibleKeys);
-        return base.map((s) => (s.key === row.key ? { ...s, ...row } : s));
+        // Keep only allowed keys — old localStorage may still hold PB1/PB2/TR1.
+        const scoped = placeholderServers(visibleKeys).map((ph) => {
+          const cur = base.find((s) => s.key === ph.key) || ph;
+          return row.key === ph.key ? { ...cur, ...row } : cur;
+        });
+        return scoped;
       });
-      setLoadedKeys((prev) => ({ ...prev, [row.key]: true }));
+      setLoadedKeys((prev) => {
+        const next: Record<string, boolean> = {};
+        for (const k of visibleKeys) {
+          if (k === row.key || prev[k]) next[k] = true;
+        }
+        return next;
+      });
       try {
         const raw = localStorage.getItem("panelka-status-v1");
-        const saved = raw
-          ? (JSON.parse(raw) as PanelkaServer[])
-          : placeholderServers(visibleKeys);
-        const next = (
-          Array.isArray(saved) && saved.length ? saved : placeholderServers(visibleKeys)
-        ).map((s) => (s.key === row.key ? { ...s, ...row } : s));
+        const saved = raw ? (JSON.parse(raw) as PanelkaServer[]) : [];
+        const next = placeholderServers(visibleKeys).map((ph) => {
+          const hit =
+            ph.key === row.key
+              ? row
+              : Array.isArray(saved)
+                ? saved.find((s) => s.key === ph.key)
+                : null;
+          return hit && hit.map && hit.map !== "нажми" ? { ...ph, ...hit } : ph;
+        });
         localStorage.setItem("panelka-status-v1", JSON.stringify(next));
       } catch {
         /* ignore */
@@ -329,16 +347,16 @@ export function AdminPanelka({
   );
 
   const refreshOne = useCallback(
-    async (key: string) => {
+    async (key: string, quiet = false) => {
       const res = await fetch(`/api/admin/panelka?op=status&key=${encodeURIComponent(key)}`, {
         cache: "no-store",
       });
       const data = (await res.json()) as { ok?: boolean; servers?: PanelkaServer[]; error?: string };
       if (!res.ok || !data.ok || !data.servers?.[0]) {
-        setLoadError(data.error || "не удалось прочитать сервер");
+        if (!quiet) setLoadError(data.error || "не удалось прочитать сервер");
         return false;
       }
-      setLoadError("");
+      if (!quiet) setLoadError("");
       mergeServer(data.servers[0]);
       return true;
     },
@@ -360,8 +378,14 @@ export function AdminPanelka({
         ms?: number;
         cached?: boolean;
       };
+      if (selectedRef.current !== key) return;
       if (!data.ok || !data.teams) {
         if (!quiet) setNotice(data.error || "список игроков не пришёл");
+        // Не оставляем чужой сервер на экране, если выбранный не ответил.
+        if (!quiet) {
+          setTeams([]);
+          setRosterOnce(true);
+        }
         return;
       }
       let next = data.teams;
@@ -400,10 +424,12 @@ export function AdminPanelka({
         }
         paintCacheRef.current = paint;
       }
+      if (selectedRef.current !== key) return;
       setTeams(next);
       setRosterOnce(true);
     } finally {
-      if (showBusy) setRosterBusy(false);
+      if (showBusy && selectedRef.current === key) setRosterBusy(false);
+      else if (showBusy) setRosterBusy(false);
     }
   }, []);
 
@@ -414,13 +440,16 @@ export function AdminPanelka({
         cache: "no-store",
       });
       const data = (await res.json()) as { ok?: boolean; mods?: ServerMod[]; error?: string };
+      if (selectedRef.current !== key) return;
       if (!data.ok) {
         setNotice(data.error || "моды не прочитались");
+        setServerMods([]);
         return;
       }
       setServerMods(data.mods || []);
     } finally {
-      setModsBusy(false);
+      if (selectedRef.current === key) setModsBusy(false);
+      else setModsBusy(false);
     }
   }, []);
 
@@ -429,7 +458,9 @@ export function AdminPanelka({
       cache: "no-store",
     });
     const data = (await res.json()) as { ok?: boolean; messages?: ChatLine[] };
+    if (selectedRef.current !== key) return;
     if (data.ok && data.messages) setChat(data.messages);
+    else setChat([]);
   }, []);
 
   const loadLeaves = useCallback(async (key: string) => {
@@ -437,7 +468,9 @@ export function AdminPanelka({
       cache: "no-store",
     });
     const data = (await res.json()) as { ok?: boolean; leaves?: LeaveRow[] };
+    if (selectedRef.current !== key) return;
     if (data.ok && Array.isArray(data.leaves)) setLeaves(data.leaves);
+    else setLeaves([]);
   }, []);
 
   const loadGameVersions = useCallback(async () => {
@@ -510,14 +543,22 @@ export function AdminPanelka({
         error?: string;
       };
       if (!res.ok || !data.ok || !Array.isArray(data.servers)) return;
+      const got = new Set<string>();
       for (const row of data.servers) {
-        if (row?.key) mergeServer(row);
+        if (row?.key) {
+          got.add(row.key);
+          mergeServer(row);
+        }
+      }
+      // Bulk status иногда роняет хвост (PB2) — добираем по одному.
+      for (const key of visibleKeys) {
+        if (!got.has(key)) void refreshOne(key, true);
       }
       setLoadError("");
     } catch {
       /* тихий полл — не орём в UI */
     }
-  }, [mergeServer]);
+  }, [mergeServer, refreshOne, visibleKeys]);
 
   useEffect(() => {
     let cancelled = false;
@@ -677,7 +718,9 @@ export function AdminPanelka({
       return;
     }
     setRosterOnce(false);
-    // Не чистим teams сразу — иначе «Гружу…» на пустых колонках, пока SSH отвечает.
+    // Сразу чистим данные прошлого сервера — иначе PB2 показывает игроков/чат PB1.
+    setTeams([]);
+    setChat([]);
     setLeaves([]);
     setServerMods([]);
     paintCacheRef.current = new Map();
@@ -1057,7 +1100,11 @@ export function AdminPanelka({
       </div>
 
       <div className="panelka-grid">
-        {servers.map((server) => {
+        {servers
+          .filter((server) =>
+            visibleKeys.includes(server.key as (typeof RESTART_KEYS)[number])
+          )
+          .map((server) => {
           const ready = Boolean(loadedKeys[server.key]);
           const ver = (gameVersions?.servers || []).find((s) => s.key === server.key);
           const buildId = server.buildId || ver?.buildId || null;
