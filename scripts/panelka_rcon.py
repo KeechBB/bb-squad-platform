@@ -1135,11 +1135,13 @@ def read_staff_map():
             out[sid] = right
     return out
 
-ADMINS_CFG = "/home/squad/admins/Admins.cfg"
+ADMINS_CFG = "/home/squad/admins/Admins.cfg"  # legacy alias → PB1 after split
+ADMINS_PB1_CFG = "/home/squad/admins/Admins.PB1.cfg"
+ADMINS_PB2_CFG = "/home/squad/admins/Admins.PB2.cfg"
 BANS_CFG = "/home/squad/admins/Bans.cfg"
 VIP_GROUP = "QueuePriority"
 VIP_STORE = "/home/squad/admins/bb-vips.json"
-# Admins.cfg shared by TPUB1/TPUB2; scope controls which live servers reload now.
+# PB1/PB2 have separate Admins.cfg (symlinks). Scope = which file gets QueuePriority.
 VIP_SCOPES = ("pb1", "pb2", "both")
 VIP_SCOPE_KEYS = {
     "pb1": ("PB1",),
@@ -1147,15 +1149,82 @@ VIP_SCOPE_KEYS = {
     "both": ("PB1", "PB2"),
 }
 VIP_LIVE_KEY = "PB1"  # legacy alias
+_PUBLIC_ADMINS_SPLIT_DONE = False
 
 
 def _norm_vip_scope(raw):
-    s = str(raw or "both").strip().lower()
-    if s in ("pb1", "1", "tpub1", "pub1"):
+    s = str(raw or "pb1").strip().lower()
+    if s in ("pb1", "1", "tpub1", "pub1", ""):
         return "pb1"
     if s in ("pb2", "2", "tpub2", "pub2"):
         return "pb2"
-    return "both"
+    if s in ("both", "all", "pb1+pb2", "pb1pb2"):
+        return "both"
+    return "pb1"
+
+
+def ensure_public_admins_split():
+    """TPUB1→Admins.PB1.cfg, TPUB2→Admins.PB2.cfg (idempotent)."""
+    global _PUBLIC_ADMINS_SPLIT_DONE
+    if _PUBLIC_ADMINS_SPLIT_DONE:
+        return {"ok": True, "already": True}
+    import os
+    src = ADMINS_CFG
+    if not os.path.isfile(src) and os.path.isfile(ADMINS_PB1_CFG):
+        src = ADMINS_PB1_CFG
+    if not os.path.isfile(src):
+        return {"ok": False, "error": "нет Admins.cfg для split"}
+    created = []
+    for dst in (ADMINS_PB1_CFG, ADMINS_PB2_CFG):
+        if not os.path.isfile(dst):
+            with open(src, encoding="utf-8", errors="replace") as fh:
+                body = fh.read()
+            _atomic_write(dst, body if body.endswith("\n") else body + "\n")
+            created.append(dst)
+    # Retarget live server symlinks
+    links = {
+        "/home/squad/servers/TPUB1/SquadGame/ServerConfig/Admins.cfg": ADMINS_PB1_CFG,
+        "/home/squad/servers/TPUB2/SquadGame/ServerConfig/Admins.cfg": ADMINS_PB2_CFG,
+    }
+    linked = []
+    for link, target in links.items():
+        try:
+            parent = os.path.dirname(link)
+            os.makedirs(parent, exist_ok=True)
+            if os.path.islink(link) or os.path.isfile(link):
+                os.remove(link)
+            os.symlink(target, link)
+            linked.append(link)
+        except Exception as e:
+            return {"ok": False, "error": "symlink %s: %s" % (link, e), "created": created}
+    # Keep legacy ADMINS_CFG as PB1 content mirror for old tools
+    try:
+        if os.path.islink(ADMINS_CFG):
+            os.remove(ADMINS_CFG)
+        if not os.path.isfile(ADMINS_CFG):
+            os.symlink(ADMINS_PB1_CFG, ADMINS_CFG)
+        elif os.path.realpath(ADMINS_CFG) != os.path.realpath(ADMINS_PB1_CFG):
+            # leave file; vip writers use PB1/PB2 explicitly
+            pass
+    except Exception:
+        pass
+    _PUBLIC_ADMINS_SPLIT_DONE = True
+    return {"ok": True, "created": created, "linked": linked}
+
+
+def _public_admins_paths():
+    ensure_public_admins_split()
+    return [ADMINS_PB1_CFG, ADMINS_PB2_CFG]
+
+
+def _admins_paths_for_vip_scope(scope):
+    ensure_public_admins_split()
+    s = _norm_vip_scope(scope)
+    if s == "pb1":
+        return [ADMINS_PB1_CFG]
+    if s == "pb2":
+        return [ADMINS_PB2_CFG]
+    return [ADMINS_PB1_CFG, ADMINS_PB2_CFG]
 
 
 def _vip_scope_label(scope):
@@ -1233,7 +1302,7 @@ def _vip_store_save(rows):
         handle.write(json.dumps(rows, ensure_ascii=False, indent=2))
     os.replace(tmp, VIP_STORE)
 
-def _vip_line(steam_id, by_nick="", until="", granted="", note="", scope="both"):
+def _vip_line(steam_id, by_nick="", until="", granted="", note="", scope="pb1"):
     by = re.sub(r"\s+", "_", (by_nick or "staff").strip())[:32] or "staff"
     until_s = (until or "forever").strip()[:32]
     granted_s = (granted or time.strftime("%Y-%m-%dT%H:%M:%S")).strip()[:32]
@@ -1249,7 +1318,94 @@ def _vip_line(steam_id, by_nick="", until="", granted="", note="", scope="both")
         meta = "%s | %s" % (meta, note_s)
     return "Admin=%s:%s%s" % (steam_id, VIP_GROUP, meta)
 
-def _vip_upsert_store(steam_id, by_nick="", until="", granted="", note="", scope="both"):
+def _vip_admin_re(steam_id):
+    return re.compile(
+        r"Admin=%s\s*:\s*%s\b" % (re.escape(steam_id), VIP_GROUP),
+        re.I,
+    )
+
+def _vip_read_lines(path):
+    try:
+        return open(path, encoding="utf-8", errors="replace").read().splitlines()
+    except Exception:
+        return []
+
+def _vip_write_lines(path, lines, trailing_nl=True):
+    body = "\n".join(lines)
+    if trailing_nl and (not body.endswith("\n")):
+        body = body + "\n"
+    _atomic_write(path, body if body.endswith("\n") else body + "\n")
+
+def _vip_remove_from_lines(lines, steam_id):
+    rx = _vip_admin_re(steam_id)
+    kept = []
+    removed = 0
+    for line in lines:
+        if rx.match(line.strip()):
+            removed += 1
+            continue
+        kept.append(line)
+    return kept, removed
+
+def _vip_upsert_in_lines(lines, steam_id, new_line):
+    rx = _vip_admin_re(steam_id)
+    out = []
+    found = False
+    for line in lines:
+        if rx.match(line.strip()):
+            out.append(new_line)
+            found = True
+        else:
+            out.append(line)
+    if found:
+        return out, True
+    insert_at = None
+    last_group = 0
+    for i, line in enumerate(out):
+        s = line.strip()
+        if s.startswith("Group="):
+            last_group = i
+        if re.match(r"Admin=7656\d+\s*:\s*" + VIP_GROUP + r"\b", s, re.I):
+            insert_at = i + 1
+    if insert_at is None:
+        insert_at = last_group + 1
+    out.insert(insert_at, new_line)
+    return out, False
+
+def _vip_apply_to_scope_files(steam_id, new_line, scope):
+    """Write VIP into scope files; strip from public files outside scope."""
+    ensure_public_admins_split()
+    scope_s = _norm_vip_scope(scope)
+    want = set(_admins_paths_for_vip_scope(scope_s))
+    all_paths = _public_admins_paths()
+    updated = False
+    removed_extra = 0
+    for path in all_paths:
+        lines = _vip_read_lines(path)
+        if path in want:
+            lines2, was_update = _vip_upsert_in_lines(lines, steam_id, new_line)
+            if lines2 != lines:
+                _vip_write_lines(path, lines2)
+            updated = updated or was_update or (lines2 != lines)
+        else:
+            lines2, rem = _vip_remove_from_lines(lines, steam_id)
+            if rem:
+                _vip_write_lines(path, lines2)
+                removed_extra += rem
+    return {"updated": updated, "removedExtra": removed_extra, "scope": scope_s}
+
+def _vip_strip_from_all_public(steam_id):
+    ensure_public_admins_split()
+    removed = 0
+    for path in _public_admins_paths():
+        lines = _vip_read_lines(path)
+        lines2, rem = _vip_remove_from_lines(lines, steam_id)
+        if rem:
+            _vip_write_lines(path, lines2)
+            removed += rem
+    return removed
+
+def _vip_upsert_store(steam_id, by_nick="", until="", granted="", note="", scope="pb1"):
     rows = _vip_store_load()
     out = []
     found = False
@@ -1279,150 +1435,130 @@ def _vip_remove_store(steam_id):
     return len(rows) - len(kept)
 
 def heal_bb_vips():
-    """Sqstat bot rewrites Admins.cfg every ~5m — re-append panelka VIPs from JSON."""
+    """Sqstat bot rewrites Admins — re-append panelka VIPs into PB1/PB2 by scope."""
+    ensure_public_admins_split()
     store = _vip_store_load()
     if not store:
         return {"ok": True, "healed": 0}
-    try:
-        text = open(ADMINS_CFG, encoding="utf-8", errors="replace").read()
-    except Exception as e:
-        return {"ok": False, "error": str(e), "healed": 0}
-    lines = text.splitlines()
-    present = set()
-    for line in lines:
-        m = re.match(r"Admin=(7656\d+)\s*:\s*" + VIP_GROUP + r"\b", line.strip(), re.I)
-        if m:
-            present.add(m.group(1))
     healed = 0
-    insert_at = None
-    last_group = 0
-    for i, line in enumerate(lines):
-        s = line.strip()
-        if s.startswith("Group="):
-            last_group = i
-        if re.match(r"Admin=7656\d+\s*:\s*" + VIP_GROUP + r"\b", s, re.I):
-            insert_at = i + 1
-    if insert_at is None:
-        insert_at = last_group + 1
     for row in store:
         sid = str(row.get("steamId") or "")
         if not re.fullmatch(r"7656\d{13}", sid):
             continue
-        if sid in present:
-            continue
-        lines.insert(
-            insert_at,
-            _vip_line(
-                sid,
-                str(row.get("byNick") or ""),
-                str(row.get("until") or "forever"),
-                str(row.get("grantedAt") or ""),
-                str(row.get("note") or ""),
-                str(row.get("scope") or "both"),
-            ),
+        scope_s = _norm_vip_scope(row.get("scope") or "pb1")
+        new_line = _vip_line(
+            sid,
+            str(row.get("byNick") or ""),
+            str(row.get("until") or "forever"),
+            str(row.get("grantedAt") or ""),
+            str(row.get("note") or ""),
+            scope_s,
         )
-        insert_at += 1
-        present.add(sid)
-        healed += 1
+        want = set(_admins_paths_for_vip_scope(scope_s))
+        for path in _public_admins_paths():
+            lines = _vip_read_lines(path)
+            if path in want:
+                present = any(_vip_admin_re(sid).match(l.strip()) for l in lines)
+                if present:
+                    continue
+                lines2, _ = _vip_upsert_in_lines(lines, sid, new_line)
+                _vip_write_lines(path, lines2)
+                healed += 1
+            else:
+                lines2, rem = _vip_remove_from_lines(lines, sid)
+                if rem:
+                    _vip_write_lines(path, lines2)
+                    healed += rem
     if healed:
-        _atomic_write(ADMINS_CFG, "\n".join(lines) + "\n")
-        # Heal may touch mixed scopes — reload both publics.
         reload = _vip_reload("both")
         return {"ok": True, "healed": healed, "reloaded": reload}
     return {"ok": True, "healed": 0}
 
 def list_vips():
     heal_bb_vips()
-    rows = []
-    try:
-        lines = open(ADMINS_CFG, encoding="utf-8", errors="replace").read().splitlines()
-    except Exception as e:
-        return {"ok": False, "error": str(e)}
+    ensure_public_admins_split()
     store_by = {
         str(r.get("steamId") or ""): r for r in _vip_store_load() if r.get("steamId")
     }
-    for line in lines:
-        raw = line.strip()
-        if not raw.startswith("Admin=") or VIP_GROUP not in raw:
+    rows_by = {}
+    for path in _public_admins_paths():
+        for line in _vip_read_lines(path):
+            raw = line.strip()
+            if not raw.startswith("Admin=") or VIP_GROUP not in raw:
+                continue
+            m = re.match(r"Admin=(7656\d+)\s*:\s*" + VIP_GROUP + r"\b(.*)$", raw, re.I)
+            if not m:
+                continue
+            steam = m.group(1)
+            tail = (m.group(2) or "").strip()
+            comment = ""
+            if "//" in tail:
+                comment = tail.split("//", 1)[1].strip()
+            meta = VIP_META_RE.search(comment) if comment else None
+            note = ""
+            if "|" in comment:
+                note = comment.split("|", 1)[1].strip()[:160]
+            scope = "pb1"
+            if meta and meta.groupdict().get("scope"):
+                scope = _norm_vip_scope(meta.group("scope"))
+            elif steam in store_by:
+                scope = _norm_vip_scope(store_by[steam].get("scope"))
+            if steam in store_by:
+                scope = _norm_vip_scope(store_by[steam].get("scope") or scope)
+            prev = rows_by.get(steam)
+            if prev:
+                continue
+            rows_by[steam] = {
+                "steamId": steam,
+                "group": VIP_GROUP,
+                "until": meta.group("until") if meta else "",
+                "byNick": meta.group("by") if meta else "",
+                "grantedAt": meta.group("granted") if meta else "",
+                "scope": scope,
+                "scopeLabel": _vip_scope_label(scope),
+                "note": note,
+                "comment": comment[:160],
+                "line": raw[:220],
+            }
+    # Store-only rows (cfg missing until heal next tick)
+    for sid, row in store_by.items():
+        if sid in rows_by:
             continue
-        m = re.match(r"Admin=(7656\d+)\s*:\s*" + VIP_GROUP + r"\b(.*)$", raw, re.I)
-        if not m:
+        if not re.fullmatch(r"7656\d{13}", sid):
             continue
-        steam = m.group(1)
-        tail = (m.group(2) or "").strip()
-        comment = ""
-        if "//" in tail:
-            comment = tail.split("//", 1)[1].strip()
-        meta = VIP_META_RE.search(comment) if comment else None
-        note = ""
-        if "|" in comment:
-            note = comment.split("|", 1)[1].strip()[:160]
-        scope = "both"
-        if meta and meta.groupdict().get("scope"):
-            scope = _norm_vip_scope(meta.group("scope"))
-        elif steam in store_by:
-            scope = _norm_vip_scope(store_by[steam].get("scope"))
-        rows.append({
-            "steamId": steam,
+        scope = _norm_vip_scope(row.get("scope") or "pb1")
+        rows_by[sid] = {
+            "steamId": sid,
             "group": VIP_GROUP,
-            "until": meta.group("until") if meta else "",
-            "byNick": meta.group("by") if meta else "",
-            "grantedAt": meta.group("granted") if meta else "",
+            "until": str(row.get("until") or ""),
+            "byNick": str(row.get("byNick") or ""),
+            "grantedAt": str(row.get("grantedAt") or ""),
             "scope": scope,
             "scopeLabel": _vip_scope_label(scope),
-            "note": note,
-            "comment": comment[:160],
-            "line": raw[:220],
-        })
+            "note": str(row.get("note") or "")[:160],
+            "comment": "",
+            "line": "",
+        }
+    rows = list(rows_by.values())
     rows.sort(key=lambda r: r.get("grantedAt") or r["steamId"], reverse=True)
     return {"ok": True, "vips": rows, "count": len(rows)}
 
-def vip_add(steam_id, by_nick="", until="", granted="", note="", scope="both"):
+def vip_add(steam_id, by_nick="", until="", granted="", note="", scope="pb1"):
     if not re.fullmatch(r"7656\d{13}", steam_id or ""):
         return {"ok": False, "error": "bad steam"}
+    ensure_public_admins_split()
     by = re.sub(r"\s+", "_", (by_nick or "staff").strip())[:32] or "staff"
     until_s = (until or "forever").strip()[:32]
     granted_s = (granted or time.strftime("%Y-%m-%dT%H:%M:%S")).strip()[:32]
     note_s = re.sub(r"\s+", " ", (note or "").strip())[:120]
     scope_s = _norm_vip_scope(scope)
     _vip_upsert_store(steam_id, by, until_s, granted_s, note_s, scope_s)
-    try:
-        text = open(ADMINS_CFG, encoding="utf-8", errors="replace").read()
-    except Exception as e:
-        return {"ok": False, "error": str(e)}
-    lines = text.splitlines()
-    already = False
-    for line in lines:
-        if re.match(r"Admin=%s\s*:\s*%s\b" % (steam_id, VIP_GROUP), line.strip(), re.I):
-            already = True
-            break
     new_line = _vip_line(steam_id, by, until_s, granted_s, note_s, scope_s)
-    updated = False
-    if already:
-        out = []
-        for line in lines:
-            if re.match(r"Admin=%s\s*:\s*%s\b" % (steam_id, VIP_GROUP), line.strip(), re.I):
-                out.append(new_line)
-            else:
-                out.append(line)
-        _atomic_write(ADMINS_CFG, "\n".join(out) + ("\n" if text.endswith("\n") else ""))
-        updated = True
-    else:
-        # insert after last QueuePriority Admin line, else after Group= lines
-        insert_at = None
-        last_group = 0
-        for i, line in enumerate(lines):
-            s = line.strip()
-            if s.startswith("Group="):
-                last_group = i
-            if re.match(r"Admin=7656\d+\s*:\s*" + VIP_GROUP + r"\b", s, re.I):
-                insert_at = i + 1
-        if insert_at is None:
-            insert_at = last_group + 1
-        lines.insert(insert_at, new_line)
-        _atomic_write(ADMINS_CFG, "\n".join(lines) + "\n")
-    reload = _vip_reload(scope_s)
-    reply = "випка обновлена" if updated else "випка выдана"
+    applied = _vip_apply_to_scope_files(steam_id, new_line, scope_s)
+    # Reload both if we stripped the other pub, else only target scope
+    reload_scope = "both" if applied.get("removedExtra") else scope_s
+    reload = _vip_reload(reload_scope)
+    reply = "випка обновлена" if applied.get("updated") else "випка выдана"
     where = _vip_scope_label(scope_s)
     if reload.get("ok"):
         reply += " — %s · config reload" % where
@@ -1436,38 +1572,25 @@ def vip_add(steam_id, by_nick="", until="", granted="", note="", scope="both"):
         "reply": reply,
         "steamId": steam_id,
         "scope": scope_s,
-        "updated": updated,
+        "updated": bool(applied.get("updated")),
         "reloaded": reload,
     }
 
 def vip_remove(steam_id, scope=""):
     if not re.fullmatch(r"7656\d{13}", steam_id or ""):
         return {"ok": False, "error": "bad steam"}
-    # Prefer stored scope for reload target when caller omits scope.
-    store_scope = "both"
+    ensure_public_admins_split()
+    store_scope = "pb1"
     for row in _vip_store_load():
         if str(row.get("steamId") or "") == steam_id:
             store_scope = _norm_vip_scope(row.get("scope"))
             break
     scope_s = _norm_vip_scope(scope) if str(scope or "").strip() else store_scope
     store_removed = _vip_remove_store(steam_id)
-    try:
-        text = open(ADMINS_CFG, encoding="utf-8", errors="replace").read()
-    except Exception as e:
-        return {"ok": False, "error": str(e)}
-    lines = text.splitlines()
-    kept = []
-    removed = 0
-    for line in lines:
-        if re.match(r"Admin=%s\s*:\s*%s\b" % (steam_id, VIP_GROUP), line.strip(), re.I):
-            removed += 1
-            continue
-        kept.append(line)
+    removed = _vip_strip_from_all_public(steam_id)
     if not removed and not store_removed:
         return {"ok": False, "error": "випки нет в Admins.cfg"}
-    if removed:
-        _atomic_write(ADMINS_CFG, "\n".join(kept) + ("\n" if text.endswith("\n") else ""))
-    reload = _vip_reload(scope_s)
+    reload = _vip_reload("both")
     reply = "випка снята"
     where = _vip_scope_label(scope_s)
     if reload.get("ok"):
@@ -1484,6 +1607,49 @@ def vip_remove(steam_id, scope=""):
         "scope": scope_s,
         "removed": removed or store_removed,
         "reloaded": reload,
+    }
+
+def migrate_vip_scopes(scope_map=None, default_scope="pb1"):
+    """Rewrite store scopes + rebuild PB1/PB2 VIP lines. scope_map: {steamId: scope}."""
+    ensure_public_admins_split()
+    scope_map = scope_map or {}
+    default_s = _norm_vip_scope(default_scope)
+    rows = _vip_store_load()
+    changed = 0
+    out_rows = []
+    for row in rows:
+        sid = str(row.get("steamId") or "")
+        if not re.fullmatch(r"7656\d{13}", sid):
+            out_rows.append(row)
+            continue
+        if sid in scope_map:
+            new_scope = _norm_vip_scope(scope_map[sid])
+        else:
+            new_scope = default_s
+        old_scope = _norm_vip_scope(row.get("scope") or "both")
+        row = dict(row)
+        row["scope"] = new_scope
+        if old_scope != new_scope:
+            changed += 1
+        out_rows.append(row)
+        new_line = _vip_line(
+            sid,
+            str(row.get("byNick") or ""),
+            str(row.get("until") or "forever"),
+            str(row.get("grantedAt") or ""),
+            str(row.get("note") or ""),
+            new_scope,
+        )
+        _vip_apply_to_scope_files(sid, new_line, new_scope)
+    _vip_store_save(out_rows)
+    reload = _vip_reload("both")
+    return {
+        "ok": True,
+        "count": len(out_rows),
+        "changed": changed,
+        "defaultScope": default_s,
+        "reloaded": reload,
+        "split": True,
     }
 
 CAMERA_GROUP = "Cameraman"
@@ -1525,7 +1691,7 @@ def _camera_admins_paths(scope):
             "/home/squad/servers/%s/SquadGame/ServerConfig/Admins.cfg" % k
             for k in TRAIN_CAMERA_KEYS
         ]
-    return [ADMINS_CFG]
+    return list(_public_admins_paths())
 
 def _camera_scope_keys(scope):
     if scope == "full":
@@ -3135,13 +3301,20 @@ try:
             str(job.get("until") or ""),
             str(job.get("granted") or ""),
             str(job.get("note") or ""),
-            str(job.get("scope") or "both"),
+            str(job.get("scope") or "pb1"),
         ), ensure_ascii=False))
     elif op == "vip-remove":
         print(json.dumps(vip_remove(
             str(job.get("steamId") or ""),
             str(job.get("scope") or ""),
         ), ensure_ascii=False))
+    elif op == "vip-migrate-scopes":
+        print(json.dumps(migrate_vip_scopes(
+            job.get("scopeMap") if isinstance(job.get("scopeMap"), dict) else {},
+            str(job.get("defaultScope") or "pb1"),
+        ), ensure_ascii=False))
+    elif op == "vip-admins-split":
+        print(json.dumps(ensure_public_admins_split(), ensure_ascii=False))
     elif op == "cameras-list":
         print(json.dumps(list_cameras(), ensure_ascii=False))
     elif op == "cameras-heal":
@@ -5302,7 +5475,7 @@ def vip_add(
     until: str = "",
     granted: str = "",
     note: str = "",
-    scope: str = "both",
+    scope: str = "pb1",
 ) -> dict:
     return ssh_job(
         {
@@ -5312,7 +5485,7 @@ def vip_add(
             "until": until,
             "granted": granted,
             "note": note,
-            "scope": scope or "both",
+            "scope": scope or "pb1",
         },
         timeout=45,
     )
@@ -5322,6 +5495,21 @@ def vip_remove(steam_id: str, scope: str = "") -> dict:
     return ssh_job(
         {"op": "vip-remove", "steamId": steam_id, "scope": scope or ""},
         timeout=45,
+    )
+
+
+def vip_admins_split() -> dict:
+    return ssh_job({"op": "vip-admins-split"}, timeout=30)
+
+
+def vip_migrate_scopes(scope_map: dict | None = None, default_scope: str = "pb1") -> dict:
+    return ssh_job(
+        {
+            "op": "vip-migrate-scopes",
+            "scopeMap": scope_map or {},
+            "defaultScope": default_scope or "pb1",
+        },
+        timeout=120,
     )
 
 
@@ -5517,7 +5705,7 @@ def main() -> int:
                 str(extra.get("until") or ""),
                 str(extra.get("granted") or ""),
                 str(extra.get("note") or ""),
-                str(extra.get("scope") or extra.get("serversScope") or "both"),
+                str(extra.get("scope") or extra.get("serversScope") or "pb1"),
             )
         elif op == "vip-remove":
             extra = _extra_payload()
@@ -5525,6 +5713,14 @@ def main() -> int:
             if not re.fullmatch(r"7656\d{13}", steam_id):
                 raise SystemExit("bad steam")
             result = vip_remove(steam_id, str(extra.get("scope") or ""))
+        elif op == "vip-admins-split":
+            result = vip_admins_split()
+        elif op == "vip-migrate-scopes":
+            extra = _extra_payload()
+            result = vip_migrate_scopes(
+                extra.get("scopeMap") if isinstance(extra.get("scopeMap"), dict) else {},
+                str(extra.get("defaultScope") or "pb1"),
+            )
         elif op == "cameras-list":
             result = cameras_list()
         elif op == "cameras-heal":

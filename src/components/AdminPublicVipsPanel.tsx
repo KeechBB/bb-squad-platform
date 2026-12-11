@@ -329,7 +329,7 @@ export function AdminPublicVipsPanel() {
           placement="top"
           busy={busy}
           showServersScope
-          defaultServersScope="both"
+          defaultServersScope="pb1"
           onClose={() => setGrantOpen(false)}
           onConfirm={(payload) => {
             void (async () => {
@@ -476,7 +476,7 @@ export function AdminPublicVipsPanel() {
                 <td>{termCell(row)}</td>
                 <td>
                   <span
-                    className={`admin-vip-scope is-${row.serversScope || "both"}`}
+                    className={`admin-vip-scope is-${row.serversScope || "pb1"}`}
                     title="Серверы live-reload при выдаче"
                   >
                     {row.serversScopeLabel || "PB1+PB2"}

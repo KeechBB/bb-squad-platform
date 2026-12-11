@@ -76,6 +76,28 @@ async function main() {
     (list.vips || []).map((v) => [v.steamId, v])
   );
 
+  // BB / HIVE members → both publics; everyone else → PB1
+  const bothSteam = new Set();
+  const vipSteams = [...new Set(active.map((r) => r.steamId).filter(Boolean))];
+  if (vipSteams.length) {
+    const mems = await p.clanMember.findMany({
+      where: { user: { steamId: { in: vipSteams } } },
+      select: {
+        user: { select: { steamId: true } },
+        clan: { select: { tag: true } },
+      },
+    });
+    for (const m of mems) {
+      const tag = String(m.clan?.tag || "")
+        .trim()
+        .toUpperCase()
+        .replace(/[•\s]/g, "");
+      if (tag === "BB" || tag.includes("HIVE")) {
+        bothSteam.add(m.user.steamId);
+      }
+    }
+  }
+
   let healed = 0;
   let refreshed = 0;
   const seen = new Set();
@@ -84,9 +106,11 @@ async function main() {
     seen.add(row.steamId);
     const until = untilOf(row);
     const cfg = bySteam.get(row.steamId);
+    const scope = bothSteam.has(row.steamId) ? "both" : "pb1";
     const needWrite =
       !cfg ||
       String(cfg.until || "").trim() !== until ||
+      String(cfg.scope || "") !== scope ||
       (until === "forever" && String(cfg.until || "") !== "forever");
     if (!needWrite) continue;
     run(["vip-add", row.steamId], {
@@ -94,6 +118,7 @@ async function main() {
       until,
       granted: new Date(row.startsAt).toISOString().slice(0, 19),
       note: row.note || "db-heal",
+      scope,
     });
     if (!cfg) healed += 1;
     else refreshed += 1;

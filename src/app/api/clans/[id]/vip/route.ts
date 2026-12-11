@@ -8,7 +8,11 @@ import {
   resolveClanActor,
   type ClanActor,
 } from "@/lib/clanActor";
-import { grantPublicVip, revokePublicVip } from "@/lib/panelkaVipBan";
+import {
+  clanVipServersScope,
+  grantPublicVip,
+  revokePublicVip,
+} from "@/lib/panelkaVipBan";
 import { personLabel } from "@/lib/actionLog";
 
 export const runtime = "nodejs";
@@ -131,6 +135,7 @@ export async function POST(req: Request, ctx: Ctx) {
     bySteamId: session.user.steamId,
     byUserId: actor.user.id,
     note,
+    serversScope: clanVipServersScope(clan.tag),
   });
   if (!res.ok) {
     return NextResponse.json({ error: res.error }, { status: 400 });

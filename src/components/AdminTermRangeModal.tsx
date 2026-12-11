@@ -58,7 +58,7 @@ export function AdminTermRangeModal({
   busy = false,
   placement = "top",
   showServersScope = false,
-  defaultServersScope = "both",
+  defaultServersScope = "pb1",
   onClose,
   onConfirm,
 }: Props) {
@@ -149,7 +149,7 @@ export function AdminTermRangeModal({
               ))}
             </div>
             <p className="muted admin-term-scope-hint">
-              Reload сразу на отмеченных. Admins.cfg общий у #1 и #2.
+              VIP пишется в Admins.PB1 / Admins.PB2 отдельно. По умолчанию — только PB1.
             </p>
           </div>
         ) : null}

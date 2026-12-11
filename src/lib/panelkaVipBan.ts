@@ -18,13 +18,48 @@ export function roleQueueNote(role: StaffQueueRole): string {
 
 export type VipServersScope = "pb1" | "pb2" | "both";
 
+/** Canon 11.12.2026: VIP default = PB1 only. Empty/unknown → pb1. */
 export function parseVipServersScope(raw: unknown): VipServersScope {
   const s = String(raw || "")
     .trim()
     .toLowerCase();
-  if (s === "pb1" || s === "1" || s === "tpub1") return "pb1";
-  if (s === "pb2" || s === "2" || s === "tpub2") return "pb2";
-  return "both";
+  if (s === "pb2" || s === "2" || s === "tpub2" || s === "pub2") return "pb2";
+  if (
+    s === "both" ||
+    s === "all" ||
+    s === "pb1+pb2" ||
+    s === "pb1pb2"
+  ) {
+    return "both";
+  }
+  // pb1 / 1 / tpub1 / empty / anything else
+  return "pb1";
+}
+
+/** Clan VIP: only BB and HIVE get both publics; everyone else → PB1. */
+export function clanVipServersScope(tag: string | null | undefined): VipServersScope {
+  const t = String(tag || "")
+    .trim()
+    .toUpperCase()
+    .replace(/[•\s]/g, "");
+  if (t === "BB" || t.includes("HIVE")) return "both";
+  return "pb1";
+}
+
+/** Resolve scope for a steamId from clan memberships (BB/HIVE → both). */
+export async function resolveVipServersScopeForSteam(
+  steamId: string
+): Promise<VipServersScope> {
+  if (!STEAM_RE.test(steamId)) return "pb1";
+  const memberships = await prisma.clanMember.findMany({
+    where: { user: { steamId } },
+    select: { clan: { select: { tag: true } } },
+    take: 20,
+  });
+  for (const m of memberships) {
+    if (clanVipServersScope(m.clan.tag) === "both") return "both";
+  }
+  return "pb1";
 }
 
 export function vipServersScopeLabel(
@@ -422,8 +457,8 @@ export async function listPublicVips(): Promise<VipRow[]> {
       byNick: db.byNick,
       grantedAt: db.createdAt.toISOString(),
       note: db.note,
-      serversScope: "both",
-      serversScopeLabel: vipServersScopeLabel("both"),
+      serversScope: "pb1",
+      serversScopeLabel: vipServersScopeLabel("pb1"),
       source: "db",
       active: true,
     });
@@ -446,7 +481,7 @@ async function writeVipToAdminsCfg(opts: {
     until: opts.until,
     granted: opts.granted,
     note: opts.note,
-    scope: opts.scope || "both",
+    scope: opts.scope || "pb1",
   };
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const cfg = (await runPanelka(["vip-add", opts.steamId], 45000, payload)) as {
@@ -508,12 +543,14 @@ export async function syncMissingVipsToCfg(): Promise<number> {
         ? row.endsAt.toISOString().slice(0, 10)
         : "forever";
     const granted = row.startsAt.toISOString().slice(0, 19);
+    const scope = await resolveVipServersScopeForSteam(row.steamId);
     const res = await writeVipToAdminsCfg({
       steamId: row.steamId,
       byNick: row.byNick || "resync",
       until,
       granted,
       note: clean(row.note || "db-resync", 120),
+      scope,
     });
     if (res.ok) {
       inCfg.add(row.steamId);
@@ -661,6 +698,7 @@ export async function syncStaffQueuePriorityForUser(opts: {
   }
   const byNick = clean(opts.byNick || "role-sync", 32) || "role-sync";
   if (isStaffQueueRole(opts.role)) {
+    const serversScope = await resolveVipServersScopeForSteam(opts.steamId);
     const res = await grantPublicVip({
       steamId: opts.steamId,
       nick: opts.nick || undefined,
@@ -669,6 +707,7 @@ export async function syncStaffQueuePriorityForUser(opts: {
       forever: true,
       byNick,
       note: roleQueueNote(opts.role),
+      serversScope,
     });
     if (!res.ok) return res;
     return { ok: true, action: "granted" };
