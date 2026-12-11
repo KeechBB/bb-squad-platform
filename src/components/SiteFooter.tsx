@@ -30,6 +30,7 @@ export function SiteFooter({ betaLabel }: Props) {
         <nav className="site-footer-nav" aria-label="Подвал">
           <Link href="/">Главная</Link>
           <Link href="/public">Рейтинг паблика</Link>
+          <Link href="/vip">VIP Доступ</Link>
           <Link href="/battle-pass">Battle Pass</Link>
           <Link href="/clans">Кланы</Link>
           <Link href="/privacy">Политика ПДн</Link>

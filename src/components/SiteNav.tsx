@@ -267,8 +267,24 @@ export function SiteNav({ showClanSections }: Props) {
           active={pathMatches(pathname, "/tournaments")}
         />
 
+        <NavLink
+          href="/vip"
+          title="VIP Доступ — приоритет очереди на паблике"
+          full="VIP Доступ"
+          short="VIP"
+          className="nav-vip-access"
+          active={pathMatches(pathname, "/vip")}
+        />
+
         <div className="mobile-nav-extra">
           {complete ? <div className="mobile-nav-search"><PlayerSearch /></div> : null}
+          <Link
+            href="/vip"
+            className={`nav-dd-item${pathMatches(pathname, "/vip") ? " is-active" : ""}`}
+            onClick={() => setMenuOpen(false)}
+          >
+            VIP Доступ
+          </Link>
           {menuItem("/profile", "Мой профиль")}
           {menuItem("/factions/me", "Моя фракция", { clanOnly: true })}
           {menuItem("/map", "Карта сообщества", { clanOnly: true })}
