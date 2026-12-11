@@ -312,7 +312,7 @@ export function FactionSeedPanel({ slug }: { slug: string }) {
           месяц (один сервер) · {liveLabel}
           {updatedLabel ? ` · обновлено ${updatedLabel}` : ""}
         </p>
-        {vipMsg ? <p className="xfer-ok">{vipMsg}</p> : null}
+        {vipMsg ? <p className="muted seed-vip-msg">{vipMsg}</p> : null}
         {vipPickOpen ? (
           <div className="seed-vip-pick" role="dialog" aria-label="Выбор сервера VIP">
             <p className="muted">Куда выдать VIP на месяц?</p>
