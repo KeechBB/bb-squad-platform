@@ -105,7 +105,15 @@ export function AdminPublicVipsPanel() {
     }
     try {
       const res = await fetch("/api/admin/vips", { cache: "no-store" });
-      const data = (await res.json()) as { ok?: boolean; vips?: VipRow[]; error?: string };
+      const raw = await res.text();
+      let data: { ok?: boolean; vips?: VipRow[]; error?: string } = {};
+      try {
+        data = raw ? (JSON.parse(raw) as typeof data) : {};
+      } catch {
+        throw new Error(
+          res.ok ? "сервер вернул не JSON" : `ошибка сервера (${res.status})`
+        );
+      }
       if (!res.ok || !data.ok) throw new Error(data.error || "не удалось загрузить VIP");
       setRows(data.vips || []);
     } catch (e) {

@@ -10,7 +10,12 @@ export {
   parseRole,
   assignableRoles,
   canAccessPanelka,
+  canUsePanelkaKey,
   isPublicPanelRole,
+  isTrainingPanelRole,
+  isLimitedStaffRole,
+  panelkaAllowedKeys,
+  TRAINING_MOD_KEYS,
 } from "@/lib/roles";
 
 /** Главный админ — Keech */
@@ -75,7 +80,8 @@ export async function isAdmin(steamId: string | null | undefined): Promise<boole
     role === "DEPUTY" ||
     role === "SUPER_ADMIN" ||
     role === "PUBLIC_ADMIN" ||
-    role === "PUBLIC_MOD"
+    role === "PUBLIC_MOD" ||
+    role === "TRAINING_MOD"
   );
 }
 

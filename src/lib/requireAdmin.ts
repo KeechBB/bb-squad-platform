@@ -6,6 +6,7 @@ import {
   isAdmin,
   isBuiltinSuperAdmin,
   isPublicPanelRole,
+  isTrainingPanelRole,
   syncBuiltinAdmins,
 } from "@/lib/admin";
 import { canAccessPanelka, type AppRole } from "@/lib/roles";
@@ -13,6 +14,8 @@ import { canAccessPanelka, type AppRole } from "@/lib/roles";
 type GateOpts = {
   /** Пускать Администратора/Модератора паблика (иначе только полный штаб) */
   allowPublic?: boolean;
+  /** Пускать Модератора тренировочных */
+  allowTraining?: boolean;
 };
 
 async function gateAdmin(opts?: GateOpts) {
@@ -31,6 +34,12 @@ async function gateAdmin(opts?: GateOpts) {
     };
   }
   const role = await getUserRole(session.user.steamId);
+  if (isTrainingPanelRole(role) && !opts?.allowTraining) {
+    return {
+      session: null,
+      error: NextResponse.json({ error: "Нет доступа" }, { status: 403 }),
+    };
+  }
   if (isPublicPanelRole(role) && !opts?.allowPublic) {
     return {
       session: null,
@@ -50,12 +59,13 @@ export async function requireAdminOrPublicStaff() {
   return gateAdmin({ allowPublic: true });
 }
 
-/** Панель серверов: Keech / Зам / HR / Админ паблика / Модератор паблика */
+/** Панель серверов: Keech / Зам / HR / паблик / модератор тренировочных */
 export async function requirePanelkaAccess() {
   const session = await getServerSession(authOptions);
   if (!session?.user?.steamId) {
     return {
       session: null,
+      role: null as AppRole | null,
       error: NextResponse.json({ error: "Нет доступа" }, { status: 403 }),
     };
   }
@@ -64,10 +74,25 @@ export async function requirePanelkaAccess() {
   if (!canAccessPanelka(role)) {
     return {
       session: null,
+      role: null as AppRole | null,
       error: NextResponse.json({ error: "Нет доступа" }, { status: 403 }),
     };
   }
-  return { session, error: null };
+  return { session, role, error: null };
+}
+
+/** Випки / баны / аналитика PB — без модератора тренировочных */
+export async function requirePublicServerTools() {
+  const gate = await requirePanelkaAccess();
+  if (gate.error) return gate;
+  if (isTrainingPanelRole(gate.role)) {
+    return {
+      session: null,
+      role: null as AppRole | null,
+      error: NextResponse.json({ error: "Нет доступа" }, { status: 403 }),
+    };
+  }
+  return gate;
 }
 
 /** Только Keech (builtin SUPER_ADMIN steamId) */
