@@ -107,7 +107,8 @@ function VipAccessInner() {
         <h1>VIP Доступ</h1>
         <p className="vip-access-lead">
           Один функционал — разные сады. Выбери Яблоко, Киви или Банан. Покупка
-          привязывается к Steam ID после входа.
+          привязывается к Steam ID после входа. Условия:{" "}
+          <Link href="/offer">публичная оферта</Link>.
         </p>
         <ul className="vip-access-perks" aria-label="Что даёт любой VIP">
           {PERKS.map((line) => (
