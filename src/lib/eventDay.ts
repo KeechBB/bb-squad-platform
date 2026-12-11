@@ -178,6 +178,68 @@ export async function resolveEventDaySteamId(opts: {
   return /^7656\d{13}$/.test(sid) ? sid : null;
 }
 
+function ymdFromMatchId(id: string): string | null {
+  const m = /^(\d{4})(\d{2})(\d{2})-/.exec(String(id || ""));
+  return m ? `${m[1]}-${m[2]}-${m[3]}` : null;
+}
+
+function hmFromMatchId(id: string): string | null {
+  const m = /^\d{8}-(\d{2})(\d{2})-/.exec(String(id || ""));
+  return m ? `${m[1]}:${m[2]}` : null;
+}
+
+function combatCount(v: unknown): number {
+  if (typeof v === "number" && Number.isFinite(v)) return Math.max(0, v);
+  if (Array.isArray(v)) return v.length;
+  return 0;
+}
+
+/**
+ * Канон прогресса ивента дня: slim public ladder (поля kills / revives).
+ * ProfileMatchLine — только запасной путь (там раньше писали res=0 вместо revives).
+ */
+async function sumEventDayFromLadder(
+  steamId: string,
+  day: string
+): Promise<{ kills: number; res: number } | null> {
+  try {
+    const { loadPublicRpLadder, lookupPlayerPublicRp } = await import(
+      "@/lib/publicRp"
+    );
+    const ladder = await loadPublicRpLadder();
+    if (!ladder?.players) return null;
+    const player = await lookupPlayerPublicRp(`s#${steamId}`, { steamId });
+    const matches = (player?.matches || []) as Array<{
+      id?: string;
+      date?: string;
+      kills?: unknown;
+      deaths?: unknown;
+      revives?: unknown;
+      res?: unknown;
+      noks?: unknown;
+      nok?: unknown;
+    }>;
+    if (!matches.length) return null;
+    let kills = 0;
+    let res = 0;
+    let hit = 0;
+    for (const m of matches) {
+      const id = String(m.id || "");
+      const ymd = String(m.date || "") || ymdFromMatchId(id) || "";
+      if (ymd !== day) continue;
+      const hm = hmFromMatchId(id) || "12:00";
+      if (!isEventDayMatchTime(hm)) continue;
+      hit += 1;
+      kills += combatCount(m.kills);
+      res += combatCount(m.revives ?? m.res);
+    }
+    if (!hit) return { kills: 0, res: 0 };
+    return { kills, res };
+  } catch {
+    return null;
+  }
+}
+
 export async function loadEventDayPublicStats(
   nick: string,
   steamId?: string | null
@@ -190,7 +252,10 @@ export async function loadEventDayPublicStats(
   const sid = await resolveEventDaySteamId({ steamId, nick });
   if (!sid) return { day, kills: 0, res: 0 };
 
-  // Канон после миграции 03.12: публичка только под s#<steam>.
+  const fromLadder = await sumEventDayFromLadder(sid, day);
+  if (fromLadder) return { day, ...fromLadder };
+
+  // Запас: ProfileMatchLine (может отставать / путать res↔revives).
   const steamKey = profileHistoryKey(sid, sid);
   const legacyNick = String(nick || "")
     .trim()
@@ -204,10 +269,9 @@ export async function loadEventDayPublicStats(
 
   const rows = await prisma.profileMatchLine.findMany({
     where: { kind: "public", playedOn: day, nickKey: { in: keys } },
-    select: { kills: true, res: true, timeLabel: true, nickKey: true, matchId: true },
+    select: { kills: true, res: true, timeLabel: true, nickKey: true, matchId: true, payload: true },
   });
 
-  // Дедуп на случай двойных строк nick+steam по одному матчу.
   const seen = new Set<string>();
   let kills = 0;
   let res = 0;
@@ -218,7 +282,6 @@ export async function loadEventDayPublicStats(
       ? `${mid}|${row.nickKey}`
       : `${row.timeLabel}|${row.kills}|${row.res}|${row.nickKey}`;
     if (seen.has(dedupe)) continue;
-    // Prefer steam key: if both exist for same matchId, keep steam only.
     if (mid && row.nickKey !== steamKey) {
       const steamTwin = rows.some(
         (r) =>
@@ -230,7 +293,14 @@ export async function loadEventDayPublicStats(
     }
     seen.add(dedupe);
     kills += Math.max(0, Math.round(Number(row.kills) || 0));
-    res += Math.max(0, Math.round(Number(row.res) || 0));
+    const payload = (row.payload || {}) as { revives?: unknown; res?: unknown };
+    const resN = Math.max(
+      0,
+      Math.round(
+        Number(payload.revives ?? row.res ?? payload.res) || 0
+      )
+    );
+    res += resN;
   }
   return { day, kills, res };
 }

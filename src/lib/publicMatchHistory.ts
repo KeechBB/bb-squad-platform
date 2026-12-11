@@ -173,12 +173,24 @@ type SlimM = {
   won?: boolean | null;
   kills?: number | unknown;
   deaths?: number | unknown;
+  /** Slim ladder: `revives` / `noks`. Legacy: `res` / `nok`. */
   res?: number | unknown;
+  revives?: number | unknown;
   nok?: number | unknown;
+  noks?: number | unknown;
   map?: string;
   date?: string;
   server?: string;
 };
+
+function slimCombatCount(m: SlimM, ...keys: (keyof SlimM)[]): number {
+  for (const key of keys) {
+    const v = m[key];
+    if (typeof v === "number" && Number.isFinite(v)) return Math.max(0, v);
+    if (Array.isArray(v)) return v.length;
+  }
+  return 0;
+}
 
 /** История матчей паблика (PB1+PB2) с ΔRP (свежие сверху). */
 export async function buildPlayerPublicMatchHistory(
@@ -272,10 +284,10 @@ export async function buildPlayerPublicMatchHistory(
         net: Number(m.net),
         hasNet: m.net != null && Number.isFinite(Number(m.net)),
         won: m.won === true ? true : m.won === false ? false : null,
-        res: Number(m.res) || 0,
-        nok: Number(m.nok) || 0,
-        kills: Number(m.kills) || 0,
-        deaths: Number(m.deaths) || 0,
+        res: slimCombatCount(m, "revives", "res"),
+        nok: slimCombatCount(m, "noks", "nok"),
+        kills: slimCombatCount(m, "kills"),
+        deaths: slimCombatCount(m, "deaths"),
         server: publicServerLabel(String(metaServer)),
         parsed,
       };
