@@ -12,7 +12,7 @@ Env (не коммитить секреты):
   SQUAD_LOG_PATH=/home/squad/servers/TPUB1/SquadGame/Saved/Logs/SquadGame.log
   SQUAD_SERVER_KEY=TPUB1
   # Или несколько серверов (тренировка TR1+TR2+TR3 + паб):
-  SQUAD_SERVERS=TR1,TR2,TR3,TR4,TR5,TPUB1
+  SQUAD_SERVERS=TR1,TR2,TR3,TR4,TR5,TPUB1,TPUB2
   SQUAD_LOG_ROOT=/home/squad/servers
   SQUAD_INGEST_URL=https://bb-squad.ru/api/ingest/squad-sessions
   SQUAD_HITS_INGEST_URL=https://bb-squad.ru/api/ingest/squad-hits
@@ -42,7 +42,7 @@ import requests
 # Join/leave со всех SQUAD_SERVERS; hits — все TR* (BBHitZone).
 # DeployRole / киты — TR* + паблик PB1. Список TR растёт через SQUAD_SERVERS.
 def _train_hit_servers() -> frozenset[str]:
-    raw = os.environ.get("SQUAD_SERVERS", "TR1,TR2,TR3,TR4,TR5,TPUB1")
+    raw = os.environ.get("SQUAD_SERVERS", "TR1,TR2,TR3,TR4,TR5,TPUB1,TPUB2")
     out = set()
     for part in raw.replace(";", ",").split(","):
         k = part.strip().upper()
@@ -51,8 +51,8 @@ def _train_hit_servers() -> frozenset[str]:
     return frozenset(out or {"TR1", "TR2", "TR3", "TR4", "TR5"})
 
 
-# История матчей паблика — только PB1/TPUB1 (SEED отфильтровываем).
-PUBLIC_MATCH_SERVERS = frozenset({"TPUB1", "PB1", "PUB"})
+# История матчей паблика — PB1/TPUB1 + PB2/TPUB2 (SEED отфильтровываем).
+PUBLIC_MATCH_SERVERS = frozenset({"TPUB1", "PB1", "PUB", "TPUB2", "PB2"})
 
 
 def _role_servers() -> frozenset[str]:
@@ -217,12 +217,15 @@ def resolve_log_targets() -> list[tuple[str, str]]:
             key = key.strip()
             if not key:
                 continue
-            # PB1 → remote folder TPUB1 (game host naming)
+            # PB1/PB2 → remote folders TPUB1/TPUB2 (game host naming)
             remote = key
             ku = key.upper()
             if ku in ("PB1", "PUB", "PUBLIC"):
                 remote = "TPUB1"
                 key = "TPUB1"
+            elif ku in ("PB2",):
+                remote = "TPUB2"
+                key = "TPUB2"
             path = f"{root}/{remote}/SquadGame/Saved/Logs/SquadGame.log"
             out.append((key, path))
         if out:
@@ -1151,84 +1154,110 @@ class Collector:
     def recover_missed_public_matches(
         self, client: paramiko.SSHClient | None = None
     ) -> int:
-        """Re-scan recent TPUB1 won/lost lines and ingest any gap vs history.
+        """Re-scan recent TPUB1+TPUB2 won/lost lines and ingest any gap vs history.
 
         Live tail can skip a map end during restart/deploy; log still has the pair.
         """
-        server_key = "TPUB1"
-        text = ""
-        cache_log = (
-            Path(__file__).resolve().parent / "_tmp_tpub1_logs_cache" / "SquadGame.log"
-        )
-        if cache_log.is_file() and (time.time() - cache_log.stat().st_mtime) < 3600:
-            try:
-                size = cache_log.stat().st_size
-                with cache_log.open("rb") as f:
-                    f.seek(max(0, size - 40_000_000))
-                    text = f.read().decode("utf-8", "replace")
-            except Exception as e:
-                _safe_print("recover read cache", type(e).__name__, e, file=sys.stderr)
-        if not text:
-            # remote: last ~8h of won/lost only
-            log_path = None
-            for key, path in self.targets:
-                if key in PUBLIC_MATCH_SERVERS:
-                    log_path = path
-                    break
-            if not log_path:
-                return 0
-            own_client = client is None
-            try:
-                if own_client:
-                    client = self._ssh()
-                assert client is not None
-                day = datetime.now(timezone.utc).strftime("%Y.%m.%d")
-                cmd = (
-                    f"grep -E 'has (won|lost) the match' {log_path} 2>/dev/null "
-                    f"| grep '{day}' | tail -n 80 || true"
-                )
-                _, out, _ = client.exec_command(cmd, timeout=120)
-                text = out.read().decode("utf-8", "replace")
-            except Exception as e:
-                _safe_print("recover ssh grep", type(e).__name__, e, file=sys.stderr)
-                return 0
-            finally:
-                if own_client and client is not None:
-                    try:
-                        client.close()
-                    except Exception:
-                        pass
-        events = self._match_events_from_wonlost_text(text, server_key)
-        if not events:
+        pub_targets = [
+            (key, path)
+            for key, path in self.targets
+            if key in PUBLIC_MATCH_SERVERS
+        ]
+        if not pub_targets:
             return 0
-        known = self._history_match_keys()
-        missing: list[dict[str, Any]] = []
-        for ev in events:
-            ended = str(ev.get("at") or "").replace("+00:00", "Z")[:19]
-            k = "|".join(
-                [
-                    ended,
-                    str(ev.get("mapName") or ""),
-                    str(int(ev.get("score1") or 0)),
-                    str(int(ev.get("score2") or 0)),
-                ]
-            )
-            if k not in known:
-                missing.append(ev)
-        if not missing:
-            return 0
-        _safe_print(
-            f"public match recover: {len(missing)} missing → ingest",
-            flush=True,
-        )
-        # Reuse post path (sets pending + RP rebuild).
-        before = len(missing)
+
+        own_client = client is None
+        total_missing = 0
         try:
-            self._post(missing)
-        except Exception as e:
-            _safe_print("recover post fail", type(e).__name__, e, file=sys.stderr)
-            return 0
-        return before
+            if own_client:
+                client = self._ssh()
+            assert client is not None
+            day = datetime.now(timezone.utc).strftime("%Y.%m.%d")
+            known = self._history_match_keys()
+            missing: list[dict[str, Any]] = []
+            for server_key, log_path in pub_targets:
+                text = ""
+                cache_name = (
+                    "_tmp_tpub1_logs_cache"
+                    if server_key in ("TPUB1", "PB1", "PUB")
+                    else "_tmp_tpub2_logs_cache"
+                )
+                cache_log = (
+                    Path(__file__).resolve().parent / cache_name / "SquadGame.log"
+                )
+                if (
+                    cache_log.is_file()
+                    and (time.time() - cache_log.stat().st_mtime) < 3600
+                ):
+                    try:
+                        size = cache_log.stat().st_size
+                        with cache_log.open("rb") as f:
+                            f.seek(max(0, size - 40_000_000))
+                            text = f.read().decode("utf-8", "replace")
+                    except Exception as e:
+                        _safe_print(
+                            "recover read cache",
+                            server_key,
+                            type(e).__name__,
+                            e,
+                            file=sys.stderr,
+                        )
+                if not text:
+                    try:
+                        cmd = (
+                            f"grep -E 'has (won|lost) the match' {log_path} "
+                            f"2>/dev/null | grep '{day}' | tail -n 120 || true"
+                        )
+                        _, out, _ = client.exec_command(cmd, timeout=120)
+                        text = out.read().decode("utf-8", "replace")
+                    except Exception as e:
+                        _safe_print(
+                            "recover ssh grep",
+                            server_key,
+                            type(e).__name__,
+                            e,
+                            file=sys.stderr,
+                        )
+                        continue
+                events = self._match_events_from_wonlost_text(text, server_key)
+                for ev in events:
+                    ended = str(ev.get("at") or "").replace("+00:00", "Z")[:19]
+                    k = "|".join(
+                        [
+                            ended,
+                            str(ev.get("mapName") or ""),
+                            str(int(ev.get("score1") or 0)),
+                            str(int(ev.get("score2") or 0)),
+                            str(ev.get("serverKey") or server_key),
+                        ]
+                    )
+                    # history cache keys are without server — keep both checks
+                    k_legacy = "|".join(k.split("|")[:4])
+                    if k_legacy in known or k in known:
+                        continue
+                    missing.append(ev)
+                    known.add(k_legacy)
+            if not missing:
+                return 0
+            _safe_print(
+                f"public match recover: {len(missing)} missing → ingest",
+                flush=True,
+            )
+            try:
+                self._post(missing)
+            except Exception as e:
+                _safe_print(
+                    "recover post fail", type(e).__name__, e, file=sys.stderr
+                )
+                return 0
+            total_missing = len(missing)
+        finally:
+            if own_client and client is not None:
+                try:
+                    client.close()
+                except Exception:
+                    pass
+        return total_missing
 
     def poll_once(self) -> None:
         last_err: Exception | None = None

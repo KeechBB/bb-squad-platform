@@ -242,6 +242,7 @@ export function PublicRatingClient({
   const [year, setYear] = useState<string>("");
   const [month, setMonth] = useState<string>("");
   const [day, setDay] = useState<string>("");
+  const [serverFilter, setServerFilter] = useState<"" | "PB1" | "PB2">("");
   const [mSortKey, setMSortKey] = useState<MatchSortKey>("date");
   const [mSortDir, setMSortDir] = useState<"asc" | "desc">("desc");
   const [mPage, setMPage] = useState(1);
@@ -469,6 +470,7 @@ export function PublicRatingClient({
       if (yNum != null && p.y !== yNum) return false;
       if (mNum != null && p.m !== mNum) return false;
       if (day && p.d !== day) return false;
+      if (serverFilter && row.serverLabel !== serverFilter) return false;
       if (!needle) return true;
       const hay = [
         row.mapName,
@@ -508,7 +510,7 @@ export function PublicRatingClient({
       );
     });
     return list;
-  }, [matchHistory, mq, year, month, day, mSortKey, mSortDir]);
+  }, [matchHistory, mq, year, month, day, serverFilter, mSortKey, mSortDir]);
 
   const mPageCount = Math.max(1, Math.ceil(matchView.length / PAGE_SIZE));
   const mPageSafe = Math.min(mPage, mPageCount);
@@ -906,12 +908,27 @@ export function PublicRatingClient({
                 ))}
               </select>
             </label>
+            <label>
+              <span className="muted">Сервер</span>
+              <select
+                value={serverFilter}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setServerFilter(v === "PB1" || v === "PB2" ? v : "");
+                  setMPage(1);
+                }}
+              >
+                <option value="">PB1+PB2</option>
+                <option value="PB1">PB1</option>
+                <option value="PB2">PB2</option>
+              </select>
+            </label>
             <label className="public-rating-search public-match-search">
               <span className="muted">Поиск</span>
               <input
                 value={mq}
                 onChange={(e) => setMq(e.target.value)}
-                placeholder="карта, фракция…"
+                placeholder="карта, фракция, PB2…"
               />
             </label>
           </div>
