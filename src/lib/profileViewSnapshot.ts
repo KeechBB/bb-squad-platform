@@ -8,6 +8,7 @@ import {
   publicMvpCountsForNick,
 } from "@/lib/publicCombat";
 import { loadPublicRpOneFromDb } from "@/lib/rpDbRead";
+import { lookupPlayerPublicRp } from "@/lib/publicRp";
 import { lookupPlayerTrainPwr } from "@/lib/homeTrainPwr";
 import { loadPlayerProfileHeavy } from "@/lib/playerProfileHeavy";
 import { loadReadyHistories } from "@/lib/profileMatchLines";
@@ -112,12 +113,10 @@ export async function buildProfileViewPayload(
       .catch(() => null));
   const publicNick = publicRpLookupNick(nick, steamForNick);
   const collision = collisionBySiteNick(nick);
-  const [trainPwr, rpDb, combat, training, publicAtt, cwAtt, heavy] =
+  const [trainPwr, livePlayer, combat, training, publicAtt, cwAtt, heavy] =
     await Promise.all([
       lookupPlayerTrainPwr(nick).catch(() => null),
-      collision?.steamId
-        ? Promise.resolve(null)
-        : loadPublicRpOneFromDb(publicNick).catch(() => null),
+      lookupPlayerPublicRp(nick, { steamId: steamForNick }).catch(() => null),
       buildPlayerPublicCombatStats(nick, { steamId: steamForNick }).catch(
         () => null
       ),
@@ -142,7 +141,7 @@ export async function buildProfileViewPayload(
       predatorPlace?: number | null;
     } | null);
   const rp =
-    collision?.steamId && ownedCombat?.rp != null
+    (collision?.steamId || steamForNick) && ownedCombat?.rp != null
       ? {
           nick: publicNick,
           rp: ownedCombat.rp,
@@ -150,7 +149,15 @@ export async function buildProfileViewPayload(
           rankKey: ownedCombat.rankKey,
           predatorPlace: ownedCombat.predatorPlace ?? null,
         }
-      : rpDb;
+      : livePlayer
+        ? {
+            nick: livePlayer.nick || publicNick,
+            rp: livePlayer.rp,
+            rankLabel: livePlayer.rankLabel,
+            rankKey: livePlayer.rankKey,
+            predatorPlace: livePlayer.predatorPlace ?? null,
+          }
+        : await loadPublicRpOneFromDb(publicNick).catch(() => null);
 
   const base = emptyPayload();
   return {
@@ -172,50 +179,41 @@ export async function buildProfileViewPayload(
           trainHistory: heavy.trainHistory,
           publicHistory: heavy.publicHistory,
           cwHistory: heavy.cwHistory,
-          trainTotal: heavy.trainHistory.length,
-          publicTotal: heavy.publicHistory.length,
-          cwTotal: heavy.cwHistory.length,
+          trainTotal: heavy.trainTotal || heavy.trainHistory.length,
+          publicTotal: heavy.publicTotal || heavy.publicHistory.length,
+          cwTotal: heavy.cwTotal || heavy.cwHistory.length,
         }
       : base.histories,
   };
-}
-
-/** Снимок профиля хранил нули MVP. На чтении подставляем живой подсчёт паблика. */
-async function withLivePublicMvp(
-  name: string,
-  data: ProfileViewPayload
-): Promise<ProfileViewPayload> {
-  const mvp = await publicMvpCountsForNick(name).catch(() => null);
-  if (!mvp) return data;
-  const paint = (combat: unknown) => {
-    if (!combat || typeof combat !== "object") return combat;
-    return {
-      ...(combat as Record<string, unknown>),
-      mvpKiller: mvp.killer,
-      mvpMedic: mvp.medic,
-      mvpArmor: mvp.armor,
-    };
-  };
-  if (data.publicSummary && typeof data.publicSummary === "object") {
-    const summary = data.publicSummary as { combat?: unknown };
-    data.publicSummary = { ...summary, combat: paint(summary.combat) };
-  }
-  if (data.stats && typeof data.stats === "object") {
-    const stats = data.stats as { publicCombat?: unknown };
-    data.stats = { ...stats, publicCombat: paint(stats.publicCombat) };
-  }
-  return data;
 }
 
 /**
  * Шапка профиля берёт живое RP из базы. История — уже записанные строки.
  * Пустой ответ не затирает снимок: пересборка идёт в фоне и не держит экран.
  */
+async function resolveSteamIdForProfileNick(
+  name: string
+): Promise<string | null> {
+  const hit = collisionBySiteNick(name)?.steamId;
+  if (hit && /^7656\d{13}$/.test(hit)) return hit;
+  const user = await prisma.user.findFirst({
+    where: {
+      nick: { equals: name, mode: "insensitive" },
+      profileComplete: true,
+    },
+    select: { steamId: true },
+  });
+  const sid = String(user?.steamId || "").trim();
+  return /^7656\d{13}$/.test(sid) ? sid : null;
+}
+
 async function withLivePublicRp(
   name: string,
   data: ProfileViewPayload
 ): Promise<ProfileViewPayload> {
-  const steamId = collisionBySiteNick(name)?.steamId || null;
+  // Не только nickCollisions (angel): любой зареганный User → s#steam,
+  // иначе история паблика залипает на legacy-ключе ника (обрыв 03.12).
+  const steamId = await resolveSteamIdForProfileNick(name);
   const ready = await loadReadyHistories(name, steamId).catch(() => null);
   const readyRows =
     (ready?.trainHistory?.length || 0) +
@@ -277,7 +275,19 @@ async function withLivePublicRp(
       };
     }
   } else {
-  const rp = await loadPublicRpOneFromDb(name).catch(() => null);
+  // Steam-first: иначе RP 1000 с legacy nick-ключа при живом s#steam.
+  const livePlayer = steamId
+    ? await lookupPlayerPublicRp(name, { steamId }).catch(() => null)
+    : null;
+  const rp = livePlayer
+    ? {
+        nick: livePlayer.nick || name,
+        rp: livePlayer.rp,
+        rankLabel: livePlayer.rankLabel,
+        rankKey: livePlayer.rankKey,
+        predatorPlace: livePlayer.predatorPlace ?? null,
+      }
+    : await loadPublicRpOneFromDb(name).catch(() => null);
   if (rp && Number.isFinite(Number(rp.rp))) {
     const official = Math.round(Number(rp.rp));
     const combat = data.publicSummary?.combat;
@@ -370,7 +380,8 @@ async function fillPublicTicketScores(histories: unknown): Promise<unknown> {
   if (!need.length) return histories;
   const found = await prisma.rpScoredMatch
     .findMany({
-      where: { scope: "PUBLIC", matchKey: { in: need.slice(0, 800) } },
+      // First page only — profile ready histories are ~40 rows, not 800.
+      where: { scope: "PUBLIC", matchKey: { in: need.slice(0, 60) } },
       select: { matchKey: true, rawJson: true },
     })
     .catch(() => []);
@@ -400,20 +411,6 @@ async function fillPublicTicketScores(histories: unknown): Promise<unknown> {
   };
 }
 
-function trainingPresentCount(training: unknown): number {
-  if (!training || typeof training !== "object") return 0;
-  const t = training as {
-    presentDays?: unknown[];
-    tr1?: { presentDays?: unknown[] };
-    tr2?: { presentDays?: unknown[] };
-  };
-  return (
-    (t.presentDays?.length || 0) +
-    (t.tr1?.presentDays?.length || 0) +
-    (t.tr2?.presentDays?.length || 0)
-  );
-}
-
 /**
  * Календарь КВ: если в снимке поле уже есть (даже пустой byDay) — отдаём сразу.
  * Иначе каждый заход читает все month JSON + players/*.json. Живой пересчёт
@@ -435,17 +432,16 @@ async function withLiveCwAtt(
 }
 
 /**
- * Если кэш профиля стёрт — календарь не должен навсегда стать «не был».
- * Подтягиваем посещаемость из БД и ставим полный пересчёт файла в фон.
+ * Календарь ТМ / паблика / резерв / выходной — всегда из БД.
+ * Снимок на диске часто старше суток (warm выключен с 2026-12-04): иначе
+ * «был» за вчера и резерв не попадают в UI, а день красится как «не был».
+ * Тяжёлая история матчей остаётся из файла; в фон — полная пересборка.
  */
-async function withLiveTrainingIfEmpty(
+async function withLiveAttendance(
   nick: string,
-  data: ProfileViewPayload
+  data: ProfileViewPayload,
+  builtAt?: number
 ): Promise<ProfileViewPayload> {
-  if (trainingPresentCount(data.training) > 0) return data;
-  // Паблик-календарь уже в снимке — тренировки пустые легитимно, не долбим БД.
-  const pub = data.publicAtt as { presentDays?: unknown[] } | null;
-  if ((pub?.presentDays?.length || 0) > 0) return data;
   const user = await prisma.user.findFirst({
     where: {
       nick: { equals: nick, mode: "insensitive" },
@@ -454,15 +450,19 @@ async function withLiveTrainingIfEmpty(
     select: { id: true, nick: true },
   });
   if (!user?.nick) return data;
+
   const [training, publicAtt] = await Promise.all([
     loadUserTrainingStats(user.id).catch(() => null),
     loadUserPublicAttendanceStats(user.id).catch(() => null),
   ]);
   if (training) data.training = training;
   if (publicAtt) data.publicAtt = publicAtt;
-  // Полный файл только если в БД реально есть посещения — иначе крутим пустой rebuild.
-  if (trainingPresentCount(training) > 0) {
-    void rebuildProfileViewFile(user.id, user.nick).catch(() => undefined);
+
+  const STALE_MS = 6 * 60 * 60 * 1000;
+  if (builtAt == null || Date.now() - builtAt >= STALE_MS) {
+    void import("@/lib/profileViewQueue")
+      .then((m) => m.markProfileViewStale(user.nick!))
+      .catch(() => undefined);
   }
   return data;
 }
@@ -473,45 +473,35 @@ async function withLiveTrainingIfEmpty(
  */
 async function withLiveCombatIfEmpty(
   nick: string,
-  data: ProfileViewPayload
+  data: ProfileViewPayload,
+  steamIdHint?: string | null
 ): Promise<ProfileViewPayload> {
   const stats =
     data.stats && typeof data.stats === "object"
-      ? (data.stats as { trainCombat?: unknown | null })
+      ? (data.stats as { trainCombat?: unknown | null; publicCombat?: unknown | null })
       : null;
-  // null/undefined = битый warm; объект (в т.ч. matches:0) = снимок ок.
+  // null/undefined = битый warm / нет файла; объект (в т.ч. matches:0) = снимок ок.
   if (stats && stats.trainCombat != null) return data;
 
-  const heavy = await loadPlayerProfileHeavy(nick).catch(() => null);
-  if (!heavy) return data;
-
+  // Не блокируем открытие профиля на heavy (~9с). Лёгкий public combat + фон.
   const prev =
     data.stats && typeof data.stats === "object"
       ? (data.stats as Record<string, unknown>)
       : {};
+  const steamId =
+    steamIdHint !== undefined
+      ? steamIdHint
+      : await resolveSteamIdForProfileNick(nick);
+  const publicCombat = await buildPlayerPublicCombatStats(nick, {
+    steamId,
+  }).catch(() => null);
   data.stats = {
     ...prev,
-    kvStats: heavy.kvStats ?? prev.kvStats ?? null,
-    kvError: heavy.kvError ?? prev.kvError ?? null,
-    // Пишем даже matches:0 — иначе следующий заход снова дернёт heavy.
-    trainCombat: heavy.trainCombat ?? { matches: 0 },
-    publicCombat: heavy.publicCombat ?? prev.publicCombat ?? null,
+    kvStats: prev.kvStats ?? null,
+    kvError: prev.kvError ?? null,
+    trainCombat: { matches: 0 },
+    publicCombat: publicCombat ?? prev.publicCombat ?? null,
   };
-  if (heavy.trainHistory.length > 0) {
-    const histPrev =
-      data.histories && typeof data.histories === "object"
-        ? (data.histories as Record<string, unknown>)
-        : {};
-    data.histories = {
-      ...histPrev,
-      trainHistory: heavy.trainHistory,
-      trainTotal: heavy.trainTotal || heavy.trainHistory.length,
-      publicHistory: histPrev.publicHistory ?? heavy.publicHistory,
-      cwHistory: histPrev.cwHistory ?? heavy.cwHistory,
-      publicTotal: histPrev.publicTotal ?? heavy.publicTotal,
-      cwTotal: histPrev.cwTotal ?? heavy.cwTotal,
-    };
-  }
 
   void import("@/lib/profileViewQueue")
     .then((m) => m.markProfileViewStale(nick))
@@ -519,54 +509,90 @@ async function withLiveCombatIfEmpty(
   return data;
 }
 
+function paintPublicMvp(
+  data: ProfileViewPayload,
+  mvp: { killer: number; medic: number; armor: number } | null
+): ProfileViewPayload {
+  if (!mvp) return data;
+  const paint = (combat: unknown) => {
+    if (!combat || typeof combat !== "object") return combat;
+    return {
+      ...(combat as Record<string, unknown>),
+      mvpKiller: mvp.killer,
+      mvpMedic: mvp.medic,
+      mvpArmor: mvp.armor,
+    };
+  };
+  if (data.publicSummary && typeof data.publicSummary === "object") {
+    const summary = data.publicSummary as { combat?: unknown };
+    data.publicSummary = { ...summary, combat: paint(summary.combat) };
+  }
+  if (data.stats && typeof data.stats === "object") {
+    const stats = data.stats as { publicCombat?: unknown };
+    data.stats = { ...stats, publicCombat: paint(stats.publicCombat) };
+  }
+  return data;
+}
+
+/**
+ * Attendance / combat / CW / MVP — параллельно (разные поля).
+ * RP+история после combat (angel collision читает publicCombat.rp).
+ */
+async function enrichProfileLive(
+  name: string,
+  data: ProfileViewPayload,
+  builtAt?: number
+): Promise<ProfileViewPayload> {
+  const steamId = await resolveSteamIdForProfileNick(name);
+  const statsObj =
+    data.stats && typeof data.stats === "object"
+      ? (data.stats as { trainCombat?: unknown | null })
+      : null;
+  const needsCombat = !(statsObj && statsObj.trainCombat != null);
+  const needsCw = !(data.cwAtt && typeof data.cwAtt === "object");
+
+  const [, , , mvp] = await Promise.all([
+    withLiveAttendance(name, data, builtAt),
+    needsCombat
+      ? withLiveCombatIfEmpty(name, data, steamId)
+      : Promise.resolve(data),
+    needsCw ? withLiveCwAtt(name, data) : Promise.resolve(data),
+    publicMvpCountsForNick(name).catch(() => null),
+  ]);
+
+  const withRp = await withLivePublicRp(name, data);
+  return paintPublicMvp(withRp, mvp);
+}
+
 /**
  * Готовый файл для календаря и статы. RP паблика и его история — из лестницы.
+ * live:false — только диск (быстрый первый кадр RSC); живые поля догоняет клиент.
  */
 export async function readStoredProfileView(
-  nick: string
+  nick: string,
+  opts?: { live?: boolean }
 ): Promise<ProfileViewPayload> {
   const name = (nick || "").trim();
   if (!name) return emptyPayload();
+  const live = opts?.live !== false;
   const hit = await readSnapshot<ProfileViewPayload>(fileFor(name));
   if (hit?.data && typeof hit.data === "object") {
-    const data = present(hit.data);
-    return withLivePublicMvp(
-      name,
-      await withLivePublicRp(
-        name,
-        await withLiveCwAtt(
-          name,
-          await withLiveCombatIfEmpty(
-            name,
-            await withLiveTrainingIfEmpty(name, data)
-          )
-        )
-      )
-    );
+    const painted = present(hit.data);
+    return live
+      ? enrichProfileLive(name, painted, hit.builtAt)
+      : painted;
   }
-  const histories = await loadReadyHistories(
-    name,
-    collisionBySiteNick(name)?.steamId || null
-  ).catch(() => null);
+  const steamHint =
+    collisionBySiteNick(name)?.steamId ||
+    (await resolveSteamIdForProfileNick(name));
+  const histories = await loadReadyHistories(name, steamHint).catch(() => null);
   const base = emptyPayload();
   if (histories) base.histories = histories;
   // Нет файла — сразу восстановим посещаемость из БД; полный файл — в фон/cron.
   void import("@/lib/profileViewQueue")
     .then((m) => m.markProfileViewStale(name))
     .catch(() => undefined);
-  return withLivePublicMvp(
-    name,
-    await withLivePublicRp(
-      name,
-      await withLiveCwAtt(
-        name,
-        await withLiveCombatIfEmpty(
-          name,
-          await withLiveTrainingIfEmpty(name, base)
-        )
-      )
-    )
-  );
+  return live ? enrichProfileLive(name, base) : base;
 }
 
 /** Совместимость: старые вызовы больше не пересчитывают профиль. */
@@ -581,14 +607,21 @@ export async function rebuildProfileViewFile(
   userId: string,
   nick: string
 ): Promise<ProfileViewPayload> {
-  const data = await buildProfileViewPayload(userId, nick);
+  const raw = await buildProfileViewPayload(userId, nick);
+  // Иначе в файл уходит пустая publicHistory (heavy успел прочитать
+  // до createMany), а «Открываю профиль…» потом ждёт живой догруз.
+  const data = await enrichProfileLive(nick, raw);
   await writeSnapshot(fileFor(nick), data);
   return data;
 }
 
-/** Следующие N профилей: сначала очередь (выходной), потом самые старые файлы. */
-export async function warmNextProfileViews(limit = 3): Promise<string[]> {
-  const cap = Math.max(1, Math.min(8, limit));
+/**
+ * Следующие N профилей вне Next workers.
+ * Только очередь + небольшой сэмпл недавних юзеров без файла —
+ * без fs.stat по всем 750+ аккаунтам (это вешало Prisma pool в 1.3.156).
+ */
+export async function warmNextProfileViews(limit = 1): Promise<string[]> {
+  const cap = Math.max(1, Math.min(2, limit));
   const done: string[] = [];
 
   for (const nick of await takeStaleNicks(cap)) {
@@ -607,27 +640,25 @@ export async function warmNextProfileViews(limit = 3): Promise<string[]> {
   const room = cap - done.length;
   if (room <= 0) return done;
 
-  const users = await prisma.user.findMany({
+  const candidates = await prisma.user.findMany({
     where: { profileComplete: true, NOT: { nick: "" } },
     select: { id: true, nick: true },
+    orderBy: { updatedAt: "desc" },
+    take: 40,
   });
-  const ranked: { id: string; nick: string; mtime: number }[] = [];
-  for (const user of users) {
+  for (const user of candidates) {
+    if (done.length >= cap) break;
     const nick = (user.nick || "").trim();
     if (!nick) continue;
     if (done.some((d) => d.toLowerCase() === nick.toLowerCase())) continue;
-    let mtime = 0;
     try {
-      mtime = (await fs.stat(snapshotFile(fileFor(nick)))).mtimeMs;
+      await fs.access(snapshotFile(fileFor(nick)));
+      continue; // already have a file — queue handles refresh
     } catch {
-      mtime = 0;
+      /* missing snapshot */
     }
-    ranked.push({ id: user.id, nick, mtime });
-  }
-  ranked.sort((a, b) => a.mtime - b.mtime);
-  for (const row of ranked.slice(0, room)) {
-    await rebuildProfileViewFile(row.id, row.nick);
-    done.push(row.nick);
+    await rebuildProfileViewFile(user.id, nick);
+    done.push(nick);
   }
   return done;
 }
