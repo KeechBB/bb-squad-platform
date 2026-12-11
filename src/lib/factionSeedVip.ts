@@ -89,7 +89,11 @@ export async function buySeedVip(opts: {
       thresholdBd: number;
       serverScope: VipServersScope;
       serverLabel: string;
-      endsAt: string;
+      endsAt: string | null;
+      /** Была активная срочная VIP — срок удлинён на +30 дней от max(now, endsAt). */
+      extended: boolean;
+      /** Уже был бессрочный (клановый) VIP — срок не режем. */
+      forever: boolean;
       reply?: string;
     }
   | { ok: false; error: string }
@@ -180,13 +184,23 @@ export async function buySeedVip(opts: {
     return { ok: false, error: granted.error || "grant_failed" };
   }
 
+  const keptForever = Boolean(existing?.forever);
+  const extended = Boolean(
+    existing &&
+      !existing.forever &&
+      existing.endsAt &&
+      existing.endsAt.getTime() > now,
+  );
+
   return {
     ok: true,
     tier,
     thresholdBd,
     serverScope,
     serverLabel: vipServersScopeLabel(serverScope),
-    endsAt: endsAt.toISOString(),
+    endsAt: keptForever ? null : endsAt.toISOString(),
+    extended,
+    forever: keptForever,
     reply: granted.reply,
   };
 }

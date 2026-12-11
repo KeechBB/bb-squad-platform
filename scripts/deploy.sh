@@ -573,6 +573,18 @@ touch /var/log/bb-panelka-cfg-heal.log
 chmod 644 /var/log/bb-panelka-cfg-heal.log
 bash "$ROOT/scripts/heal_panelka_cfgs_cron.sh" >/tmp/bb-panelka-cfg-heal-boot.log 2>&1 || true
 
+echo "==> panelka VIP expire cron (every 1 min — endsAt, forever untouched)"
+chmod +x "$ROOT/scripts/expire_panelka_vips_cron.sh" "$ROOT/scripts/expire_panelka_vips.cjs" || true
+cat >/etc/cron.d/bb-panelka-vip-expire <<EOF
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+* * * * * root flock -n /tmp/bb-panelka-vip-expire.lock bash $ROOT/scripts/expire_panelka_vips_cron.sh >>/var/log/bb-panelka-vip-expire.log 2>&1
+EOF
+chmod 644 /etc/cron.d/bb-panelka-vip-expire
+touch /var/log/bb-panelka-vip-expire.log
+chmod 644 /var/log/bb-panelka-vip-expire.log
+bash "$ROOT/scripts/expire_panelka_vips_cron.sh" >/tmp/bb-panelka-vip-expire-boot.log 2>&1 || true
+
 echo "==> PB1 watchdog cron (every 1 min: auto-restart + Fatal alert + night update)"
 cat >/etc/cron.d/bb-pb1-watchdog <<EOF
 CRON_TZ=Europe/Moscow

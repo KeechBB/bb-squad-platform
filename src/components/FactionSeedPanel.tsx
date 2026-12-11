@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { BdAmount } from "@/components/BdMark";
+import { DraggableModal } from "@/components/DraggableModal";
 
 type FactionMeta = {
   id: string;
@@ -126,6 +127,13 @@ export function FactionSeedPanel({ slug }: { slug: string }) {
   const [vipBusy, setVipBusy] = useState(false);
   const [vipPickOpen, setVipPickOpen] = useState(false);
   const [vipMsg, setVipMsg] = useState("");
+  const [vipDone, setVipDone] = useState<{
+    serverLabel: string;
+    endsAtLabel: string;
+    extended: boolean;
+    forever: boolean;
+    thresholdBd: number;
+  } | null>(null);
   const [sort, setSort] = useState<{ key: SortKey; dir: SortDir }>({
     key: "earnedBd",
     dir: "desc",
@@ -174,8 +182,10 @@ export function FactionSeedPanel({ slug }: { slug: string }) {
       const json = (await res.json().catch(() => ({}))) as {
         error?: string;
         serverLabel?: string;
-        endsAt?: string;
+        endsAt?: string | null;
         thresholdBd?: number;
+        extended?: boolean;
+        forever?: boolean;
         reply?: string;
       };
       if (!res.ok) {
@@ -183,20 +193,24 @@ export function FactionSeedPanel({ slug }: { slug: string }) {
         return;
       }
       setVipPickOpen(false);
-      const until = json.endsAt
-        ? new Date(json.endsAt).toLocaleString("ru-RU", {
-            day: "2-digit",
-            month: "2-digit",
-            hour: "2-digit",
-            minute: "2-digit",
-          })
-        : "";
-      setVipMsg(
-        `VIP на ${json.serverLabel || server.toUpperCase()} выдан` +
-          (until ? ` до ${until}` : "") +
-          (json.reply ? ` · ${json.reply}` : ""),
-      );
+      const until =
+        json.forever || !json.endsAt
+          ? ""
+          : new Date(json.endsAt).toLocaleString("ru-RU", {
+              day: "2-digit",
+              month: "2-digit",
+              year: "numeric",
+              hour: "2-digit",
+              minute: "2-digit",
+            });
       await load();
+      setVipDone({
+        serverLabel: json.serverLabel || server.toUpperCase(),
+        endsAtLabel: until,
+        extended: Boolean(json.extended),
+        forever: Boolean(json.forever),
+        thresholdBd: Number(json.thresholdBd) || 0,
+      });
     } catch {
       setVipMsg("Сеть недоступна");
     } finally {
@@ -312,39 +326,117 @@ export function FactionSeedPanel({ slug }: { slug: string }) {
           месяц (один сервер) · {liveLabel}
           {updatedLabel ? ` · обновлено ${updatedLabel}` : ""}
         </p>
-        {vipMsg ? <p className="muted seed-vip-msg">{vipMsg}</p> : null}
-        {vipPickOpen ? (
-          <div className="seed-vip-pick" role="dialog" aria-label="Выбор сервера VIP">
-            <p className="muted">Куда выдать VIP на месяц?</p>
-            <div className="seed-vip-pick-actions">
-              <button
-                type="button"
-                className="btn primary"
-                disabled={vipBusy}
-                onClick={() => void buyVip("pb1")}
-              >
-                {vipBusy ? "…" : "PB1 · Фруктовый сад #1"}
-              </button>
-              <button
-                type="button"
-                className="btn primary"
-                disabled={vipBusy}
-                onClick={() => void buyVip("pb2")}
-              >
-                {vipBusy ? "…" : "PB2 · Фруктовый сад #2"}
-              </button>
-              <button
-                type="button"
-                className="btn"
-                disabled={vipBusy}
-                onClick={() => setVipPickOpen(false)}
-              >
-                Отмена
-              </button>
-            </div>
-          </div>
-        ) : null}
+        {vipMsg ? <p className="xfer-err seed-vip-msg">{vipMsg}</p> : null}
       </div>
+
+      {vipPickOpen ? (
+        <DraggableModal
+          open
+          closeOnBackdrop={!vipBusy}
+          onClose={() => {
+            if (!vipBusy) setVipPickOpen(false);
+          }}
+        >
+          <header
+            className="profile-match-modal-head"
+            data-drag-handle
+            title="Перетащить окно"
+          >
+            <div>
+              <h2 className="profile-mail-modal-title">VIP за SEED</h2>
+              <p className="muted">
+                Выбери сервер. Если VIP уже есть — срок продлится на +30 дней от
+                текущей даты окончания.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="profile-match-modal-close"
+              disabled={vipBusy}
+              onClick={() => setVipPickOpen(false)}
+            >
+              ×
+            </button>
+          </header>
+          <div className="profile-match-modal-body seed-vip-pick-actions">
+            <button
+              type="button"
+              className="btn primary"
+              disabled={vipBusy}
+              onClick={() => void buyVip("pb1")}
+            >
+              {vipBusy ? "Выдаю…" : "PB1 · Фруктовый сад #1"}
+            </button>
+            <button
+              type="button"
+              className="btn primary"
+              disabled={vipBusy}
+              onClick={() => void buyVip("pb2")}
+            >
+              {vipBusy ? "Выдаю…" : "PB2 · Фруктовый сад #2"}
+            </button>
+          </div>
+        </DraggableModal>
+      ) : null}
+
+      {vipDone ? (
+        <DraggableModal open closeOnBackdrop onClose={() => setVipDone(null)}>
+          <header
+            className="profile-match-modal-head"
+            data-drag-handle
+            title="Перетащить окно"
+          >
+            <div>
+              <h2 className="profile-mail-modal-title">
+                {vipDone.forever
+                  ? "VIP на месте"
+                  : vipDone.extended
+                    ? "VIP продлена"
+                    : "VIP выдана"}
+              </h2>
+            </div>
+            <button
+              type="button"
+              className="profile-match-modal-close"
+              onClick={() => setVipDone(null)}
+            >
+              ×
+            </button>
+          </header>
+          <div className="profile-match-modal-body">
+            <p>
+              {vipDone.forever
+                ? "Бессрочная VIP сохранена"
+                : vipDone.extended
+                  ? "Продлена"
+                  : "Выдана"}{" "}
+              на <strong>{vipDone.serverLabel}</strong>
+              {vipDone.endsAtLabel ? (
+                <>
+                  {" "}
+                  до <strong>{vipDone.endsAtLabel}</strong> МСК
+                </>
+              ) : vipDone.forever ? (
+                <> (клановая / навсегда)</>
+              ) : null}
+              .
+            </p>
+            <p className="muted">
+              Порог {vipDone.thresholdBd.toLocaleString("ru-RU")} B$ с SEED
+              {vipDone.forever
+                ? "."
+                : " · без продления VIP спадёт автоматически в срок (cron раз в минуту)."}
+            </p>
+            <button
+              type="button"
+              className="btn primary"
+              onClick={() => setVipDone(null)}
+            >
+              Понятно
+            </button>
+          </div>
+        </DraggableModal>
+      ) : null}
 
       {loading && !rows.length ? <p className="muted">Загрузка…</p> : null}
       {error ? <p className="xfer-error">{error}</p> : null}
