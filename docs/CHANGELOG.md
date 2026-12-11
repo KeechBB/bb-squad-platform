@@ -10,9 +10,9 @@ Beta v.1.3.272
 
 Beta v.1.3.271
 
-## v. 1.3.270 — 11.12.2026 · PB2 · SEED low-pop по 9 картам
+## v. 1.3.270 — 11.12.2026 · PB2 · SEED low-pop + без Skirmish
 
-На PB2 low-pop (<30) ротация: **Seed** для тех же 9 карт, что в пуле на 100 (AlBasrah/Fallujah/Logar/Mutaha/Tallil — Seed; Chora/Kamdesh/Kohat/Kokan — Skirmish, Seed в Squad нет). Фракции те же: USA / USMC / GFI / MEI.
+На PB2 low-pop (<30): только **Seed** (AlBasrah / Fallujah / Logar / Mutaha / Tallil). Chora / Kamdesh / Kohat / Kokan в low-pop не входят (Seed в Squad нет). **Skirmish** убран с ротации PB1 и PB2 (голосование / low-pop / night). Пул на 100 без изменений: AAS+RAAS+Invasion. Фракции PB2: USA / USMC / GFI / MEI.
 
 Beta v.1.3.270
 
@@ -33,6 +33,12 @@ Beta v.1.3.268
 Свой `/profile` отдаёт shell + снимок с диска сразу (без live-enrich на RSC). Живые посещаемость/RP догоняют с клиента. Пересборка MatchLine: таймаут 60с + чанки createMany — меньше зависаний «Открываю профиль…».
 
 Beta v.1.3.267
+
+## v. 1.3.267 — 11.12.2026 · SEED · рейтинг и выплата
+
+SEED-рейтинг показывает **всех** участников фракций (и с 0 B$). Починен детект слоя `*_Seed_*` (раньше `\bseed\b` не видел underscore) — из‑за этого выплаты на PB1/PB2 не шли, хотя Seed крутился. Cron seed-pay с retry.
+
+Beta v1.3.267
 
 ## v. 1.3.266 — 11.12.2026 · PB2 · USA vs Ополчение
 

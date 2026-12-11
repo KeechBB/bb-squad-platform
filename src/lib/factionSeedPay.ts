@@ -223,11 +223,11 @@ export async function loadSeedRating(): Promise<SeedRatingPayload> {
     },
   });
 
+  // Все участники фракций — даже с 0 B$ / 0 часов (место по заработку).
   const raw = members
     .map((m) => {
       const earned = Math.max(0, m.user.seedEarnedBd || 0);
       const minutes = Math.max(0, m.user.seedMinutes || 0);
-      if (earned <= 0 && minutes <= 0) return null;
       const fac = facById.get(m.factionId);
       if (!fac) return null;
       const nick =

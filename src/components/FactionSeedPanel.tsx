@@ -436,7 +436,7 @@ export function FactionSeedPanel({ slug }: { slug: string }) {
                 {!filtered.length ? (
                   <tr>
                     <td colSpan={5} className="muted">
-                      Пока никто не заработал на SEED.
+                      Нет игроков по фильтру.
                     </td>
                   </tr>
                 ) : null}

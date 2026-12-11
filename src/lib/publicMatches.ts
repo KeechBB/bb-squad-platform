@@ -1,6 +1,10 @@
 import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { isPublicServerKey } from "@/lib/squadServers";
+import {
+  isPublicServerKey,
+  publicMatchServerOrFilter,
+  publicServerUiLabel,
+} from "@/lib/squadServers";
 
 export type PublicMatchRow = {
   id: string;
@@ -36,9 +40,7 @@ export type PublicMatchIngestEvent = {
 };
 
 export function publicServerLabel(serverKey: string): string {
-  const k = (serverKey || "").trim().toUpperCase();
-  if (k === "TPUB1" || k === "PB1" || k === "PUB") return "PB1";
-  return serverKey || "—";
+  return publicServerUiLabel(serverKey) || serverKey || "—";
 }
 
 export function publicMatchEventKey(input: {
@@ -59,17 +61,14 @@ export function publicMatchEventKey(input: {
 }
 
 export function isSeedLayer(layerName: string | null | undefined): boolean {
-  return /\bseed\b/i.test(layerName || "");
+  // Squad: Tallil_Seed_v1 — не использовать \b: «_» word-char, \bseed\b не матчит.
+  return /seed/i.test(String(layerName || ""));
 }
 
 async function listPublicMatchesUncached(limit = 500): Promise<PublicMatchRow[]> {
   const rows = await prisma.publicMatch.findMany({
     where: {
-      OR: [
-        { serverKey: "TPUB1" },
-        { serverKey: "PB1" },
-        { serverKey: "PUB" },
-      ],
+      OR: publicMatchServerOrFilter(),
     },
     orderBy: { endedAt: "desc" },
     take: Math.min(Math.max(limit, 1), 2000),
@@ -95,7 +94,7 @@ async function listPublicMatchesUncached(limit = 500): Promise<PublicMatchRow[]>
 export async function listPublicMatches(limit = 500): Promise<PublicMatchRow[]> {
   const cached = unstable_cache(
     () => listPublicMatchesUncached(limit),
-    ["public-matches-list-v1", String(limit)],
+    ["public-matches-list-v2", String(limit)],
     { revalidate: 90 }
   );
   return cached();
@@ -106,6 +105,8 @@ export function normalizePublicMatchServerKey(
 ): string | null {
   const k = (key || "").trim().toUpperCase();
   if (!k) return null;
-  if (isPublicServerKey(k)) return k === "PB1" || k === "PUB" ? "TPUB1" : k;
-  return null;
+  if (!isPublicServerKey(k)) return null;
+  if (k === "PB1" || k === "PUB") return "TPUB1";
+  if (k === "PB2") return "TPUB2";
+  return k;
 }
