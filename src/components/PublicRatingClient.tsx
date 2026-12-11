@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import type { PublicCombatRow } from "@/lib/publicCombat";
 import type { PublicMatchRow } from "@/lib/publicMatches";
+import { publicServerChipClass } from "@/lib/squadServers";
 import { RpPlayerDrilldown } from "@/components/RpPlayerDrilldown";
 import {
   ProfileMatchStatsModal,
@@ -1007,7 +1008,13 @@ export function PublicRatingClient({
                           <td className="ctr" title={m.layerName || undefined}>
                             {m.mapName}
                           </td>
-                          <td className="ctr">{m.serverLabel}</td>
+                          <td className="ctr">
+                            <span
+                              className={publicServerChipClass(m.serverLabel)}
+                            >
+                              {m.serverLabel}
+                            </span>
+                          </td>
                           <td className="ctr" title={m.faction1}>
                             {f1}
                           </td>
