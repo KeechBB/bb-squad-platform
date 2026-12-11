@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { TrainMatchHistoryRow } from "@/lib/homeTrainPwr";
 import type { RpPlayer, RpPlayerMatch } from "@/lib/trainRp";
-import { abbreviateFaction } from "@/lib/factionAbbrev";
 import { shortMapName } from "@/lib/shortMapName";
 import { RpHuntMatchBreakdown } from "@/components/RpHuntMatchBreakdown";
 import { ListPager } from "@/components/ListPager";
@@ -152,12 +151,6 @@ export function PublicMatchHistory({
                       ? `+${delta}`
                       : String(delta);
                 const hasScore = m.ticketsA != null && m.ticketsB != null;
-                const abbrA = abbreviateFaction(m.factionA || "");
-                const abbrB = abbreviateFaction(m.factionB || "");
-                const shortA =
-                  abbrA && abbrA !== "—" && abbrA.length <= 4 ? abbrA : "";
-                const shortB =
-                  abbrB && abbrB !== "—" && abbrB.length <= 4 ? abbrB : "";
                 const scoreTitle = hasScore
                   ? `${m.factionA || "—"} ${m.ticketsA} : ${m.ticketsB} ${m.factionB || "—"}`
                   : "—";
@@ -199,16 +192,8 @@ export function PublicMatchHistory({
                     </td>
                     <td className="training-match-score" title={scoreTitle}>
                       {hasScore ? (
-                        <span className="training-match-score-inner">
-                          {shortA ? (
-                            <span className="training-match-score-f">{shortA}</span>
-                          ) : null}
-                          <span className="training-match-score-n">
-                            {m.ticketsA}&nbsp;:&nbsp;{m.ticketsB}
-                          </span>
-                          {shortB ? (
-                            <span className="training-match-score-f">{shortB}</span>
-                          ) : null}
+                        <span className="training-match-score-n">
+                          {m.ticketsA}&nbsp;:&nbsp;{m.ticketsB}
                         </span>
                       ) : (
                         "—"
@@ -217,7 +202,7 @@ export function PublicMatchHistory({
                     <td className={`num ${deltaCls}`}>
                       {busy ? "…" : deltaText}
                     </td>
-                    <td>
+                    <td className="training-match-result">
                       <span className={resultCls}>{resultText}</span>
                     </td>
                     <td

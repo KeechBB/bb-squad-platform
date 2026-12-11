@@ -6585,113 +6585,40 @@ body:has(.profile-page) {
 }
 
 /* Паблик: 7 колонок (Дата · Карта · Сервер · Счёт · ΔRP · Результат · RP).
-   Селектор БЕЗ .profile-area-train-hist — на /profile v2 карточка рендерится
-   без этой обёртки, иначе ширины тренировок ломают сетку и текст наезжает. */
-.profile-public-hist-card .training-sessions-table {
+   Без .profile-area-train-hist — на /profile v2 карточка без этой обёртки. */
+.profile-public-hist-card .training-sessions-table,
+.profile-area-train-hist .profile-public-hist-card .training-sessions-table {
   table-layout: fixed;
   width: 100%;
   border-collapse: collapse;
 }
 
 .profile-public-hist-card .training-sessions-table th,
-.profile-public-hist-card .training-sessions-table td {
+.profile-public-hist-card .training-sessions-table td,
+.profile-area-train-hist .profile-public-hist-card .training-sessions-table th,
+.profile-area-train-hist .profile-public-hist-card .training-sessions-table td {
   vertical-align: middle;
   box-sizing: border-box;
 }
 
 .profile-public-hist-card .training-sessions-table th:nth-child(1),
-.profile-public-hist-card .training-sessions-table td:nth-child(1) {
-  width: 7%;
-  min-width: 5.5rem;
+.profile-public-hist-card .training-sessions-table td:nth-child(1),
+.profile-area-train-hist .profile-public-hist-card .training-sessions-table th:nth-child(1),
+.profile-area-train-hist .profile-public-hist-card .training-sessions-table td:nth-child(1) {
+  width: 9%;
+  min-width: 6.5rem;
   max-width: none;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: clip;
+  text-align: left;
   font-variant-numeric: tabular-nums;
 }
 
 .profile-public-hist-card .training-sessions-table th:nth-child(2),
-.profile-public-hist-card .training-sessions-table td:nth-child(2) {
-  width: 16%;
-  min-width: 0;
-  max-width: none;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.profile-public-hist-card .training-sessions-table th:nth-child(3),
-.profile-public-hist-card .training-sessions-table td:nth-child(3) {
-  width: 6%;
-  min-width: 3rem;
-  max-width: none;
-  overflow: hidden;
-  text-overflow: clip;
-  white-space: nowrap;
-  text-align: left;
-}
-
-.profile-public-hist-card .training-sessions-table th:nth-child(4),
-.profile-public-hist-card .training-sessions-table td:nth-child(4) {
-  width: 14%;
-  min-width: 0;
-  max-width: none;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-align: left;
-  font-variant-numeric: tabular-nums;
-}
-
-.profile-public-hist-card .training-match-score-inner {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 100%;
-  overflow: hidden;
-  white-space: nowrap;
-  vertical-align: middle;
-}
-
-.profile-public-hist-card .training-match-score-f {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  opacity: 0.72;
-  font-size: 0.72em;
-  letter-spacing: 0.02em;
-}
-
-.profile-public-hist-card .training-match-score-n {
-  flex: 0 0 auto;
-  font-variant-numeric: tabular-nums;
-}
-
-.profile-public-hist-card .training-sessions-table th:nth-child(5),
-.profile-public-hist-card .training-sessions-table td:nth-child(5) {
-  width: 8%;
-  min-width: 3.5rem;
-  max-width: none;
-  overflow: hidden;
-  text-overflow: clip;
-  white-space: nowrap;
-  text-align: right;
-}
-
-.profile-public-hist-card .training-sessions-table th:nth-child(6),
-.profile-public-hist-card .training-sessions-table td:nth-child(6) {
-  width: 12%;
-  min-width: 0;
-  max-width: none;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-align: left;
-}
-
-.profile-public-hist-card .training-sessions-table th:nth-child(7),
-.profile-public-hist-card .training-sessions-table td:nth-child(7) {
+.profile-public-hist-card .training-sessions-table td:nth-child(2),
+.profile-area-train-hist .profile-public-hist-card .training-sessions-table th:nth-child(2),
+.profile-area-train-hist .profile-public-hist-card .training-sessions-table td:nth-child(2) {
   width: 18%;
   min-width: 0;
   max-width: none;
@@ -6701,9 +6628,80 @@ body:has(.profile-page) {
   text-align: left;
 }
 
+.profile-public-hist-card .training-sessions-table th:nth-child(3),
+.profile-public-hist-card .training-sessions-table td:nth-child(3),
+.profile-area-train-hist .profile-public-hist-card .training-sessions-table th:nth-child(3),
+.profile-area-train-hist .profile-public-hist-card .training-sessions-table td:nth-child(3) {
+  width: 7%;
+  min-width: 3rem;
+  max-width: none;
+  overflow: hidden;
+  text-overflow: clip;
+  white-space: nowrap;
+  text-align: center;
+}
+
+.profile-public-hist-card .training-sessions-table th:nth-child(4),
+.profile-public-hist-card .training-sessions-table td:nth-child(4),
+.profile-area-train-hist .profile-public-hist-card .training-sessions-table th:nth-child(4),
+.profile-area-train-hist .profile-public-hist-card .training-sessions-table td:nth-child(4) {
+  width: 12%;
+  min-width: 0;
+  max-width: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.profile-public-hist-card .training-match-score-n {
+  font-variant-numeric: tabular-nums;
+}
+
+.profile-public-hist-card .training-sessions-table th:nth-child(5),
+.profile-public-hist-card .training-sessions-table td:nth-child(5),
+.profile-area-train-hist .profile-public-hist-card .training-sessions-table th:nth-child(5),
+.profile-area-train-hist .profile-public-hist-card .training-sessions-table td:nth-child(5) {
+  width: 9%;
+  min-width: 3.5rem;
+  max-width: none;
+  overflow: hidden;
+  text-overflow: clip;
+  white-space: nowrap;
+  text-align: center;
+}
+
+.profile-public-hist-card .training-sessions-table th:nth-child(6),
+.profile-public-hist-card .training-sessions-table td:nth-child(6),
+.profile-area-train-hist .profile-public-hist-card .training-sessions-table th:nth-child(6),
+.profile-area-train-hist .profile-public-hist-card .training-sessions-table td:nth-child(6) {
+  width: 14%;
+  min-width: 0;
+  max-width: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+}
+
+.profile-public-hist-card .training-sessions-table th:nth-child(7),
+.profile-public-hist-card .training-sessions-table td:nth-child(7),
+.profile-area-train-hist .profile-public-hist-card .training-sessions-table th:nth-child(7),
+.profile-area-train-hist .profile-public-hist-card .training-sessions-table td:nth-child(7) {
+  width: 22%;
+  min-width: 0;
+  max-width: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+}
+
 .profile-public-hist-card .profile-hist-pwr {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   max-width: 100%;
   overflow: hidden;
