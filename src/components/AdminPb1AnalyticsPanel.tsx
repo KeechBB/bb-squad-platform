@@ -15,6 +15,7 @@ type Scope = "day" | "week" | "month";
 
 type Payload = {
   scope: Scope;
+  server?: "PB1" | "PB2";
   key: string;
   label: string;
   range: { fromYmd: string; toYmd: string };
@@ -89,9 +90,11 @@ function StatCard({
 function ConcurrentChart({
   bars,
   scope,
+  server,
 }: {
   bars: Pb1Bar[];
   scope: Scope;
+  server: "PB1" | "PB2";
 }) {
   const [hover, setHover] = useState<string | null>(null);
   const max = Math.max(
@@ -115,7 +118,7 @@ function ConcurrentChart({
       <div
         className={`pb1a-chart-bars pb1a-chart-bars--${scope}`}
         role="img"
-        aria-label="Онлайн PB1"
+        aria-label={`Онлайн ${server}`}
         style={{ ["--cols" as string]: String(Math.max(bars.length, 1)) }}
       >
         {bars.map((b) => {
@@ -260,6 +263,7 @@ export function AdminPb1AnalyticsPanel() {
   const [weekKey, setWeekKey] = useState("");
   const [monthKey, setMonthKey] = useState(today.slice(0, 7));
   const [yearKey, setYearKey] = useState(today.slice(0, 4));
+  const [server, setServer] = useState<"PB1" | "PB2">("PB1");
   const [data, setData] = useState<Payload | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -274,7 +278,7 @@ export function AdminPb1AnalyticsPanel() {
     setLoading(true);
     setError("");
     try {
-      const qs = new URLSearchParams({ scope, key: requestKey });
+      const qs = new URLSearchParams({ scope, key: requestKey, server });
       const res = await fetch(`/api/admin/pb1-analytics?${qs}`, {
         cache: "no-store",
       });
@@ -300,7 +304,7 @@ export function AdminPb1AnalyticsPanel() {
     } finally {
       setLoading(false);
     }
-  }, [scope, requestKey, weekKey, today]);
+  }, [scope, requestKey, weekKey, today, server]);
 
   useEffect(() => {
     void load();
@@ -319,9 +323,9 @@ export function AdminPb1AnalyticsPanel() {
     <section className="pb1a">
       <header className="pb1a-head">
         <div>
-          <h2 className="pb1a-title">Аналитика PB1</h2>
+          <h2 className="pb1a-title">Аналитика паблика</h2>
           <p className="muted pb1a-sub">
-            Concurrent на сервере (не уникальные за час). Админы/моды сайта —
+            Concurrent на PB1/PB2 (не уникальные за час). Админы/моды сайта —
             красным, очередь — жёлтым.
           </p>
         </div>
@@ -336,6 +340,23 @@ export function AdminPb1AnalyticsPanel() {
       </header>
 
       <div className="pb1a-filters" role="toolbar" aria-label="Период">
+        <div className="pb1a-scope" aria-label="Сервер">
+          {(
+            [
+              ["PB1", "PB1"],
+              ["PB2", "PB2"],
+            ] as const
+          ).map(([id, lab]) => (
+            <button
+              key={id}
+              type="button"
+              className={`pb1a-scope-btn${server === id ? " is-active" : ""}`}
+              onClick={() => setServer(id)}
+            >
+              {lab}
+            </button>
+          ))}
+        </div>
         <div className="pb1a-scope">
           {(
             [
@@ -439,7 +460,7 @@ export function AdminPb1AnalyticsPanel() {
             <div className="pb1a-live" aria-live="polite">
               <div className="pb1a-live-main">
                 <span className="pb1a-live-dot" aria-hidden />
-                <strong>Сейчас на PB1</strong>
+                <strong>Сейчас на {server}</strong>
                 <span className="pb1a-live-map muted">
                   {data.live.map || "—"}
                   {data.live.layer ? ` · ${data.live.layer}` : ""}
@@ -474,7 +495,11 @@ export function AdminPb1AnalyticsPanel() {
             </span>
           </div>
 
-          <ConcurrentChart bars={data.bars} scope={data.scope} />
+          <ConcurrentChart
+            bars={data.bars}
+            scope={data.scope}
+            server={server}
+          />
 
           <h3 className="pb1a-block-title">Уникальные и новые Steam ID</h3>
           <div className="pb1a-stats" role="list">
@@ -526,7 +551,7 @@ export function AdminPb1AnalyticsPanel() {
           </div>
         </>
       ) : loading ? (
-        <p className="muted">Считаю аналитику PB1…</p>
+        <p className="muted">Считаю аналитику {server}…</p>
       ) : null}
     </section>
   );

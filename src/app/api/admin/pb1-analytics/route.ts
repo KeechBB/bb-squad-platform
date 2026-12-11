@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
-import { requirePanelkaAccess } from "@/lib/requireAdmin";
+import { requirePublicServerTools } from "@/lib/requireAdmin";
 import {
   buildPb1Analytics,
   mskYmd,
   type Pb1AnalyticsScope,
+  type PublicAnalyticsServer,
 } from "@/lib/pb1Analytics";
 
 export const runtime = "nodejs";
@@ -16,7 +17,7 @@ function parseScope(raw: string | null): Pb1AnalyticsScope {
 }
 
 export async function GET(req: Request) {
-  const gate = await requirePanelkaAccess();
+  const gate = await requirePublicServerTools();
   if (gate.error) return gate.error;
 
   const url = new URL(req.url);
@@ -27,16 +28,20 @@ export async function GET(req: Request) {
     if (scope === "month") key = today.slice(0, 7);
     else key = today;
   }
+  const serverRaw = String(url.searchParams.get("server") || "PB1")
+    .trim()
+    .toUpperCase();
+  const server: PublicAnalyticsServer = serverRaw === "PB2" ? "PB2" : "PB1";
 
   try {
-    const data = await buildPb1Analytics({ scope, key });
+    const data = await buildPb1Analytics({ scope, key, server });
     return NextResponse.json(data, {
       headers: { "Cache-Control": "private, max-age=30" },
     });
   } catch (e) {
     console.error("pb1-analytics", e);
     return NextResponse.json(
-      { error: "Не удалось посчитать аналитику PB1" },
+      { error: "Не удалось посчитать аналитику паблика" },
       { status: 500 }
     );
   }

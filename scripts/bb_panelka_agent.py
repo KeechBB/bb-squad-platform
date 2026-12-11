@@ -7,7 +7,7 @@ Owns Squad RCON (one client per port) with a priority queue:
   P2 = background (unused)
 
 Also listens for chat: !admins / !roll / !r (reports).
-PB1: auto-mod «Глаз бога» (bb_pb1_automod).
+PB1/PB2: auto-mod «Глаз бога» (bb_pb1_automod).
 
 HTTP API on 127.0.0.1:18765 only — never binds public interfaces.
 Does NOT restart/stop the game server process.
@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-AGENT_VERSION = "2026-12-11-automod-glaz-v3.77-tk13"
+AGENT_VERSION = "2026-12-11-automod-glaz-v3.79-pb2-parity"
 
 # Automod module lives next to this file on the game host (/home/squad/).
 _AGENT_DIR = Path(__file__).resolve().parent
@@ -46,6 +46,7 @@ LISTEN_PORT = 18765
 KEYS = ("TR1", "TR2", "TR3", "TR4", "TR5", "PB1", "PB2")
 TRAIN_KEYS = frozenset(("TR1", "TR2", "TR3", "TR4", "TR5"))
 HOST = {"PB1": "TPUB1", "PB2": "TPUB2"}
+PUBLIC_AUTOMOD_KEYS = frozenset(("PB1", "PB2"))
 CHAT_OUT = Path("/home/squad/bb-panelka-chat.jsonl")
 ACTIONS_OUT = Path("/home/squad/bb-panelka-actions.jsonl")
 ADMINS_LOG = Path("/tmp/bb_panelka_admins.log")
@@ -95,10 +96,10 @@ PIT_DRINKS = (
     "какао",
 )
 # Голосование: «+» за конец матча, «-» против (порог только по «+»).
-SKIP_NEED_YES = 25  # PB1 !сдаться
+SKIP_NEED_YES = 25  # PB1/PB2 !сдаться
 GG_NEED_YES = 5  # TR1–TR5 !GG
 SKIP_TTL_SEC = 120.0
-# PB1 surrender — только с «!»
+# Паблик surrender — только с «!»
 SKIP_COMMAND_HEADS = frozenset(
     {
         "!сдаться",
@@ -576,6 +577,22 @@ class KeyWorker:
 WORKERS: dict[str, KeyWorker] = {k: KeyWorker(k) for k in KEYS}
 
 
+def _automod_for(key: str):
+    """PB1/PB2 automod instance or None."""
+    if _pb1_automod is None:
+        return None
+    k = (key or "").strip().upper()
+    if k not in PUBLIC_AUTOMOD_KEYS:
+        return None
+    getter = getattr(_pb1_automod, "get_automod", None)
+    if callable(getter):
+        return getter(k)
+    # fallback: only PB1 singleton
+    return _pb1_automod.AUTOMOD if k == "PB1" else None
+
+
+
+
 def append_chat(row: dict[str, Any]) -> None:
     line = json.dumps(row, ensure_ascii=False)
     with _chat_lock:
@@ -879,9 +896,10 @@ def maybe_reply_roll(key: str, steam_id: str, name: str, worker: KeyWorker) -> N
     ):
         _cmd_cooldown_clear(_last_roll, sid)
         return
-    if key == "PB1" and _pb1_automod is not None and steam_id:
+    am = _automod_for(key)
+    if am is not None and steam_id:
         try:
-            _pb1_automod.AUTOMOD.on_roll(steam_id, name, n)
+            am.on_roll(steam_id, name, n)
         except Exception as exc:
             _admins_log(f"{key} automod-roll-fail err={exc}")
 
@@ -1020,7 +1038,7 @@ def maybe_start_endvote(
 
 
 def maybe_start_skip(key: str, steam_id: str, name: str, worker: KeyWorker) -> None:
-    if key != "PB1":
+    if key not in PUBLIC_AUTOMOD_KEYS:
         try:
             _announce(key, "На тренировке пиши !GG (нужно 5 за).", worker)
         except Exception:
@@ -1041,7 +1059,7 @@ def maybe_start_skip(key: str, steam_id: str, name: str, worker: KeyWorker) -> N
 def maybe_start_gg(key: str, steam_id: str, name: str, worker: KeyWorker) -> None:
     if key not in TRAIN_KEYS:
         try:
-            _announce(key, "!GG только на TR1–TR5. На PB1 — !сдаться.", worker)
+            _announce(key, "!GG только на TR1–TR5. На паблике (PB1/PB2) — !сдаться.", worker)
         except Exception:
             pass
         return
@@ -1242,9 +1260,10 @@ def maybe_handle_report(
     except Exception as exc:
         _admins_log(f"{key} REPORT-FAIL steam={steam_id} err={exc}")
 
-    if key == "PB1" and _pb1_automod is not None:
+    am = _automod_for(key)
+    if am is not None:
         try:
-            _pb1_automod.AUTOMOD.on_report(
+            am.on_report(
                 by_steam=steam_id,
                 by_name=name,
                 target_nick=target,
@@ -1271,11 +1290,8 @@ def handle_chat(key: str, body: str, worker: KeyWorker) -> None:
     raw = re.sub(r"\^[0-9]", "", (body or "").strip())
     # Официальный ТК от Squad — Глаз бога засчитывает даже если Wound/roster мимо
     tk_m = TEAMKILL_RE.match(raw)
-    if (
-        tk_m
-        and key == "PB1"
-        and _pb1_automod is not None
-    ):
+    am_tk = _automod_for(key)
+    if tk_m and am_tk is not None:
         killer_nick = (tk_m.group("killer") or "").strip()[:48]
         victim_nick = (tk_m.group("victim") or "").strip()[:48]
         if killer_nick and victim_nick:
@@ -1288,7 +1304,7 @@ def handle_chat(key: str, body: str, worker: KeyWorker) -> None:
                 _seen_chat[dedupe_key] = now
             killer_steam = _resolve_nick_steam(key, killer_nick)
             threading.Thread(
-                target=_pb1_automod.AUTOMOD.on_teamkill_message,
+                target=am_tk.on_teamkill_message,
                 kwargs={
                     "killer_nick": killer_nick,
                     "victim_nick": victim_nick,
@@ -1333,9 +1349,9 @@ def handle_chat(key: str, body: str, worker: KeyWorker) -> None:
     # PB1 «Глаз бога»: токсик All/Team.
     # Раньше любой «!» выключал скан → «!vasserman xyecoc» проскакивал
     # (это не !r, а ор в чат). Сканим всё, кроме известных команд бота.
+    am_chat = _automod_for(key)
     if (
-        key == "PB1"
-        and _pb1_automod is not None
+        am_chat is not None
         and channel_raw in ("ChatAll", "ChatTeam")
         and not _is_known_bot_command(text)
         and plain not in ("+", "＋", "-", "−", "—", "–")
@@ -1346,7 +1362,7 @@ def handle_chat(key: str, body: str, worker: KeyWorker) -> None:
             sid = _resolve_nick_steam(key, name)
         nicks = _automod_online_nicks(key)
         threading.Thread(
-            target=_pb1_automod.AUTOMOD.on_chat,
+            target=am_chat.on_chat,
             kwargs={
                 "channel": channel_raw,
                 "steam_id": sid,
@@ -1556,15 +1572,16 @@ def do_roster(key: str, light: bool = True) -> dict[str, Any]:
                 return stale
         worker._roster_cache = (time.time(), data)
         _metric("roster_ok", key=key, ms=ms)
-        if key == "PB1" and _pb1_automod is not None:
+        am_roster = _automod_for(key)
+        if am_roster is not None and _pb1_automod is not None:
             try:
                 blob = str(data.get("players") or "")
                 squads_blob = str(data.get("squads") or "")
                 players = _pb1_automod.parse_roster_blob(blob)
                 threading.Thread(
-                    target=_pb1_automod.AUTOMOD.scan_roster,
+                    target=am_roster.scan_roster,
                     args=(players, squads_blob),
-                    name="pb1-roster-scan",
+                    name=f"{key.lower()}-roster-scan",
                     daemon=True,
                 ).start()
             except Exception as exc:
@@ -1712,31 +1729,32 @@ class Handler(BaseHTTPRequestHandler):
         self._json(404, {"ok": False, "error": "not found"})
 
 
-def _bind_pb1_automod() -> None:
-    if _pb1_automod is None:
-        _admins_log("automod: module missing — skip")
-        return
+def _make_roster_lookup(server_key: str):
+    """Roster lookup closed over a public server key (PB1/PB2)."""
 
     def roster_lookup(needle: str) -> dict[str, Any]:
-        worker = WORKERS.get("PB1")
+        worker = WORKERS.get(server_key)
         blob = ""
         if worker and worker._roster_cache and isinstance(worker._roster_cache[1], dict):
             blob = str(worker._roster_cache[1].get("players") or "")
         if not blob and worker:
             try:
-                blob = worker.submit(P1, lambda: source_rcon("PB1", "ListPlayers"), timeout=8)
+                blob = worker.submit(
+                    P1, lambda: source_rcon(server_key, "ListPlayers"), timeout=8
+                )
             except Exception:
                 blob = ""
-        players = _pb1_automod.parse_roster_blob(blob)
+        players = _pb1_automod.parse_roster_blob(blob) if _pb1_automod else {}
         n = (needle or "").strip()
         if n in players:
             return players[n]
-        nick_key = getattr(_pb1_automod.AUTOMOD, "_nick_key", None)
+        am = _automod_for(server_key)
+        nick_key = getattr(am, "_nick_key", None) if am else None
         want = nick_key(n) if callable(nick_key) else re.sub(
             r"[^a-zа-я0-9]+", "", re.sub(r"^\[[^\]]*\]\s*", "", n.lower())
         )
         low = n.lower()
-        nick_eq = getattr(_pb1_automod, "nicks_equivalent", None)
+        nick_eq = getattr(_pb1_automod, "nicks_equivalent", None) if _pb1_automod else None
         fuzzy: dict[str, Any] = {}
         for p in players.values():
             nm = (p.get("name") or "").lower()
@@ -1753,6 +1771,14 @@ def _bind_pb1_automod() -> None:
                 fuzzy = p
         return fuzzy
 
+    return roster_lookup
+
+
+def _bind_pb1_automod() -> None:
+    if _pb1_automod is None:
+        _admins_log("automod: module missing — skip")
+        return
+
     def rcon_run(key: str, cmd: str) -> str:
         worker = WORKERS.get(key)
         if not worker:
@@ -1762,51 +1788,65 @@ def _bind_pb1_automod() -> None:
     def announce(key: str, msg: str) -> None:
         enqueue_broadcast(key, msg, "automod")
 
-    _pb1_automod.AUTOMOD.bind(
-        roster=roster_lookup,
-        rcon=rcon_run,
-        announce=announce,
-        action_log=append_action,
+    bound: list[str] = []
+    for server_key in sorted(PUBLIC_AUTOMOD_KEYS):
+        am = _automod_for(server_key)
+        if am is None:
+            _admins_log(f"automod: no instance for {server_key}")
+            continue
+        am.bind(
+            roster=_make_roster_lookup(server_key),
+            rcon=rcon_run,
+            announce=announce,
+            action_log=append_action,
+        )
+        am.start_log_tail()
+        bound.append(server_key)
+    _start_public_roster_scan_loop()
+    _admins_log(
+        "automod: Глаз бога bound+tail+roster-scan " +("+".join(bound) if bound else "none")
     )
-    _pb1_automod.AUTOMOD.start_log_tail()
-    _start_pb1_roster_scan_loop()
-    _admins_log("automod: Глаз бога bound+tail+roster-scan PB1")
 
 
-_PB1_ROSTER_SCAN_STARTED = False
+_PUBLIC_ROSTER_SCAN_STARTED = False
 
 
-def _start_pb1_roster_scan_loop() -> None:
-    """Фон: ListPlayers+ListSquads каждые ~10с — ТЕХ/ДРГ лимиты и ники без панели."""
-    global _PB1_ROSTER_SCAN_STARTED
-    if _PB1_ROSTER_SCAN_STARTED or _pb1_automod is None:
+def _start_public_roster_scan_loop() -> None:
+    """Фон: ListPlayers+ListSquads каждые ~10с на PB1/PB2 — ТЕХ/ДРГ и ники."""
+    global _PUBLIC_ROSTER_SCAN_STARTED
+    if _PUBLIC_ROSTER_SCAN_STARTED or _pb1_automod is None:
         return
-    _PB1_ROSTER_SCAN_STARTED = True
+    _PUBLIC_ROSTER_SCAN_STARTED = True
 
-    def _loop() -> None:
+    def _loop_for(server_key: str) -> None:
         while True:
             try:
                 time.sleep(10)
-                worker = WORKERS.get("PB1")
-                if not worker:
+                worker = WORKERS.get(server_key)
+                am = _automod_for(server_key)
+                if not worker or am is None:
                     continue
 
                 def _fetch() -> tuple[str, str]:
                     return (
-                        source_rcon("PB1", "ListPlayers", timeout=5.0),
-                        source_rcon("PB1", "ListSquads", timeout=5.0),
+                        source_rcon(server_key, "ListPlayers", timeout=5.0),
+                        source_rcon(server_key, "ListSquads", timeout=5.0),
                     )
 
                 players_text, squads_text = worker.submit(P1, _fetch, timeout=14)
                 players = _pb1_automod.parse_roster_blob(players_text or "")
                 if players:
-                    _pb1_automod.AUTOMOD.scan_roster(players, squads_text or "")
+                    am.scan_roster(players, squads_text or "")
             except Exception as exc:
-                _admins_log(f"pb1-roster-scan-loop err={exc}")
+                _admins_log(f"{server_key.lower()}-roster-scan-loop err={exc}")
 
-    threading.Thread(
-        target=_loop, name="pb1-roster-scan-loop", daemon=True
-    ).start()
+    for server_key in sorted(PUBLIC_AUTOMOD_KEYS):
+        threading.Thread(
+            target=_loop_for,
+            args=(server_key,),
+            name=f"{server_key.lower()}-roster-scan-loop",
+            daemon=True,
+        ).start()
 
 
 def stop_legacy_chat_bots() -> None:

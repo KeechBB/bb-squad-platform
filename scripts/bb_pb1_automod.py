@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""PB1 auto-mod «Глаз бога» — see docs/PB1-AUTOMOD.md.
+"""Public auto-mod «Глаз бога» — see docs/PB1-AUTOMOD.md.
 
-Runs inside bb_panelka_agent on the game host. Only PB1/TPUB1.
+Runs inside bb_panelka_agent on the game host for PB1/TPUB1 and PB2/TPUB2.
 Immunity: Keech + Shmeliys (IMMUNE_STEAMS). Ladder bans need reports; chat/log → Kick.
 CANON PIN (do not drift):
   - TK burst: 2 TK ≤30s → kick (TK_KICK_N / TK_BURST_SEC)
@@ -23,15 +23,30 @@ from typing import Any, Callable
 
 MSK = timezone(timedelta(hours=3))
 
+# Per-server instances: PB1 + PB2 (legacy names kept for assert/canon scripts)
 AUTOMOD_KEY = "PB1"
 HOST_DIR = "TPUB1"
+AUTOMOD_HOSTS = {"PB1": "TPUB1", "PB2": "TPUB2"}
 KEECH_STEAM = "76561198028435874"
 # CANON PIN: полный иммунитет автомода (как Keech) — не вырезать при деплое
 SHMELIYS_STEAM = "76561199421997729"
 IMMUNE_STEAMS = frozenset({KEECH_STEAM, SHMELIYS_STEAM})
-STATE_PATH = Path("/home/squad/bb-automod-state.json")
-LOG_PATH = Path("/home/squad/bb-automod.jsonl")
+STATE_PATH = Path("/home/squad/bb-automod-state.json")  # PB1 legacy path
+LOG_PATH = Path("/home/squad/bb-automod.jsonl")  # shared PB1+PB2 (row.key)
 SQUAD_LOG = Path(f"/home/squad/servers/{HOST_DIR}/SquadGame/Saved/Logs/SquadGame.log")
+_LOG_LOCK = threading.Lock()
+
+
+def state_path_for(key: str) -> Path:
+    """PB1 keeps legacy path; PB2+ get bb-automod-state-<KEY>.json."""
+    k = (key or "PB1").strip().upper()
+    if k == "PB1":
+        return STATE_PATH
+    return Path(f"/home/squad/bb-automod-state-{k}.json")
+
+
+def squad_log_for(host_dir: str) -> Path:
+    return Path(f"/home/squad/servers/{host_dir}/SquadGame/Saved/Logs/SquadGame.log")
 
 LADDER_DAYS = (0, 1, 3, 7)  # 0 = kick only step
 REPEAT_WINDOW_SEC = 30 * 24 * 3600
@@ -1442,7 +1457,11 @@ PlayerLookup = Callable[[str], dict[str, Any]]
 
 
 class Automod:
-    def __init__(self) -> None:
+    def __init__(self, key: str = "PB1", host_dir: str | None = None) -> None:
+        self.key = (key or "PB1").strip().upper()
+        self.host_dir = (host_dir or AUTOMOD_HOSTS.get(self.key) or "TPUB1").strip()
+        self.state_path = state_path_for(self.key)
+        self.squad_log = squad_log_for(self.host_dir)
         self._lock = threading.RLock()
         self._state = self._load_state()
         self._log_pos = 0
@@ -1500,20 +1519,24 @@ class Automod:
         if self._started:
             return
         self._started = True
-        if SQUAD_LOG.is_file():
+        if self.squad_log.is_file():
             try:
                 self._seed_match_state()
-                self._log_pos = SQUAD_LOG.stat().st_size
+                self._log_pos = self.squad_log.stat().st_size
             except Exception:
                 self._log_pos = 0
-        t = threading.Thread(target=self._tail_loop, name="pb1-automod-tail", daemon=True)
+        t = threading.Thread(
+            target=self._tail_loop,
+            name=f"{self.key.lower()}-automod-tail",
+            daemon=True,
+        )
         t.start()
 
     def _seed_match_state(self) -> None:
         """Последний Match State из хвоста лога (перед follow)."""
         try:
-            size = SQUAD_LOG.stat().st_size
-            with SQUAD_LOG.open("rb") as fh:
+            size = self.squad_log.stat().st_size
+            with self.squad_log.open("rb") as fh:
                 fh.seek(max(0, size - 400_000))
                 chunk = fh.read().decode("utf-8", "replace")
             state = None
@@ -1534,7 +1557,7 @@ class Automod:
 
     def _load_state(self) -> dict[str, Any]:
         try:
-            data = json.loads(STATE_PATH.read_text(encoding="utf-8"))
+            data = json.loads(self.state_path.read_text(encoding="utf-8"))
             if isinstance(data, dict):
                 return data
         except Exception:
@@ -1544,10 +1567,11 @@ class Automod:
     def _save_state(self) -> None:
         try:
             self._state["updated"] = datetime.now(MSK).isoformat()
-            tmp = str(STATE_PATH) + ".tmp"
+            self._state["key"] = self.key
+            tmp = str(self.state_path) + ".tmp"
             with open(tmp, "w", encoding="utf-8") as fh:
                 json.dump(self._state, fh, ensure_ascii=False, indent=2)
-            os.replace(tmp, STATE_PATH)
+            os.replace(tmp, self.state_path)
         except Exception:
             pass
 
@@ -1555,11 +1579,13 @@ class Automod:
         try:
             row = dict(row)
             row.setdefault("at", datetime.now(MSK).isoformat())
-            with LOG_PATH.open("a", encoding="utf-8") as fh:
-                fh.write(json.dumps(row, ensure_ascii=False) + "\n")
-            if LOG_PATH.stat().st_size > 3_000_000:
-                kept = LOG_PATH.read_text(encoding="utf-8", errors="replace").splitlines()[-1500:]
-                LOG_PATH.write_text("\n".join(kept) + "\n", encoding="utf-8")
+            row.setdefault("key", self.key)
+            with _LOG_LOCK:
+                with LOG_PATH.open("a", encoding="utf-8") as fh:
+                    fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+                if LOG_PATH.stat().st_size > 3_000_000:
+                    kept = LOG_PATH.read_text(encoding="utf-8", errors="replace").splitlines()[-1500:]
+                    LOG_PATH.write_text("\n".join(kept) + "\n", encoding="utf-8")
         except Exception:
             pass
 
@@ -2156,7 +2182,7 @@ class Automod:
         if self._rcon_fn:
             try:
                 self._rcon_fn(
-                    AUTOMOD_KEY, f"AdminDisbandSquad {team_id} {squad_id}"
+                    self.key, f"AdminDisbandSquad {team_id} {squad_id}"
                 )
             except Exception:
                 pass
@@ -2182,7 +2208,7 @@ class Automod:
             )
         elif self._announce_fn:
             try:
-                self._announce_fn(AUTOMOD_KEY, bcast)
+                self._announce_fn(self.key, bcast)
             except Exception:
                 pass
         try:
@@ -2288,13 +2314,13 @@ class Automod:
         if self._rcon_fn:
             try:
                 self._rcon_fn(
-                    AUTOMOD_KEY, f"AdminDisbandSquad {team_id} {squad_id}"
+                    self.key, f"AdminDisbandSquad {team_id} {squad_id}"
                 )
             except Exception:
                 pass
         if self._announce_fn:
             try:
-                self._announce_fn(AUTOMOD_KEY, bcast)
+                self._announce_fn(self.key, bcast)
             except Exception:
                 pass
         try:
@@ -2430,10 +2456,10 @@ class Automod:
         try:
             if self._rcon_fn:
                 if action == "ban":
-                    self._rcon_fn(AUTOMOD_KEY, f"AdminBan {steam_id} {days} {why}")
+                    self._rcon_fn(self.key, f"AdminBan {steam_id} {days} {why}")
                 for attempt in range(3):
                     kick_reply = self._rcon_fn(
-                        AUTOMOD_KEY, f"AdminKick {steam_id} {why}"
+                        self.key, f"AdminKick {steam_id} {why}"
                     ) or ""
                     low = kick_reply.lower()
                     if "kicked" in low or "kick" in low or attempt == 2:
@@ -2454,7 +2480,7 @@ class Automod:
 
         try:
             if self._announce_fn:
-                self._announce_fn(AUTOMOD_KEY, msg)
+                self._announce_fn(self.key, msg)
         except Exception:
             pass
 
@@ -2471,7 +2497,7 @@ class Automod:
 
         row = {
             "kind": action,
-            "key": AUTOMOD_KEY,
+            "key": self.key,
             "date": datetime.now(MSK).strftime("%Y-%m-%d"),
             "clock": datetime.now(MSK).strftime("%H:%M:%S"),
             "steamId": steam_id,
@@ -2498,7 +2524,7 @@ class Automod:
         if not steam_id or not self._rcon_fn:
             return
         try:
-            self._rcon_fn(AUTOMOD_KEY, f"AdminWarn {steam_id} {_safe(text, 120)}")
+            self._rcon_fn(self.key, f"AdminWarn {steam_id} {_safe(text, 120)}")
         except Exception:
             pass
 
@@ -3284,14 +3310,14 @@ class Automod:
             time.sleep(0.8)
 
     def _tail_once(self) -> None:
-        if not SQUAD_LOG.is_file():
+        if not self.squad_log.is_file():
             return
-        size = SQUAD_LOG.stat().st_size
+        size = self.squad_log.stat().st_size
         if size < self._log_pos:
             self._log_pos = 0
         if size == self._log_pos:
             return
-        with SQUAD_LOG.open("rb") as fh:
+        with self.squad_log.open("rb") as fh:
             fh.seek(self._log_pos)
             chunk = fh.read()
             self._log_pos = fh.tell()
@@ -3603,5 +3629,14 @@ def parse_roster_blob(blob: str) -> dict[str, dict[str, Any]]:
     return out
 
 
-# Singleton used by agent
-AUTOMOD = Automod()
+def get_automod(key: str) -> Automod | None:
+    """Return PB1/PB2 automod instance or None."""
+    k = (key or "").strip().upper()
+    return INSTANCES.get(k)
+
+
+# Singletons used by agent (AUTOMOD = PB1 for backward compat)
+INSTANCES: dict[str, Automod] = {
+    k: Automod(k, host) for k, host in AUTOMOD_HOSTS.items()
+}
+AUTOMOD = INSTANCES["PB1"]

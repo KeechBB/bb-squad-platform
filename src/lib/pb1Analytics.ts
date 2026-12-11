@@ -1,15 +1,24 @@
 /**
- * PB1 analytics: concurrent online (not unique-per-hour).
+ * Public analytics (PB1/PB2): concurrent online (not unique-per-hour).
  * Day = hours 0–23; week = days Mon–Sun; month = days of calendar month.
  * Staff = SUPER_ADMIN + PUBLIC_ADMIN + PUBLIC_MOD (Keech + паблик админ/мод).
  * Queue (yellow) from live RCON + light sample cache.
  */
 import fs from "fs";
 import path from "path";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { runPanelka, type PanelkaServer } from "@/lib/panelkaRcon";
 
 export const PB1_SERVER_KEYS = ["TPUB1", "PB1", "TPUB", "PUBLIC"] as const;
+export const PB2_SERVER_KEYS = ["TPUB2", "PB2"] as const;
+export type PublicAnalyticsServer = "PB1" | "PB2";
+
+export function serverKeysForAnalytics(
+  server: PublicAnalyticsServer
+): readonly string[] {
+  return server === "PB2" ? PB2_SERVER_KEYS : PB1_SERVER_KEYS;
+}
 
 const STAFF_ROLES = ["SUPER_ADMIN", "PUBLIC_ADMIN", "PUBLIC_MOD"] as const;
 const WAKE_MIN_CONCURRENT = 51;
@@ -46,6 +55,7 @@ export type Pb1AnalyticsScope = "day" | "week" | "month";
 
 export type Pb1AnalyticsPayload = {
   scope: Pb1AnalyticsScope;
+  server: PublicAnalyticsServer;
   key: string;
   label: string;
   range: { fromYmd: string; toYmd: string };
@@ -221,28 +231,34 @@ async function loadStaffSteamSet(): Promise<Set<string>> {
   return new Set(ids);
 }
 
-async function loadFirstSeenMap(): Promise<Map<string, string>> {
-  const cached = memGet<[string, string][]>("first-seen-v2");
+async function loadFirstSeenMap(
+  keys: readonly string[]
+): Promise<Map<string, string>> {
+  const cacheKey = `first-seen-v3:${keys.join(",")}`;
+  const cached = memGet<[string, string][]>(cacheKey);
   if (cached) return new Map(cached);
   const rows = await prisma.$queryRaw<{ steamId: string; firstAt: Date }[]>`
     SELECT "steamId", MIN("joinedAt") AS "firstAt"
     FROM "SquadServerSession"
-    WHERE "serverKey" IN ('TPUB1','PB1','TPUB','PUBLIC')
+    WHERE "serverKey" IN (${Prisma.join([...keys])})
     GROUP BY "steamId"`;
   const pairs: [string, string][] = rows.map((r) => [
     r.steamId,
     mskYmd(new Date(r.firstAt)),
   ]);
-  memSet("first-seen-v2", pairs);
+  memSet(cacheKey, pairs);
   return new Map(pairs);
 }
 
-async function loadSessionsForDay(ymd: string): Promise<SessionLite[]> {
+async function loadSessionsForDay(
+  ymd: string,
+  keys: readonly string[]
+): Promise<SessionLite[]> {
   const { start, end } = mskDayBounds(ymd);
   const padStart = new Date(start.getTime() - 12 * 3600_000);
   const rows = await prisma.squadServerSession.findMany({
     where: {
-      serverKey: { in: [...PB1_SERVER_KEYS] },
+      serverKey: { in: [...keys] },
       joinedAt: { lt: end },
       OR: [{ leftAt: null }, { leftAt: { gt: padStart } }],
     },
@@ -440,14 +456,18 @@ function buildDayRollup(
   };
 }
 
-async function getDayRollup(ymd: string): Promise<DayRollup> {
-  const memKey = `day-v3:${ymd}`;
+async function getDayRollup(
+  ymd: string,
+  keys: readonly string[],
+  server: PublicAnalyticsServer
+): Promise<DayRollup> {
+  const memKey = `day-v4:${server}:${ymd}`;
   const hit = memGet<DayRollup>(memKey);
   if (hit) return hit;
 
   ensureCacheDir();
   const today = mskYmd();
-  const fp = path.join(CACHE_DIR, `day-v3-${ymd}.json`);
+  const fp = path.join(CACHE_DIR, `day-v4-${server}-${ymd}.json`);
   if (ymd < today && fs.existsSync(fp)) {
     try {
       const parsed = JSON.parse(fs.readFileSync(fp, "utf8")) as DayRollup;
@@ -460,9 +480,9 @@ async function getDayRollup(ymd: string): Promise<DayRollup> {
 
   const { start, end } = mskDayBounds(ymd);
   const [sessions, staff, firstSeen] = await Promise.all([
-    loadSessionsForDay(ymd),
+    loadSessionsForDay(ymd, keys),
     loadStaffSteamSet(),
-    loadFirstSeenMap(),
+    loadFirstSeenMap(keys),
   ]);
   const queueSamples = readQueueSamples(start.getTime(), end.getTime());
   const rollup = buildDayRollup(ymd, sessions, staff, firstSeen, queueSamples);
@@ -477,48 +497,59 @@ async function getDayRollup(ymd: string): Promise<DayRollup> {
   return rollup;
 }
 
-async function countUniqueInRange(fromYmd: string, toYmd: string): Promise<number> {
+async function countUniqueInRange(
+  fromYmd: string,
+  toYmd: string,
+  keys: readonly string[]
+): Promise<number> {
   const { start } = mskDayBounds(fromYmd);
   const { end } = mskDayBounds(toYmd);
   const rows = await prisma.$queryRaw<{ c: bigint }[]>`
     SELECT COUNT(DISTINCT "steamId") AS c
     FROM "SquadServerSession"
-    WHERE "serverKey" IN ('TPUB1','PB1','TPUB','PUBLIC')
+    WHERE "serverKey" IN (${Prisma.join([...keys])})
       AND "joinedAt" < ${end}
       AND ( "leftAt" IS NULL OR "leftAt" > ${start} )`;
   return Number(rows[0]?.c || 0);
 }
 
-async function countNewInRange(fromYmd: string, toYmd: string): Promise<number> {
+async function countNewInRange(
+  fromYmd: string,
+  toYmd: string,
+  keys: readonly string[]
+): Promise<number> {
   const { start } = mskDayBounds(fromYmd);
   const { end } = mskDayBounds(toYmd);
   const rows = await prisma.$queryRaw<{ c: bigint }[]>`
     SELECT COUNT(*) AS c FROM (
       SELECT "steamId"
       FROM "SquadServerSession"
-      WHERE "serverKey" IN ('TPUB1','PB1','TPUB','PUBLIC')
+      WHERE "serverKey" IN (${Prisma.join([...keys])})
       GROUP BY "steamId"
       HAVING MIN("joinedAt") >= ${start} AND MIN("joinedAt") < ${end}
     ) t`;
   return Number(rows[0]?.c || 0);
 }
 
-async function fetchLiveNow(): Promise<Pb1LiveNow | null> {
+async function fetchLiveNow(
+  uiKey: PublicAnalyticsServer,
+  keys: readonly string[]
+): Promise<Pb1LiveNow | null> {
   try {
     const [statusData, playersData, staff] = await Promise.all([
-      runPanelka(["status", "PB1"], 20000) as Promise<{
+      runPanelka(["status", uiKey], 20000) as Promise<{
         ok?: boolean;
         servers?: PanelkaServer[];
         server?: PanelkaServer;
       }>,
-      runPanelka(["players", "PB1"], 20000).catch(() => null) as Promise<{
+      runPanelka(["players", uiKey], 20000).catch(() => null) as Promise<{
         players?: { steamId?: string }[];
       } | null>,
       loadStaffSteamSet(),
     ]);
     const server =
       statusData.server ||
-      (statusData.servers || []).find((s) => s.key === "PB1") ||
+      (statusData.servers || []).find((s) => s.key === uiKey) ||
       (statusData.servers || [])[0];
     if (!server) return null;
 
@@ -535,7 +566,7 @@ async function fetchLiveNow(): Promise<Pb1LiveNow | null> {
       const now = Date.now();
       const open = await prisma.squadServerSession.findMany({
         where: {
-          serverKey: { in: [...PB1_SERVER_KEYS] },
+          serverKey: { in: [...keys] },
           leftAt: null,
           joinedAt: { gte: new Date(now - 12 * 3600_000) },
         },
@@ -616,8 +647,11 @@ function avgWake(days: DayRollup[]): number | null {
 export async function buildPb1Analytics(opts: {
   scope: Pb1AnalyticsScope;
   key: string;
+  server?: PublicAnalyticsServer;
 }): Promise<Pb1AnalyticsPayload> {
   const scope = opts.scope;
+  const server: PublicAnalyticsServer = opts.server === "PB2" ? "PB2" : "PB1";
+  const keys = serverKeysForAnalytics(server);
   const today = mskYmd();
   let key = String(opts.key || "").trim();
 
@@ -653,7 +687,7 @@ export async function buildPb1Analytics(opts: {
   const CONC = 4;
   for (let i = 0; i < ymds.length; i += CONC) {
     const chunk = ymds.slice(i, i + CONC);
-    rollups.push(...(await Promise.all(chunk.map((d) => getDayRollup(d)))));
+    rollups.push(...(await Promise.all(chunk.map((d) => getDayRollup(d, keys, server)))));
   }
 
   let bars: Pb1Bar[] = [];
@@ -696,7 +730,9 @@ export async function buildPb1Analytics(opts: {
   }
 
   const live =
-    scope === "day" && fromYmd === today ? await fetchLiveNow() : null;
+    scope === "day" && fromYmd === today
+      ? await fetchLiveNow(server, keys)
+      : null;
 
   // If viewing today, patch current hour with live concurrent
   if (live && scope === "day" && fromYmd === today) {
@@ -724,13 +760,13 @@ export async function buildPb1Analytics(opts: {
     daysInclusive(
       weekB.fromYmd,
       weekB.toYmd > today ? today : weekB.toYmd
-    ).map((d) => getDayRollup(d))
+    ).map((d) => getDayRollup(d, keys, server))
   );
   const monthRollups = await Promise.all(
     daysInclusive(
       monthB.fromYmd,
       monthB.toYmd > today ? today : monthB.toYmd
-    ).map((d) => getDayRollup(d))
+    ).map((d) => getDayRollup(d, keys, server))
   );
 
   const [
@@ -741,20 +777,27 @@ export async function buildPb1Analytics(opts: {
     newWeek,
     newMonth,
   ] = await Promise.all([
-    countUniqueInRange(toYmd, toYmd),
+    countUniqueInRange(toYmd, toYmd, keys),
     countUniqueInRange(
       weekB.fromYmd,
-      weekB.toYmd > today ? today : weekB.toYmd
+      weekB.toYmd > today ? today : weekB.toYmd,
+      keys
     ),
     countUniqueInRange(
       monthB.fromYmd,
-      monthB.toYmd > today ? today : monthB.toYmd
+      monthB.toYmd > today ? today : monthB.toYmd,
+      keys
     ),
-    countNewInRange(toYmd, toYmd),
-    countNewInRange(weekB.fromYmd, weekB.toYmd > today ? today : weekB.toYmd),
+    countNewInRange(toYmd, toYmd, keys),
+    countNewInRange(
+      weekB.fromYmd,
+      weekB.toYmd > today ? today : weekB.toYmd,
+      keys
+    ),
     countNewInRange(
       monthB.fromYmd,
-      monthB.toYmd > today ? today : monthB.toYmd
+      monthB.toYmd > today ? today : monthB.toYmd,
+      keys
     ),
   ]);
 
@@ -771,6 +814,7 @@ export async function buildPb1Analytics(opts: {
 
   return {
     scope,
+    server,
     key,
     label,
     range: { fromYmd, toYmd },

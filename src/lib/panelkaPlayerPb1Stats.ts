@@ -1,5 +1,5 @@
 /**
- * Admin-only PB1 player card stats (panelka).
+ * Admin-only public (PB1+PB2) player card stats (panelka).
  * Disk cache: data/cache/panelka-pb1-stats/<steamId>.json — warm cron fills it.
  */
 import fs from "fs";
@@ -13,7 +13,8 @@ import { canonKitName } from "@/lib/squadKits";
 import { PUBLIC_SERVER_KEYS } from "@/lib/squadServers";
 import { runPanelka } from "@/lib/panelkaRcon";
 
-const PB1_KEYS = ["TPUB1", "PB1", "TPUB", "PUBLIC"] as const;
+/** Session keys for both public servers (legacy cache filename kept). */
+const PB1_KEYS = ["TPUB1", "PB1", "TPUB", "PUBLIC", "TPUB2", "PB2"] as const;
 const STEAM_RE = /^7656\d{13}$/;
 const MSK_OFFSET_HOURS = 3;
 /** Squad on Steam */
@@ -798,7 +799,7 @@ export async function listRecentPb1SteamIds(
   const rows = await prisma.$queryRaw<{ steamId: string }[]>`
     SELECT DISTINCT "steamId"
     FROM "SquadServerSession"
-    WHERE "serverKey" IN ('TPUB1','PB1','TPUB','PUBLIC')
+    WHERE "serverKey" IN ('TPUB1','PB1','TPUB','PUBLIC','TPUB2','PB2')
       AND "joinedAt" >= ${since}
       AND "steamId" ~ '^7656[0-9]{13}$'
     ORDER BY "steamId"

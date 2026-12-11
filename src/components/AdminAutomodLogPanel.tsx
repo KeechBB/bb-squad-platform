@@ -253,7 +253,7 @@ export function AdminAutomodLogPanel() {
 
       <div className="journal-window">
         <div className="journal-window-head">
-          <span>Глаз бога · лог автомода PB1</span>
+          <span>Глаз бога · лог автомода PB1/PB2</span>
           <span className="muted">
             {filtered.length
               ? `${filtered.length} записей · стр. ${sliced.page}/${sliced.pageCount}`

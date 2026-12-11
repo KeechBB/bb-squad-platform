@@ -2886,7 +2886,7 @@ export function PlayerModModal({
           ) : null}
 
           {pb1Stats ? (
-            <div className="panelka-pb1-stats" aria-label="Статистика PB1 (только админка)">
+            <div className="panelka-pb1-stats" aria-label="Статистика паблика PB1/PB2 (только админка)">
               <div className="panelka-pb1-cards">
                 <div className="panelka-pb1-card">
                   <span>Steam Squad</span>
@@ -2902,7 +2902,7 @@ export function PlayerModModal({
                   ) : null}
                 </div>
                 <div className="panelka-pb1-card">
-                  <span>Онлайн PB1</span>
+                  <span>Онлайн паблик</span>
                   <strong>{pb1Stats.hoursLabel}</strong>
                 </div>
                 <div className="panelka-pb1-card">
@@ -2927,7 +2927,7 @@ export function PlayerModModal({
               </div>
               <div className="panelka-pb1-chart">
                 <div className="panelka-pb1-chart-head">
-                  <span>График заходов · 90 дней · PB1</span>
+                  <span>График заходов · 90 дней · PB1/PB2</span>
                   <span className="muted">
                     {pb1Stats.visitDays} дн. с онлайном
                   </span>
@@ -2940,7 +2940,7 @@ export function PlayerModModal({
                 <div
                   className="panelka-pb1-bars"
                   role="img"
-                  aria-label="Минуты на PB1 по дням"
+                  aria-label="Минуты на паблике PB1/PB2 по дням"
                 >
                   {pb1Stats.visitBars.map((b) => {
                     const pct =

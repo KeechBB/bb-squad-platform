@@ -560,10 +560,10 @@ def _save_player_ips_map(ips):
 
 
 def rebuild_player_ips_map(max_bytes=40_000_000):
-    """Scan PB1/TPUB1 PostLogin lines → steam→ip map (admin geo)."""
+    """Scan PB1/PB2 (TPUB1/TPUB2) PostLogin lines → steam→ip map (admin geo)."""
     ips = _load_player_ips_map()
     scanned = 0
-    for hk in ("TPUB1", "PB1"):
+    for hk in ("TPUB1", "TPUB2", "PB1", "PB2"):
         log_path = f"/home/squad/servers/{hk}/SquadGame/Saved/Logs/SquadGame.log"
         try:
             with open(log_path, "rb") as handle:
@@ -581,7 +581,7 @@ def rebuild_player_ips_map(max_bytes=40_000_000):
 
 
 def player_ip(steam_id):
-    """Best-effort last IP for Steam from PB1/TPUB1 SquadGame.log (admin geo)."""
+    """Best-effort last IP for Steam from PB1/PB2 SquadGame.log (admin geo)."""
     if not re.fullmatch(r"7656\d{13}", steam_id or ""):
         return {"ok": False, "error": "bad steam"}
     ips = _load_player_ips_map()
@@ -595,7 +595,7 @@ def player_ip(steam_id):
         + r"\)",
         re.I,
     )
-    for hk in ("TPUB1", "PB1"):
+    for hk in ("TPUB1", "TPUB2", "PB1", "PB2"):
         log_path = f"/home/squad/servers/{hk}/SquadGame/Saved/Logs/SquadGame.log"
         try:
             with open(log_path, "rb") as handle:
@@ -781,7 +781,7 @@ def read_automod_log(limit=500):
                         "action": "tk_hit",
                         "date": date,
                         "clock": clock,
-                        "key": "PB1",
+                        "key": row.get("key") or "PB1",
                         "steamId": str(row.get("steamId") or ""),
                         "name": (row.get("name") or "")[:48],
                         "reason": reason[:120],
@@ -799,7 +799,7 @@ def read_automod_log(limit=500):
                         "action": "error",
                         "date": date,
                         "clock": clock,
-                        "key": "PB1",
+                        "key": row.get("key") or "PB1",
                         "steamId": str(row.get("steamId") or ""),
                         "name": (row.get("name") or "")[:48],
                         "reason": (row.get("kind") or "punish")[:80],
