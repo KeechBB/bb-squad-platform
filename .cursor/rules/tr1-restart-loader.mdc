@@ -7,7 +7,9 @@ alwaysApply: true
 
 После **любого** рестарта TR1–TR5 (панелька, multi-restart, watchdog, update):
 
-1. Дождаться, пока RCON снова отвечает (`ShowCurrentMap`).
-2. Сразу поставить **ModLoader_v1** (`AdminChangeLayer` / panelka `change-now`).
+1. Рестарт процесса возвращается сразу.
+2. В **фоне** (detached `ensure-default-layer`): ждать RCON → settle → `AdminChangeLayer ModLoader_v1` с ретраями и проверкой `ShowCurrentMap`.
+3. Результат: `/tmp/bb-panelka-default-layer-<KEY>.json`.
 
-Хелпер: `panelka_rcon.ensure_tr_loader_after_restart` (вызывается из `server_restart` / `server_restart_multi`). Legacy alias: `ensure_tr1_loader_after_restart`.
+Хелперы: `panelka_rcon._queue_ensure_default_layer` / `ensure_tr_loader_after_restart`.
+PB1/PB2 аналогично → Seed.

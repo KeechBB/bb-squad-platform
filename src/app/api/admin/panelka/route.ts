@@ -159,14 +159,15 @@ export async function GET(req: Request) {
             )
         ),
       ];
-      if (keys.length < 1) {
+      const scoped = filterKeysForRole(keys, role);
+      if (scoped.length < 1) {
         return NextResponse.json({ ok: false, error: "укажи сервер" }, { status: 400 });
       }
-      if (keys.length === 1) {
-        const data = await runPanelka(["update-progress", keys[0]], 35000);
+      if (scoped.length === 1) {
+        const data = await runPanelka(["update-progress", scoped[0]], 35000);
         return NextResponse.json(data);
       }
-      const data = await runPanelka(["update-progress-multi"], 45000, { keys });
+      const data = await runPanelka(["update-progress-multi"], 45000, { keys: scoped });
       return NextResponse.json(data);
     }
     if (op === "players" || op === "roster") {
@@ -174,6 +175,7 @@ export async function GET(req: Request) {
       if (!isPanelkaKey(key)) {
         return NextResponse.json({ ok: false, error: "нет такого сервера" }, { status: 400 });
       }
+      if (!canUsePanelkaKey(role, key)) return denyKey(role);
       // quiet=1 — автополл: без записи ников и без тяжёлой покраски ролей
       const quiet = url.searchParams.get("quiet") === "1";
       // Instant path: plaza disk cache (filled by panelka_rcon). Quiet polls love this.
@@ -235,6 +237,7 @@ export async function GET(req: Request) {
       if (!isPanelkaKey(key)) {
         return NextResponse.json({ ok: false, error: "нет такого сервера" }, { status: 400 });
       }
+      if (!canUsePanelkaKey(role, key)) return denyKey(role);
       // Только живой лог-запись (roster-diff), TTL 30 мин. Без пересборки из БД.
       const data = await runPanelka(["leaves", key], 8000);
       return NextResponse.json(data);
@@ -255,6 +258,7 @@ export async function GET(req: Request) {
       if (!isPanelkaKey(key)) {
         return NextResponse.json({ ok: false, error: "нет такого сервера" }, { status: 400 });
       }
+      if (!canUsePanelkaKey(role, key)) return denyKey(role);
       const data = await runPanelka(["chat", key], 20000);
       return NextResponse.json(data);
     }
@@ -341,6 +345,7 @@ export async function GET(req: Request) {
       if (!isPanelkaKey(key) || !STEAM_RE.test(steamId)) {
         return NextResponse.json({ ok: false, error: "нет игрока" }, { status: 400 });
       }
+      if (!canUsePanelkaKey(role, key)) return denyKey(role);
       const { panelkaTeamkillsForCard } = await import("@/lib/panelkaTeamkills");
       const cachedTk = panelkaTeamkillsForCard(steamId, key);
       try {
@@ -440,6 +445,7 @@ export async function GET(req: Request) {
       if (!isPanelkaKey(key)) {
         return NextResponse.json({ ok: false, error: "нет такого сервера" }, { status: 400 });
       }
+      if (!canUsePanelkaKey(role, key)) return denyKey(role);
       const data = await runPanelka(["mods", key], 45000);
       return NextResponse.json(data);
     }
@@ -463,7 +469,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const { session, error } = await requirePanelkaAccess();
+  const { session, role, error } = await requirePanelkaAccess();
   if (error) return error;
   const body = (await req.json().catch(() => null)) as {
     key?: string;
@@ -515,17 +521,28 @@ export async function POST(req: Request) {
   // Multi-server restart / steamcmd update — key optional; selection is body.keys
   if (action === "server-restart-multi" || action === "server-update-multi") {
     const rawKeys = Array.isArray(body?.keys) ? body.keys : [];
-    const keys = [
-      ...new Set(
-        rawKeys
-          .map((item) => String(item || "").trim().toUpperCase())
-          .filter((item): item is (typeof PANELKA_KEYS)[number] =>
-            (PANELKA_KEYS as readonly string[]).includes(item)
-          )
-      ),
-    ];
+    const keys = filterKeysForRole(
+      [
+        ...new Set(
+          rawKeys
+            .map((item) => String(item || "").trim().toUpperCase())
+            .filter((item): item is (typeof PANELKA_KEYS)[number] =>
+              (PANELKA_KEYS as readonly string[]).includes(item)
+            )
+        ),
+      ],
+      role
+    );
     if (keys.length < 1) {
-      return NextResponse.json({ ok: false, error: "выбери сервера" }, { status: 400 });
+      return NextResponse.json(
+        {
+          ok: false,
+          error: isTrainingPanelRole(role)
+            ? "модератор тренировочных: только TR2–TR5"
+            : "выбери сервера",
+        },
+        { status: 400 }
+      );
     }
     try {
       const data = await runPanelka([action], 600000, { keys });
@@ -588,6 +605,7 @@ export async function POST(req: Request) {
   if (!isPanelkaKey(key) || !ACTIONS.has(action)) {
     return NextResponse.json({ ok: false, error: "нельзя так" }, { status: 400 });
   }
+  if (!canUsePanelkaKey(role, key)) return denyKey(role);
   if ((action === "change-now" || action === "change-next") && !LAYER_ID_RE.test(layer)) {
     return NextResponse.json({ ok: false, error: "карта не из списка" }, { status: 400 });
   }
@@ -654,7 +672,8 @@ export async function POST(req: Request) {
       return NextResponse.json(data);
     }
     if (action === "server-restart") {
-      const data = await runPanelka(["server-restart", key], 120000);
+      // Restart itself is quick; ModLoader/Seed apply in a detached worker.
+      const data = await runPanelka(["server-restart", key], 180000);
       return NextResponse.json(data);
     }
     if (action === "server-update") {
@@ -663,7 +682,7 @@ export async function POST(req: Request) {
     }
     if (action === "camera-add") {
       const scopeRaw = String(body?.scope || "").trim().toLowerCase();
-      const scope =
+      let scope =
         scopeRaw === "train" || scopeRaw === "tr" || scopeRaw === "training"
           ? "train"
           : scopeRaw === "public" || scopeRaw === "pub" || scopeRaw === "pb"
@@ -671,6 +690,15 @@ export async function POST(req: Request) {
             : scopeRaw === "full" || scopeRaw === "all" || scopeRaw === "both" || scopeRaw === "ful"
               ? "full"
               : "";
+      if (isTrainingPanelRole(role)) {
+        if (scope && scope !== "train") {
+          return NextResponse.json(
+            { ok: false, error: "модератор тренировочных: только камера на TR" },
+            { status: 403 }
+          );
+        }
+        scope = "train";
+      }
       if (!scope) {
         return NextResponse.json(
           { ok: false, error: "выбери: фул / тренировочные (TR) / паблик (PB)" },

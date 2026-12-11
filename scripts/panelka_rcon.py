@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -5001,8 +5002,8 @@ def mod_remove(key: str, raw: str) -> dict:
     return ssh_job({"op": "mod-remove", "key": key, "modId": mid}, timeout=40)
 
 
-def _wait_rcon_ready(key: str, wait_sec: float = 180.0) -> dict:
-    deadline = time.time() + max(30.0, float(wait_sec))
+def _wait_rcon_ready(key: str, wait_sec: float = 240.0) -> dict:
+    deadline = time.time() + max(45.0, float(wait_sec))
     last_err = ""
     while time.time() < deadline:
         try:
@@ -5011,7 +5012,7 @@ def _wait_rcon_ready(key: str, wait_sec: float = 180.0) -> dict:
                 timeout=25,
             )
             if out.get("ok") and str(out.get("text") or "").strip():
-                return {"ok": True}
+                return {"ok": True, "text": str(out.get("text") or "").strip()}
             last_err = str(out.get("error") or out.get("text") or "empty")
         except Exception as exc:
             last_err = str(exc)
@@ -5019,16 +5020,96 @@ def _wait_rcon_ready(key: str, wait_sec: float = 180.0) -> dict:
     return {"ok": False, "error": f"RCON not ready: {last_err}"}
 
 
+def _show_current_map(key: str) -> str:
+    try:
+        out = ssh_job({"op": "cmd", "key": key, "command": "ShowCurrentMap"}, timeout=25)
+        return str((out or {}).get("text") or "").strip()
+    except Exception:
+        return ""
+
+
+def _map_matches_wanted(text: str, wanted: str) -> bool:
+    t = (text or "").lower()
+    w = (wanted or "").lower()
+    if not t or not w:
+        return False
+    if w in t:
+        return True
+    if w == "seed" or w.endswith("_seed_v1"):
+        return bool(re.search(r"_seed_v\d+", t, re.I))
+    if "modloader" in w:
+        return "modloader" in t
+    return False
+
+
+def _write_default_layer_result(key: str, payload: dict) -> None:
+    try:
+        Path(f"/tmp/bb-panelka-default-layer-{key}.json").write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+    except OSError:
+        pass
+    try:
+        if STATUS_CACHE.is_file():
+            STATUS_CACHE.unlink()
+    except OSError:
+        pass
+
+
+def _change_layer_with_verify(
+    key: str,
+    chosen: str,
+    *,
+    attempts: int = 6,
+    settle_sec: float = 20.0,
+    retry_sleep: float = 12.0,
+) -> dict:
+    """AdminChangeLayer with settle + retries + ShowCurrentMap verify."""
+    attempts = max(1, int(attempts))
+    last: dict = {"ok": False, "error": "no attempts", "layer": chosen, "key": key}
+    if settle_sec > 0:
+        time.sleep(settle_sec)
+    for i in range(attempts):
+        try:
+            ch = command(key, "change-now", chosen, "")
+        except Exception as exc:
+            ch = {"ok": False, "error": str(exc)}
+        if not isinstance(ch, dict):
+            ch = {"ok": False, "error": "bad change reply"}
+        ch = dict(ch)
+        ch["layer"] = chosen
+        ch["key"] = key
+        ch["attempt"] = i + 1
+        time.sleep(8 if i == 0 else 6)
+        shown = _show_current_map(key)
+        ch["shown"] = shown
+        if _map_matches_wanted(shown, chosen):
+            ch["ok"] = True
+            ch["verified"] = True
+            return ch
+        ch["ok"] = False
+        ch["verified"] = False
+        ch["error"] = ch.get("error") or f"map still not {chosen}"
+        last = ch
+        if i + 1 < attempts:
+            time.sleep(retry_sleep)
+    return last
+
+
 def ensure_pb1_seed_after_restart(
     layer: str = "",
-    wait_sec: float = 180.0,
+    wait_sec: float = 240.0,
     key: str = "PB1",
 ) -> dict:
     """Canon: after PB1/PB2 restart put a Seed-mode map (see pb1-restart-seed.mdc)."""
     pub = key if key in ("PB1", "PB2") else "PB1"
     ready = _wait_rcon_ready(pub, wait_sec=wait_sec)
     if not ready.get("ok"):
-        return ready
+        out = dict(ready)
+        out["key"] = pub
+        _write_default_layer_result(pub, out)
+        return out
 
     chosen = (layer or "").strip()
     if not chosen or not LAYER_ID_RE.fullmatch(chosen):
@@ -5053,21 +5134,15 @@ def ensure_pb1_seed_after_restart(
         except Exception:
             pass
 
-    try:
-        ch = command(pub, "change-now", chosen, "")
-    except Exception as exc:
-        ch = {"ok": False, "error": str(exc)}
-    if isinstance(ch, dict):
-        ch = dict(ch)
-        ch["layer"] = chosen
-        return ch
-    return {"ok": False, "error": "bad change reply", "layer": chosen}
+    result = _change_layer_with_verify(pub, chosen)
+    _write_default_layer_result(pub, result)
+    return result
 
 
 def ensure_tr_loader_after_restart(
     key: str = "TR1",
     layer: str = "ModLoader_v1",
-    wait_sec: float = 180.0,
+    wait_sec: float = 240.0,
 ) -> dict:
     """Canon: after any TR1–TR5 restart put ModLoader_v1 (HitZone / stats init)."""
     key = str(key or "").strip().upper()
@@ -5075,26 +5150,23 @@ def ensure_tr_loader_after_restart(
         return {"ok": False, "error": f"not a TR server: {key}"}
     ready = _wait_rcon_ready(key, wait_sec=wait_sec)
     if not ready.get("ok"):
-        return ready
+        out = dict(ready)
+        out["key"] = key
+        out["layer"] = "ModLoader_v1"
+        _write_default_layer_result(key, out)
+        return out
 
     chosen = (layer or "").strip() or "ModLoader_v1"
     if not LAYER_ID_RE.fullmatch(chosen):
         chosen = "ModLoader_v1"
-    try:
-        ch = command(key, "change-now", chosen, "")
-    except Exception as exc:
-        ch = {"ok": False, "error": str(exc)}
-    if isinstance(ch, dict):
-        ch = dict(ch)
-        ch["layer"] = chosen
-        ch["key"] = key
-        return ch
-    return {"ok": False, "error": "bad change reply", "layer": chosen, "key": key}
+    result = _change_layer_with_verify(key, chosen)
+    _write_default_layer_result(key, result)
+    return result
 
 
 def ensure_tr1_loader_after_restart(
     layer: str = "ModLoader_v1",
-    wait_sec: float = 180.0,
+    wait_sec: float = 240.0,
 ) -> dict:
     """Legacy alias — TR1 only."""
     return ensure_tr_loader_after_restart(key="TR1", layer=layer, wait_sec=wait_sec)
@@ -5110,6 +5182,41 @@ def ensure_default_layer_after_restart(key: str) -> dict | None:
     return None
 
 
+def _queue_ensure_default_layer(key: str) -> dict:
+    """Detached ensure so Next.js timeout cannot SIGKILL mid-wait."""
+    key = str(key or "").strip().upper()
+    wanted = DEFAULT_LAYER_AFTER_RESTART.get(key)
+    if not wanted:
+        return {"ok": False, "error": "no default layer", "key": key}
+    script = Path(__file__).resolve()
+    log_path = f"/tmp/bb-panelka-default-layer-{key}.log"
+    try:
+        log_f = open(log_path, "ab", buffering=0)
+    except OSError:
+        log_f = subprocess.DEVNULL
+    try:
+        subprocess.Popen(
+            [sys.executable, str(script), "ensure-default-layer", key],
+            stdout=log_f,
+            stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL,
+            start_new_session=True,
+            cwd=str(script.parent),
+            env={**os.environ},
+        )
+    except Exception as exc:
+        return {"ok": False, "error": str(exc), "key": key, "layer": wanted}
+    pending = {
+        "ok": True,
+        "queued": True,
+        "key": key,
+        "layer": wanted if wanted != "SEED" else "SEED",
+        "log": log_path,
+    }
+    _write_default_layer_result(key, {**pending, "status": "queued"})
+    return pending
+
+
 def server_restart(key: str, ensure_default: bool = True) -> dict:
     result = ssh_job({"op": "server-restart", "key": key}, timeout=90)
     if (
@@ -5118,20 +5225,16 @@ def server_restart(key: str, ensure_default: bool = True) -> dict:
         and isinstance(result, dict)
         and result.get("ok")
     ):
-        try:
-            default = ensure_default_layer_after_restart(key)
-        except Exception as exc:
-            default = {"ok": False, "error": str(exc)}
+        default = _queue_ensure_default_layer(key)
         result = dict(result)
         result["defaultLayer"] = default
-        # keep legacy key for PB1 callers / logs
         if key in ("PB1", "PB2"):
             result["seed"] = default
     return result
 
 
 def server_restart_multi(keys: list[str]) -> dict:
-    """Restart selected servers; PB1/PB2→SEED, TR1–TR5→ModLoader_v1 after process up."""
+    """Restart selected servers; PB→SEED / TR→ModLoader queued in background."""
     ordered: list[str] = []
     seen: set[str] = set()
     for raw in keys:
@@ -5154,10 +5257,7 @@ def server_restart_multi(keys: list[str]) -> dict:
         row = results.get(key) or {}
         if not row.get("ok") or key not in DEFAULT_LAYER_AFTER_RESTART:
             continue
-        try:
-            default = ensure_default_layer_after_restart(key)
-        except Exception as exc:
-            default = {"ok": False, "error": str(exc)}
+        default = _queue_ensure_default_layer(key)
         row = dict(row)
         row["defaultLayer"] = default
         if key in ("PB1", "PB2"):
@@ -5171,19 +5271,21 @@ def server_restart_multi(keys: list[str]) -> dict:
         bits.append("ок: " + ", ".join(ok_keys))
     if fail_keys:
         bits.append("ошибка: " + ", ".join(fail_keys))
-    for key in ("PB1", "PB2", "TR1"):
-        if key not in results or not results[key].get("ok"):
-            continue
-        layer_info = results[key].get("defaultLayer") or {}
-        layer_name = layer_info.get("layer") if isinstance(layer_info, dict) else None
-        if layer_name:
-            bits.append(f"{key}→{layer_name}")
+    queued = [
+        k
+        for k in ordered
+        if isinstance((results.get(k) or {}).get("defaultLayer"), dict)
+        and (results[k]["defaultLayer"] or {}).get("queued")
+    ]
+    if queued:
+        bits.append("карта в фоне: " + ", ".join(queued))
     return {
         "ok": len(fail_keys) == 0 and len(ok_keys) > 0,
         "reply": "; ".join(bits) or "готово",
         "results": results,
         "keys": ordered,
     }
+
 
 
 def vips_list() -> dict:
@@ -5513,6 +5615,17 @@ def main() -> int:
             if key not in KEYS:
                 raise SystemExit("bad server")
             result = server_restart(key)
+        elif op == "ensure-default-layer":
+            key = sys.argv[2] if len(sys.argv) > 2 else ""
+            if key not in KEYS:
+                raise SystemExit("bad server")
+            if key not in DEFAULT_LAYER_AFTER_RESTART:
+                raise SystemExit("no default layer")
+            result = ensure_default_layer_after_restart(key) or {
+                "ok": False,
+                "error": "no default",
+                "key": key,
+            }
         elif op == "server-restart-multi":
             extra = _extra_payload()
             raw_keys = extra.get("keys") if isinstance(extra.get("keys"), list) else []
