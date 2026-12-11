@@ -517,11 +517,13 @@ export function ProfileMatchStatsModal({ open, onClose }: Props) {
           });
           setLoading(false);
         })
-        .catch(() => {
+        .catch((err: unknown) => {
           if (cancelled) return;
-          setError(
-            "Не удалось загрузить статистику. Обнови страницу и открой катку ещё раз."
-          );
+          const msg =
+            err instanceof Error && err.message.trim()
+              ? err.message.trim()
+              : "Не удалось загрузить статистику. Обнови страницу и открой катку ещё раз.";
+          setError(msg);
           setLoading(false);
         });
       return () => {

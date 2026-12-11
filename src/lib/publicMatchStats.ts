@@ -87,6 +87,12 @@ function mskYmd(iso: Date): string {
     .replace(/-/g, "");
 }
 
+/** Предыдущий календарный день МСК (катки через полночь: старт 23:xx / конец 00:xx). */
+function mskYmdPrev(iso: Date): string {
+  const prev = new Date(iso.getTime() - 24 * 60 * 60 * 1000);
+  return mskYmd(prev);
+}
+
 function mskHm(iso: Date): string {
   const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Europe/Moscow",
@@ -122,7 +128,10 @@ function hmDiffMinutes(a: string, b: string): number {
     const m = Number(hm.slice(2, 4)) || 0;
     return h * 60 + m;
   };
-  return Math.abs(toMin(a) - toMin(b));
+  let d = Math.abs(toMin(a) - toMin(b));
+  // Через полночь: 2340 vs 0025 → 1395 мин сырьём, реально ~45.
+  if (d > 12 * 60) d = 24 * 60 - d;
+  return d;
 }
 
 function factionLabel(side: string | null | undefined, unit: string | null | undefined, fallback: string) {
@@ -163,7 +172,11 @@ function pickLedgerMatchId(
   ladderMatches: SlimMatch[],
   preferServer?: string | null
 ): string | null {
-  const ymd = mskYmd(endedAt);
+  // Ledger id = старт катки (МСК). PublicMatch.endedAt = конец — после
+  // полуночи ymd расходится (11.12 23:40 → 12.12 00:25).
+  const ymdEnd = mskYmd(endedAt);
+  const ymdStartGuess = mskYmdPrev(endedAt);
+  const okYmds = new Set([ymdEnd, ymdStartGuess]);
   const hm = mskHm(endedAt);
   const blob = mapBlob(mapName, layerName);
   const wantSrv = publicServerLabel(preferServer || "") as
@@ -181,9 +194,10 @@ function pickLedgerMatchId(
       continue;
     }
     const parsed = parseLedgerId(id);
+    const matchDate = String(m.date || "").replace(/-/g, "");
     const dateOk =
-      (parsed && parsed.ymd === ymd) ||
-      String(m.date || "").replace(/-/g, "") === ymd;
+      (parsed && okYmds.has(parsed.ymd)) ||
+      (matchDate && okYmds.has(matchDate));
     if (!dateOk) continue;
 
     // slug «fallujah-pb2» → match map tokens without the pb2 suffix
