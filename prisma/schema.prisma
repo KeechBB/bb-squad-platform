@@ -17,6 +17,8 @@ enum Role {
   PUBLIC_ADMIN
   /// Модератор паблика — панель серверов (panelka)
   PUBLIC_MOD
+  /// Модератор тренировочных — только TR2–TR5 (без паблика и без TR1)
+  TRAINING_MOD
 }
 
 enum ClanRole {
