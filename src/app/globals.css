@@ -25705,6 +25705,61 @@ body:has(.faction-page) .site-footer {
   max-width: 9.5rem;
 }
 
+.seed-vip-cell {
+  text-align: center;
+  max-width: none !important;
+}
+
+.seed-vip-btn {
+  width: 3.1rem;
+  height: 3.1rem;
+  border-radius: 999px;
+  border: 1px solid rgba(167, 139, 250, 0.35);
+  background: rgba(20, 16, 32, 0.85);
+  color: #7c758a;
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  cursor: default;
+  line-height: 1;
+  padding: 0;
+}
+
+.seed-vip-btn.is-on {
+  color: #f5f0ff;
+  border-color: #c4b5fd;
+  background: linear-gradient(145deg, #6d28d9, #4c1d95);
+  box-shadow: 0 0 0 1px rgba(196, 181, 253, 0.35), 0 0 14px rgba(109, 40, 217, 0.45);
+  cursor: pointer;
+}
+
+.seed-vip-btn.is-on:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.seed-vip-btn.is-test {
+  outline: 1px dashed #fbbf24;
+}
+
+.seed-vip-btn:disabled:not(.is-on) {
+  opacity: 0.75;
+}
+
+.seed-vip-pick {
+  margin-top: 0.75rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 10px;
+  border: 1px solid rgba(167, 139, 250, 0.35);
+  background: rgba(18, 14, 28, 0.92);
+}
+
+.seed-vip-pick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
 .faction-stat-table th,
 .faction-stat-table td {
   height: 44px;

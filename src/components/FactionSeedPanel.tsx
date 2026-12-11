@@ -23,10 +23,22 @@ type SeedRow = {
   earnedBd: number;
   minutes: number;
   hours: number;
+  vipPurchases?: number;
+  vipNextTier?: number;
+  vipNextThresholdBd?: number;
+  vipCanBuy?: boolean;
+  vipTestForced?: boolean;
+  vipIsMe?: boolean;
 };
 
 type SortKey = "place" | "nick" | "faction" | "earnedBd" | "hours";
 type SortDir = "asc" | "desc";
+
+function fmtVipThreshold(n: number): string {
+  const v = Math.max(0, Math.round(n || 0));
+  if (v >= 1_000_000) return `${Math.round(v / 1000)}k`;
+  return String(v);
+}
 
 function cmpStr(a: string, b: string) {
   return String(a || "").localeCompare(String(b || ""), "ru", {
@@ -111,6 +123,9 @@ export function FactionSeedPanel({ slug }: { slug: string }) {
   const [updatedAt, setUpdatedAt] = useState("");
   const [nickFilter, setNickFilter] = useState("");
   const [factionFilter, setFactionFilter] = useState("all");
+  const [vipBusy, setVipBusy] = useState(false);
+  const [vipPickOpen, setVipPickOpen] = useState(false);
+  const [vipMsg, setVipMsg] = useState("");
   const [sort, setSort] = useState<{ key: SortKey; dir: SortDir }>({
     key: "earnedBd",
     dir: "desc",
@@ -143,6 +158,51 @@ export function FactionSeedPanel({ slug }: { slug: string }) {
       setLoading(false);
     }
   }, [slug]);
+
+  async function buyVip(server: "pb1" | "pb2") {
+    setVipBusy(true);
+    setVipMsg("");
+    try {
+      const res = await fetch(
+        `/api/factions/${encodeURIComponent(slug)}/seed-rating`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ op: "buy_vip", server }),
+        },
+      );
+      const json = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        serverLabel?: string;
+        endsAt?: string;
+        thresholdBd?: number;
+        reply?: string;
+      };
+      if (!res.ok) {
+        setVipMsg(json.error || "Не удалось купить VIP");
+        return;
+      }
+      setVipPickOpen(false);
+      const until = json.endsAt
+        ? new Date(json.endsAt).toLocaleString("ru-RU", {
+            day: "2-digit",
+            month: "2-digit",
+            hour: "2-digit",
+            minute: "2-digit",
+          })
+        : "";
+      setVipMsg(
+        `VIP на ${json.serverLabel || server.toUpperCase()} выдан` +
+          (until ? ` до ${until}` : "") +
+          (json.reply ? ` · ${json.reply}` : ""),
+      );
+      await load();
+    } catch {
+      setVipMsg("Сеть недоступна");
+    } finally {
+      setVipBusy(false);
+    }
+  }
 
   useEffect(() => {
     void load();
@@ -248,9 +308,42 @@ export function FactionSeedPanel({ slug }: { slug: string }) {
         <p className="muted faction-online-sub">
           +{payBd.toLocaleString("ru-RU")} B$ каждые {intervalMin} мин на Seed
           (PB1/PB2): 50% лично / 50% в казну и гонку · в стоимость игрока{" "}
-          {Math.round(valueRatio * 100)}% · место по сумме · {liveLabel}
+          {Math.round(valueRatio * 100)}% · каждые 100 000 B$ с Seed — VIP на
+          месяц (один сервер) · {liveLabel}
           {updatedLabel ? ` · обновлено ${updatedLabel}` : ""}
         </p>
+        {vipMsg ? <p className="xfer-ok">{vipMsg}</p> : null}
+        {vipPickOpen ? (
+          <div className="seed-vip-pick" role="dialog" aria-label="Выбор сервера VIP">
+            <p className="muted">Куда выдать VIP на месяц?</p>
+            <div className="seed-vip-pick-actions">
+              <button
+                type="button"
+                className="btn primary"
+                disabled={vipBusy}
+                onClick={() => void buyVip("pb1")}
+              >
+                {vipBusy ? "…" : "PB1 · Фруктовый сад #1"}
+              </button>
+              <button
+                type="button"
+                className="btn primary"
+                disabled={vipBusy}
+                onClick={() => void buyVip("pb2")}
+              >
+                {vipBusy ? "…" : "PB2 · Фруктовый сад #2"}
+              </button>
+              <button
+                type="button"
+                className="btn"
+                disabled={vipBusy}
+                onClick={() => setVipPickOpen(false)}
+              >
+                Отмена
+              </button>
+            </div>
+          </div>
+        ) : null}
       </div>
 
       {loading && !rows.length ? <p className="muted">Загрузка…</p> : null}
@@ -402,39 +495,68 @@ export function FactionSeedPanel({ slug }: { slug: string }) {
                     dir={sort.dir}
                     onClick={() => toggleSort("hours")}
                   />
+                  <th>VIP</th>
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((r) => (
-                  <tr key={r.userId}>
-                    <td className="faction-online-num">
-                      <strong>{r.place}</strong>
-                    </td>
-                    <td>
-                      <strong>{r.nick}</strong>
-                    </td>
-                    <td>
-                      <span className="faction-balances-player-fac">
-                        <FactionLogo
-                          url={r.factionLogoUrl}
-                          name={r.factionName}
-                          color={r.factionColor}
-                          size={18}
-                        />
-                        <span style={{ color: r.factionColor }}>
-                          {r.factionName}
+                {filtered.map((r) => {
+                  const thr = r.vipNextThresholdBd ?? 100_000;
+                  const can = Boolean(r.vipCanBuy);
+                  const mine = Boolean(r.vipIsMe);
+                  return (
+                    <tr key={r.userId}>
+                      <td className="faction-online-num">
+                        <strong>{r.place}</strong>
+                      </td>
+                      <td>
+                        <strong>{r.nick}</strong>
+                      </td>
+                      <td>
+                        <span className="faction-balances-player-fac">
+                          <FactionLogo
+                            url={r.factionLogoUrl}
+                            name={r.factionName}
+                            color={r.factionColor}
+                            size={18}
+                          />
+                          <span style={{ color: r.factionColor }}>
+                            {r.factionName}
+                          </span>
                         </span>
-                      </span>
-                    </td>
-                    <td>
-                      <BdAmount n={r.earnedBd} />
-                    </td>
-                    <td>{fmtH(r.hours)}</td>
-                  </tr>
-                ))}
+                      </td>
+                      <td>
+                        <BdAmount n={r.earnedBd} />
+                      </td>
+                      <td>{fmtH(r.hours)}</td>
+                      <td className="seed-vip-cell">
+                        <button
+                          type="button"
+                          className={`seed-vip-btn${can ? " is-on" : ""}${
+                            r.vipTestForced ? " is-test" : ""
+                          }`}
+                          disabled={!can || vipBusy || !mine}
+                          title={
+                            can
+                              ? `Купить VIP на месяц (порог ${thr.toLocaleString("ru-RU")} B$)`
+                              : mine
+                                ? `Нужно ${thr.toLocaleString("ru-RU")} B$ с SEED`
+                                : `Следующий порог: ${thr.toLocaleString("ru-RU")} B$`
+                          }
+                          onClick={() => {
+                            if (!can || !mine) return;
+                            setVipMsg("");
+                            setVipPickOpen(true);
+                          }}
+                        >
+                          {fmtVipThreshold(thr)}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
                 {!filtered.length ? (
                   <tr>
-                    <td colSpan={5} className="muted">
+                    <td colSpan={6} className="muted">
                       Нет игроков по фильтру.
                     </td>
                   </tr>

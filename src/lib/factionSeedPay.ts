@@ -213,6 +213,12 @@ export type SeedRatingRow = {
   earnedBd: number;
   minutes: number;
   hours: number;
+  vipPurchases: number;
+  vipNextTier: number;
+  vipNextThresholdBd: number;
+  vipCanBuy: boolean;
+  vipTestForced: boolean;
+  vipIsMe: boolean;
 };
 
 export type SeedRatingPayload = {
@@ -223,9 +229,18 @@ export type SeedRatingPayload = {
   updatedAt: string;
   factions: SeedRatingFaction[];
   rows: SeedRatingRow[];
+  meUserId: string | null;
+  vipThresholdStep: number;
+  vipTestForceFirst: boolean;
 };
 
-export async function loadSeedRating(): Promise<SeedRatingPayload> {
+export async function loadSeedRating(opts?: {
+  viewerUserId?: string | null;
+  viewerSteamId?: string | null;
+}): Promise<SeedRatingPayload> {
+  const { loadSeedVipPurchaseCounts, computeSeedVipState, SEED_VIP_THRESHOLD_STEP, SEED_VIP_TEST_FORCE_FIRST } =
+    await import("@/lib/factionSeedVip");
+
   const factions = await listBalanceFactions();
   const facMeta: SeedRatingFaction[] = factions.map((f) => ({
     id: f.id,
@@ -247,12 +262,18 @@ export async function loadSeedRating(): Promise<SeedRatingPayload> {
           nick: true,
           steamName: true,
           name: true,
+          steamId: true,
           seedEarnedBd: true,
           seedMinutes: true,
         },
       },
     },
   });
+
+  const purchaseCounts = await loadSeedVipPurchaseCounts(
+    members.map((m) => m.userId),
+  );
+  const meUserId = opts?.viewerUserId || null;
 
   // Все участники фракций — даже с 0 B$ / 0 часов (место по заработку).
   const raw = members
@@ -264,6 +285,13 @@ export async function loadSeedRating(): Promise<SeedRatingPayload> {
       const nick =
         String(m.user.nick || m.user.steamName || m.user.name || "—").trim() ||
         "—";
+      const purchases = purchaseCounts.get(m.userId) || 0;
+      const vip = computeSeedVipState({
+        earnedBd: earned,
+        purchases,
+        steamId: m.user.steamId,
+      });
+      const vipIsMe = Boolean(meUserId && m.userId === meUserId);
       return {
         userId: m.userId,
         nick,
@@ -275,6 +303,13 @@ export async function loadSeedRating(): Promise<SeedRatingPayload> {
         earnedBd: earned,
         minutes,
         hours: Math.round((minutes / 60) * 10) / 10,
+        vipPurchases: vip.purchases,
+        vipNextTier: vip.nextTier,
+        vipNextThresholdBd: vip.nextThresholdBd,
+        // Кнопка активна только у себя и при пороге (или тест Keech).
+        vipCanBuy: vipIsMe && vip.canBuy,
+        vipTestForced: vipIsMe && vip.testForced,
+        vipIsMe,
       };
     })
     .filter((r): r is NonNullable<typeof r> => Boolean(r))
@@ -305,5 +340,8 @@ export async function loadSeedRating(): Promise<SeedRatingPayload> {
     updatedAt: new Date().toISOString(),
     factions: facMeta,
     rows,
+    meUserId,
+    vipThresholdStep: SEED_VIP_THRESHOLD_STEP,
+    vipTestForceFirst: SEED_VIP_TEST_FORCE_FIRST,
   };
 }

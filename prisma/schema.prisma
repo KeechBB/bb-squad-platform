@@ -92,6 +92,7 @@ model User {
   /// Последняя активность на сайте (heartbeat из браузера)
   lastSeenAt      DateTime?
 
+  seedVipPurchases SeedVipPurchase[]
   clanMemberships ClanMember[]
   cwReadies       CwReady[]
   clanInvites     ClanInvite[] @relation("Invitee")
@@ -1251,6 +1252,26 @@ model SteamNickHistory {
 
   @@unique([steamId, nickKey])
   @@index([steamId, lastSeenAt])
+}
+
+/// Покупка VIP за порог SEED-заработка (100k / 200k / … → +1 месяц на PB1 или PB2).
+model SeedVipPurchase {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  steamId     String
+  /// 1 = 100 000, 2 = 200 000, …
+  tier        Int
+  thresholdBd Int
+  /// pb1 | pb2
+  serverScope String
+  startsAt    DateTime
+  endsAt      DateTime
+  createdAt   DateTime @default(now())
+
+  @@unique([userId, tier])
+  @@index([steamId, createdAt])
+  @@index([userId, createdAt])
 }
 
 /// Выдача VIP (QueuePriority) на паблик. Срок храним тут — в Admins.cfg комментарий + эта таблица.
