@@ -3581,7 +3581,7 @@ _AGENT_SYNCED = False
 AGENT_SYNC_MARK = Path("/tmp/bb-panelka-agent-sync.mark")
 ROSTER_CACHE_DIR = Path("/tmp/bb-panelka-roster-cache")
 ROSTER_CACHE_TTL = 8.0
-ROSTER_STALE_TTL = 90.0
+ROSTER_STALE_TTL = 300.0
 
 
 def _ssh_connect() -> paramiko.SSHClient:
@@ -4778,6 +4778,15 @@ def _write_roster_disk_cache(key: str, result: dict) -> None:
         prev = _read_roster_disk_cache(key, ROSTER_STALE_TTL)
         if prev and _people_from_roster(prev):
             return
+        # Даже без свежего prev — не пишем пустоту поверх файла, если в нём ещё люди.
+        try:
+            path = _roster_cache_path(key)
+            if path.is_file():
+                raw = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(raw, dict) and _people_from_roster(raw):
+                    return
+        except Exception:
+            pass
     try:
         ROSTER_CACHE_DIR.mkdir(parents=True, exist_ok=True)
         path = _roster_cache_path(key)

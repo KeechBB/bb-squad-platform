@@ -1542,7 +1542,8 @@ def do_roster(key: str, light: bool = True) -> dict[str, Any]:
         steams = data.get("steams") or []
         prev = worker._roster_cache
         # RCON иногда отдаёт пустой ListPlayers при живом сервере — не травим кэш.
-        if (not steams) and prev and (time.time() - prev[0] < 60):
+        # Держим прошлый живой ростер до 5 мин (раньше было 60с — UI мигал пустотой).
+        if (not steams) and prev and (time.time() - prev[0] < 300):
             prev_blob = str((prev[1] or {}).get("players") or "")
             prev_steams = re.findall(r"steam:\s*(7656\d{13})", prev_blob, re.I)
             if prev_steams:

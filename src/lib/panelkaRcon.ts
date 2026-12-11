@@ -154,6 +154,13 @@ export function readPanelkaRosterDiskCache(
       via?: string;
     };
     if (!raw?.ok || !Array.isArray(raw.teams)) return null;
+    // Пустой диск-кэш не отдаём как «истину» — пусть сходим в agent (мигание UI).
+    let people = 0;
+    for (const team of raw.teams as { squads?: { players?: unknown[] }[]; loose?: unknown[] }[]) {
+      for (const sq of team?.squads || []) people += (sq?.players || []).length;
+      people += (team?.loose || []).length;
+    }
+    if (people === 0) return null;
     return {
       ok: true,
       teams: raw.teams,

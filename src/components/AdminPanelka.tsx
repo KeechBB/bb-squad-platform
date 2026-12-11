@@ -105,6 +105,16 @@ type RosterTeam = {
   loose: RosterPerson[];
 };
 
+function countRosterPeople(teams: RosterTeam[] | null | undefined): number {
+  if (!teams?.length) return 0;
+  let n = 0;
+  for (const team of teams) {
+    for (const sq of team.squads || []) n += (sq.players || []).length;
+    n += (team.loose || []).length;
+  }
+  return n;
+}
+
 type ModeName = (typeof MODES)[number];
 
 type PlayerProfile = {
@@ -306,6 +316,12 @@ export function AdminPanelka({
   /** Guard: late fetch for old key must not paint over the selected server. */
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
+  /** Ignore out-of-order roster responses (poll + refresh race). */
+  const rosterReqRef = useRef(0);
+  /** Last painted people count — empty RCON flake must not wipe UI. */
+  const rosterPeopleRef = useRef(0);
+  /** Need 2 empty answers in a row before believing «сервер пуст». */
+  const rosterEmptyStreakRef = useRef(0);
 
   const mergeServer = useCallback(
     (row: PanelkaServer) => {
@@ -365,6 +381,7 @@ export function AdminPanelka({
 
   const loadRoster = useCallback(async (key: string, quiet = false, showBusy = !quiet) => {
     // showBusy: первый quiet-кадр — да; автополл раз в 10с — нет (не мигать кнопкой).
+    const reqId = ++rosterReqRef.current;
     if (showBusy) setRosterBusy(true);
     try {
       const q = quiet ? "&quiet=1" : "";
@@ -378,11 +395,11 @@ export function AdminPanelka({
         ms?: number;
         cached?: boolean;
       };
-      if (selectedRef.current !== key) return;
+      if (selectedRef.current !== key || reqId !== rosterReqRef.current) return;
       if (!data.ok || !data.teams) {
         if (!quiet) setNotice(data.error || "список игроков не пришёл");
-        // Не оставляем чужой сервер на экране, если выбранный не ответил.
-        if (!quiet) {
+        // Тихий полл / ошибка — не стираем живой список (RCON иногда пустой).
+        if (!quiet && rosterPeopleRef.current === 0) {
           setTeams([]);
           setRosterOnce(true);
         }
@@ -424,7 +441,21 @@ export function AdminPanelka({
         }
         paintCacheRef.current = paint;
       }
-      if (selectedRef.current !== key) return;
+      if (selectedRef.current !== key || reqId !== rosterReqRef.current) return;
+      const nextCount = countRosterPeople(next);
+      const prevCount = rosterPeopleRef.current;
+      // RCON часто отдаёт пустой ListPlayers при живом сервере — один пустой кадр
+      // не должен мигать «никого нет». Два подряд — уже верим.
+      if (nextCount === 0 && prevCount > 0) {
+        rosterEmptyStreakRef.current += 1;
+        if (rosterEmptyStreakRef.current < 2) {
+          setRosterOnce(true);
+          return;
+        }
+      } else {
+        rosterEmptyStreakRef.current = 0;
+      }
+      rosterPeopleRef.current = nextCount;
       setTeams(next);
       setRosterOnce(true);
     } finally {
@@ -724,6 +755,9 @@ export function AdminPanelka({
     setLeaves([]);
     setServerMods([]);
     paintCacheRef.current = new Map();
+    rosterPeopleRef.current = 0;
+    rosterEmptyStreakRef.current = 0;
+    rosterReqRef.current += 1;
     let stop = false;
     const key = selected;
     const boot = async () => {
