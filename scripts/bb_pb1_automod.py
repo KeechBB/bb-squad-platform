@@ -868,6 +868,10 @@ def _fuzzy_against_stems(
 
     for stem in stems:
         if stem in w or stem in w1:
+            # Короткие ярлыки (лох/чмо) внутри длинной строки — часто артефакт
+            # склейки: «написало хз» → «написалохз» → ложное «лох».
+            if len(stem) <= 3 and len(w1) > max(8, len(stem) + 2):
+                continue
             return True
         # edit-distance только для стемов ≥6: иначе голик≈гомик, ВЕРТ≈черт
         if len(stem) >= 6 and len(w1) >= 5:
@@ -963,8 +967,14 @@ def _scan_tokens(text: str, hard_only: bool = False) -> bool:
                 continue
             if checker(w):
                 return True
+        # Только короткие склейки («х у й» / «со сал»). Целое предложение
+        # без пробелов ловит ложные стемы («написало хз» → лох).
         glued = norm.replace(" ", "")
-        if len(glued) >= 4 and glued not in _FALSE_POSITIVE_TOKENS and checker(glued):
+        if (
+            4 <= len(glued) <= 18
+            and glued not in _FALSE_POSITIVE_TOKENS
+            and checker(glued)
+        ):
             return True
     return False
 
