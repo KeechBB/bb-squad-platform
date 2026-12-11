@@ -551,6 +551,20 @@ button.panelka-section-btn:active {
   color: rgba(254, 243, 199, 0.95);
 }
 
+.panelka-section-btn--version {
+  --pk-accent: 74, 222, 128;
+  color: rgba(220, 252, 231, 0.96);
+}
+
+.panelka-section-btn--version.is-stale {
+  --pk-accent: 251, 113, 133;
+  color: rgba(255, 228, 230, 0.96);
+}
+
+.panelka-version-fold {
+  margin-top: 10px;
+}
+
 .panelka-section-btn--mods {
   --pk-accent: 52, 211, 153;
   color: rgba(209, 250, 229, 0.94);

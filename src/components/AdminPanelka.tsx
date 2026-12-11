@@ -269,6 +269,7 @@ export function AdminPanelka({
   );
   const [gameVersions, setGameVersions] = useState<PanelkaGameVersions | null>(null);
   const [mgmtOpen, setMgmtOpen] = useState(() => initialPlace.mgmtOpen);
+  const [versionOpen, setVersionOpen] = useState(() => initialPlace.versionOpen);
   const [modsOpen, setModsOpen] = useState(() => initialPlace.modsOpen);
   const [leavesOpen, setLeavesOpen] = useState(false);
   const [leaves, setLeaves] = useState<LeaveRow[]>([]);
@@ -635,9 +636,10 @@ export function AdminPanelka({
       selected,
       scrollY: typeof window !== "undefined" ? window.scrollY : 0,
       mgmtOpen,
+      versionOpen,
       modsOpen,
     });
-  }, [selected, mgmtOpen, modsOpen]);
+  }, [selected, mgmtOpen, versionOpen, modsOpen]);
 
   useEffect(() => {
     let tick = 0;
@@ -648,6 +650,7 @@ export function AdminPanelka({
           selected,
           scrollY: window.scrollY,
           mgmtOpen,
+          versionOpen,
           modsOpen,
         });
       }, 120);
@@ -657,7 +660,7 @@ export function AdminPanelka({
       window.clearTimeout(tick);
       window.removeEventListener("scroll", onScroll);
     };
-  }, [selected, mgmtOpen, modsOpen]);
+  }, [selected, mgmtOpen, versionOpen, modsOpen]);
 
   useEffect(() => {
     setAskSend(false);
@@ -1053,210 +1056,6 @@ export function AdminPanelka({
         ) : null}
       </div>
 
-      <div className={`panelka-update-top${gameVersions?.anyStale ? " is-stale" : ""}`}>
-        <div className="panelka-update-meta">
-          <strong>Squad Dedicated Server</strong>
-          <span>
-            Steam build{" "}
-            <b>{gameVersions?.steamBuildId || (gameVersions ? "—" : "…")}</b>
-            {gameVersions?.appId ? ` · app ${gameVersions.appId}` : ""}
-          </span>
-          <span className="panelka-update-servers">
-            {(gameVersions?.servers || visibleKeys.map((k) => ({ key: k })))
-              .filter((row) =>
-                visibleKeys.includes(row.key as (typeof RESTART_KEYS)[number])
-              )
-              .map((row) => {
-              const stale = Boolean((row as { stale?: boolean }).stale);
-              const bid = (row as { buildId?: string | null }).buildId;
-              return (
-                <em key={row.key} className={stale ? "is-stale" : bid ? "is-ok" : ""}>
-                  {row.key} {bid || "?"}
-                  {stale ? " ↑" : ""}
-                </em>
-              );
-            })}
-          </span>
-          {gameVersions?.error || gameVersions?.steamError ? (
-            <span className="panelka-update-err">
-              {gameVersions.error || gameVersions.steamError}
-            </span>
-          ) : null}
-        </div>
-        <button
-          type="button"
-          className={`panelka-update-top-btn${gameVersions?.anyStale ? " is-stale" : ""}${
-            updatePickOpen ? " is-open" : ""
-          }`}
-          disabled={Boolean(busy) || updatingKeys.length > 0}
-          onClick={() => {
-            if (busy || updatingKeys.length > 0) return;
-            // One-click: when stale, update outdated servers immediately (confirm inside).
-            if (gameVersions?.anyStale) {
-              const stale = visibleKeys.filter((k) =>
-                Boolean((gameVersions?.servers || []).find((s) => s.key === k)?.stale)
-              );
-              if (stale.length) {
-                void sendMultiUpdate(stale);
-                return;
-              }
-            }
-            setUpdatePickOpen((v) => !v);
-            if (!updatePickOpen) void loadGameVersions();
-          }}
-        >
-          {busy === "server-update-multi" || updatingKeys.length > 0
-            ? "Обновляю…"
-            : gameVersions?.anyStale
-              ? `Обновить игру · устарело → ${gameVersions.steamBuildId || "?"}`
-              : updatePickOpen
-                ? "Скрыть обновление"
-                : `Игра актуальна · build ${gameVersions?.steamBuildId || "…"}`}
-        </button>
-        {notice ? <p className="panelka-notice panelka-update-notice">{notice}</p> : null}
-        {Object.keys(updateProgress).length > 0 ? (
-          <div className="panelka-update-progress">
-            {(Object.keys(updateProgress) as string[])
-              .filter((k) => updatingKeys.includes(k) || updateProgress[k]?.done || updateProgress[k]?.failed)
-              .sort()
-              .map((k) => {
-                const row = updateProgress[k];
-                const pct = typeof row?.pct === "number" ? Math.max(0, Math.min(100, row.pct)) : 0;
-                const eta =
-                  typeof row?.etaSec === "number" && row.etaSec >= 0
-                    ? row.etaSec >= 60
-                      ? `~${Math.ceil(row.etaSec / 60)} мин`
-                      : `~${row.etaSec} сек`
-                    : updatingKeys.includes(k)
-                      ? "считаю…"
-                      : "";
-                const stateRaw = String(row?.state || "").toLowerCase();
-                const stateLabel = row?.failed
-                  ? "ошибка"
-                  : row?.done
-                    ? "готово"
-                    : stateRaw.includes("download")
-                      ? "скачивание"
-                      : stateRaw.includes("verif")
-                        ? "проверка"
-                        : stateRaw.includes("install")
-                          ? "установка"
-                          : stateRaw.includes("prepar") || stateRaw.includes("start")
-                            ? "подготовка"
-                            : stateRaw.includes("run")
-                              ? "старт сервера"
-                              : stateRaw || "обновление";
-                return (
-                  <div
-                    key={k}
-                    className={`panelka-update-progress-row${row?.failed ? " is-fail" : ""}${
-                      row?.done ? " is-done" : ""
-                    }`}
-                  >
-                    <div className="panelka-update-progress-head">
-                      <b>{k}</b>
-                      <span>
-                        {Math.round(pct)}% · {stateLabel}
-                        {eta ? ` · осталось ${eta}` : ""}
-                      </span>
-                    </div>
-                    <div className="panelka-update-progress-bar" aria-hidden>
-                      <i style={{ width: `${pct}%` } as CSSProperties} />
-                    </div>
-                  </div>
-                );
-              })}
-          </div>
-        ) : null}
-        {updatePickOpen ? (
-          <div className="panelka-restart-pick panelka-update-pick">
-            <p className="panelka-restart-hint">
-              SteamCMD скачает новый билд и перезапустит выбранные сервера. Кикнет игроков.
-              PB1/PB2 → Seed (без ModLoader). TR1–TR5 → ModLoader_v1. Прогресс % и ETA — выше.
-            </p>
-            <div className="panelka-restart-keys">
-              {visibleKeys.map((k) => {
-                const row = (gameVersions?.servers || []).find((s) => s.key === k);
-                const stale = Boolean(row?.stale);
-                return (
-                  <label
-                    key={k}
-                    className={`${updateKeys[k] ? "is-on" : ""}${stale ? " is-stale" : ""}`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={Boolean(updateKeys[k])}
-                      disabled={Boolean(busy)}
-                      onChange={(e) =>
-                        setUpdateKeys((prev) => ({ ...prev, [k]: e.target.checked }))
-                      }
-                    />
-                    {k}
-                    <span className="panelka-build-chip">
-                      {row?.buildId || "?"}
-                      {stale ? " → " + (gameVersions?.steamBuildId || "?") : ""}
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
-            <div className="panelka-confirm">
-              <button
-                type="button"
-                disabled={Boolean(busy)}
-                onClick={() =>
-                  setUpdateKeys(
-                    Object.fromEntries(
-                      visibleKeys.map((k) => {
-                        const row = (gameVersions?.servers || []).find((s) => s.key === k);
-                        return [k, Boolean(row?.stale)];
-                      })
-                    )
-                  )
-                }
-              >
-                Только устаревшие
-              </button>
-              <button
-                type="button"
-                disabled={Boolean(busy)}
-                onClick={() =>
-                  setUpdateKeys(Object.fromEntries(visibleKeys.map((k) => [k, true])))
-                }
-              >
-                Все
-              </button>
-              <button
-                type="button"
-                disabled={Boolean(busy)}
-                onClick={() =>
-                  setUpdateKeys(Object.fromEntries(visibleKeys.map((k) => [k, false])))
-                }
-              >
-                Снять
-              </button>
-              <button
-                type="button"
-                className="panelka-update-go"
-                disabled={
-                  Boolean(busy) ||
-                  updatingKeys.length > 0 ||
-                  !visibleKeys.some((k) => updateKeys[k])
-                }
-                onClick={() => void sendMultiUpdate()}
-              >
-                {busy === "server-update-multi" || updatingKeys.length > 0
-                  ? "Обновляю…"
-                  : `Обновить (${visibleKeys.filter((k) => updateKeys[k]).length})`}
-              </button>
-              <button type="button" disabled={Boolean(busy)} onClick={() => void loadGameVersions()}>
-                Проверить снова
-              </button>
-            </div>
-          </div>
-        ) : null}
-      </div>
-
       <div className="panelka-grid">
         {servers.map((server) => {
           const ready = Boolean(loadedKeys[server.key]);
@@ -1498,6 +1297,239 @@ export function AdminPanelka({
             ) : null}
           </div>
         ) : null}
+
+        <div className="panelka-version-fold">
+          <button
+            type="button"
+            className={`panelka-fold-head panelka-section-btn panelka-section-btn--version${versionOpen ? " is-open" : ""}${gameVersions?.anyStale ? " is-stale" : ""}`}
+            onClick={() => {
+              setVersionOpen((v) => {
+                const next = !v;
+                if (next) void loadGameVersions();
+                return next;
+              });
+            }}
+            aria-expanded={versionOpen}
+          >
+            <h2>Версия</h2>
+            <span>
+              {gameVersions?.anyStale
+                ? "устарело · открыть"
+                : versionOpen
+                  ? "свернуть"
+                  : gameVersions?.steamBuildId
+                    ? `build ${gameVersions.steamBuildId} · открыть`
+                    : "открыть"}
+            </span>
+          </button>
+          {versionOpen ? (
+            <div className="panelka-fold-body">
+            <div className={`panelka-update-top${gameVersions?.anyStale ? " is-stale" : ""}`}>
+              <div className="panelka-update-meta">
+                <strong>Squad Dedicated Server</strong>
+                <span>
+                  Steam build{" "}
+                  <b>{gameVersions?.steamBuildId || (gameVersions ? "—" : "…")}</b>
+                  {gameVersions?.appId ? ` · app ${gameVersions.appId}` : ""}
+                </span>
+                <span className="panelka-update-servers">
+                  {(gameVersions?.servers || visibleKeys.map((k) => ({ key: k })))
+                    .filter((row) =>
+                      visibleKeys.includes(row.key as (typeof RESTART_KEYS)[number])
+                    )
+                    .map((row) => {
+                    const stale = Boolean((row as { stale?: boolean }).stale);
+                    const bid = (row as { buildId?: string | null }).buildId;
+                    return (
+                      <em key={row.key} className={stale ? "is-stale" : bid ? "is-ok" : ""}>
+                        {row.key} {bid || "?"}
+                        {stale ? " ↑" : ""}
+                      </em>
+                    );
+                  })}
+                </span>
+                {gameVersions?.error || gameVersions?.steamError ? (
+                  <span className="panelka-update-err">
+                    {gameVersions.error || gameVersions.steamError}
+                  </span>
+                ) : null}
+              </div>
+              <button
+                type="button"
+                className={`panelka-update-top-btn${gameVersions?.anyStale ? " is-stale" : ""}${
+                  updatePickOpen ? " is-open" : ""
+                }`}
+                disabled={Boolean(busy) || updatingKeys.length > 0}
+                onClick={() => {
+                  if (busy || updatingKeys.length > 0) return;
+                  // One-click: when stale, update outdated servers immediately (confirm inside).
+                  if (gameVersions?.anyStale) {
+                    const stale = visibleKeys.filter((k) =>
+                      Boolean((gameVersions?.servers || []).find((s) => s.key === k)?.stale)
+                    );
+                    if (stale.length) {
+                      void sendMultiUpdate(stale);
+                      return;
+                    }
+                  }
+                  setUpdatePickOpen((v) => !v);
+                  if (!updatePickOpen) void loadGameVersions();
+                }}
+              >
+                {busy === "server-update-multi" || updatingKeys.length > 0
+                  ? "Обновляю…"
+                  : gameVersions?.anyStale
+                    ? `Обновить игру · устарело → ${gameVersions.steamBuildId || "?"}`
+                    : updatePickOpen
+                      ? "Скрыть обновление"
+                      : `Игра актуальна · build ${gameVersions?.steamBuildId || "…"}`}
+              </button>
+              {notice ? <p className="panelka-notice panelka-update-notice">{notice}</p> : null}
+              {Object.keys(updateProgress).length > 0 ? (
+                <div className="panelka-update-progress">
+                  {(Object.keys(updateProgress) as string[])
+                    .filter((k) => updatingKeys.includes(k) || updateProgress[k]?.done || updateProgress[k]?.failed)
+                    .sort()
+                    .map((k) => {
+                      const row = updateProgress[k];
+                      const pct = typeof row?.pct === "number" ? Math.max(0, Math.min(100, row.pct)) : 0;
+                      const eta =
+                        typeof row?.etaSec === "number" && row.etaSec >= 0
+                          ? row.etaSec >= 60
+                            ? `~${Math.ceil(row.etaSec / 60)} мин`
+                            : `~${row.etaSec} сек`
+                          : updatingKeys.includes(k)
+                            ? "считаю…"
+                            : "";
+                      const stateRaw = String(row?.state || "").toLowerCase();
+                      const stateLabel = row?.failed
+                        ? "ошибка"
+                        : row?.done
+                          ? "готово"
+                          : stateRaw.includes("download")
+                            ? "скачивание"
+                            : stateRaw.includes("verif")
+                              ? "проверка"
+                              : stateRaw.includes("install")
+                                ? "установка"
+                                : stateRaw.includes("prepar") || stateRaw.includes("start")
+                                  ? "подготовка"
+                                  : stateRaw.includes("run")
+                                    ? "старт сервера"
+                                    : stateRaw || "обновление";
+                      return (
+                        <div
+                          key={k}
+                          className={`panelka-update-progress-row${row?.failed ? " is-fail" : ""}${
+                            row?.done ? " is-done" : ""
+                          }`}
+                        >
+                          <div className="panelka-update-progress-head">
+                            <b>{k}</b>
+                            <span>
+                              {Math.round(pct)}% · {stateLabel}
+                              {eta ? ` · осталось ${eta}` : ""}
+                            </span>
+                          </div>
+                          <div className="panelka-update-progress-bar" aria-hidden>
+                            <i style={{ width: `${pct}%` } as CSSProperties} />
+                          </div>
+                        </div>
+                      );
+                    })}
+                </div>
+              ) : null}
+              {updatePickOpen ? (
+                <div className="panelka-restart-pick panelka-update-pick">
+                  <p className="panelka-restart-hint">
+                    SteamCMD скачает новый билд и перезапустит выбранные сервера. Кикнет игроков.
+                    PB1/PB2 → Seed (без ModLoader). TR1–TR5 → ModLoader_v1. Прогресс % и ETA — выше.
+                  </p>
+                  <div className="panelka-restart-keys">
+                    {visibleKeys.map((k) => {
+                      const row = (gameVersions?.servers || []).find((s) => s.key === k);
+                      const stale = Boolean(row?.stale);
+                      return (
+                        <label
+                          key={k}
+                          className={`${updateKeys[k] ? "is-on" : ""}${stale ? " is-stale" : ""}`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={Boolean(updateKeys[k])}
+                            disabled={Boolean(busy)}
+                            onChange={(e) =>
+                              setUpdateKeys((prev) => ({ ...prev, [k]: e.target.checked }))
+                            }
+                          />
+                          {k}
+                          <span className="panelka-build-chip">
+                            {row?.buildId || "?"}
+                            {stale ? " → " + (gameVersions?.steamBuildId || "?") : ""}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                  <div className="panelka-confirm">
+                    <button
+                      type="button"
+                      disabled={Boolean(busy)}
+                      onClick={() =>
+                        setUpdateKeys(
+                          Object.fromEntries(
+                            visibleKeys.map((k) => {
+                              const row = (gameVersions?.servers || []).find((s) => s.key === k);
+                              return [k, Boolean(row?.stale)];
+                            })
+                          )
+                        )
+                      }
+                    >
+                      Только устаревшие
+                    </button>
+                    <button
+                      type="button"
+                      disabled={Boolean(busy)}
+                      onClick={() =>
+                        setUpdateKeys(Object.fromEntries(visibleKeys.map((k) => [k, true])))
+                      }
+                    >
+                      Все
+                    </button>
+                    <button
+                      type="button"
+                      disabled={Boolean(busy)}
+                      onClick={() =>
+                        setUpdateKeys(Object.fromEntries(visibleKeys.map((k) => [k, false])))
+                      }
+                    >
+                      Снять
+                    </button>
+                    <button
+                      type="button"
+                      className="panelka-update-go"
+                      disabled={
+                        Boolean(busy) ||
+                        updatingKeys.length > 0 ||
+                        !visibleKeys.some((k) => updateKeys[k])
+                      }
+                      onClick={() => void sendMultiUpdate()}
+                    >
+                      {busy === "server-update-multi" || updatingKeys.length > 0
+                        ? "Обновляю…"
+                        : `Обновить (${visibleKeys.filter((k) => updateKeys[k]).length})`}
+                    </button>
+                    <button type="button" disabled={Boolean(busy)} onClick={() => void loadGameVersions()}>
+                      Проверить снова
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+            </div>
+          ) : null}
+        </div>
 
         {current ? (
           <div className="panelka-mods panelka-mods-fold">
@@ -3486,6 +3518,7 @@ type PanelkaPlace = {
   selected: string;
   scrollY: number;
   mgmtOpen: boolean;
+  versionOpen: boolean;
   modsOpen: boolean;
 };
 
@@ -3494,6 +3527,7 @@ function readPanelkaPlace(): PanelkaPlace {
     selected: "",
     scrollY: 0,
     mgmtOpen: false,
+    versionOpen: false,
     modsOpen: false,
   };
   if (typeof window === "undefined") return empty;
@@ -3509,6 +3543,7 @@ function readPanelkaPlace(): PanelkaPlace {
       selected,
       scrollY: Math.max(0, Number(data.scrollY) || 0),
       mgmtOpen: Boolean(data.mgmtOpen),
+      versionOpen: Boolean(data.versionOpen),
       modsOpen: Boolean(data.modsOpen),
     };
   } catch {
