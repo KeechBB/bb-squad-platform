@@ -3,6 +3,7 @@
 
 Runs inside bb_panelka_agent on the game host. Only PB1/TPUB1.
 Immunity: Keech only. Bans require reports; chat/log alone → Kick max.
+Exceptions: forbidden nick 3rd reconnect → ban 1d; any 3rd automod kick / 24h → ban 1d.
 """
 from __future__ import annotations
 
@@ -20,6 +21,9 @@ MSK = timezone(timedelta(hours=3))
 AUTOMOD_KEY = "PB1"
 HOST_DIR = "TPUB1"
 KEECH_STEAM = "76561198028435874"
+# CANON PIN: полный иммунитет автомода (как Keech) — не вырезать при деплое
+SHMELIYS_STEAM = "76561199421997729"
+IMMUNE_STEAMS = frozenset({KEECH_STEAM, SHMELIYS_STEAM})
 STATE_PATH = Path("/home/squad/bb-automod-state.json")
 LOG_PATH = Path("/home/squad/bb-automod.jsonl")
 SQUAD_LOG = Path(f"/home/squad/servers/{HOST_DIR}/SquadGame/Saved/Logs/SquadGame.log")
@@ -31,8 +35,10 @@ REPORT_CLUSTER_SEC = 5 * 60
 TK_WINDOW_SEC = 5 * 60  # окно улик в логе (для !r / burst)
 TK_BURST_SEC = 30  # автокик: 2+ нока с интервалом ≤30с
 TK_KICK_N = 2
-TK_ACCUM_SEC = 3 * 3600  # накопление ТК за матч/сессию
-TK_ACCUM_KICK_N = 4  # ≥4 ТК — кик при любом интервале
+TK_ACCUM_SEC = 3 * 3600  # страховка внутри карты; на новой карте счётчик сбрасывается
+TK_ACCUM_KICK_N = 3  # CANON PIN: улика 1/3; ≥3 ТК — кик при любом интервале (не откатывать на 4)
+# Сброс ТК-счётчиков при старте новой карты/раунда
+TK_RESET_MATCH_STATES = frozenset({"EnteringMap", "WaitingToStart"})
 # Лимиты отрядов: ТЕХ ≤4, ДРГ ≤5; превышение ≥30с → расформ + warn
 SQUAD_OVERSIZE_SEC = 30.0
 SQUAD_TECH_MAX = 4
@@ -42,6 +48,15 @@ SQUAD_DISBAND_CD_SEC = 60.0
 SQUAD_BADNAME_REPEAT_SEC = 60 * 60
 ACTION_CD_SEC = 15.0  # anti double-fire per steam+kind
 TOXIC_CD_SEC = 10.0
+# Запрещённый ник: kick → kick → с 3-й попытки бан 1д (окно 30 суток)
+NICK_KICK_CD_SEC = 45.0
+NICK_BAN_AFTER_ATTEMPTS = 3
+NICK_BAN_DAYS = 1
+NICK_ATTEMPT_WINDOW_SEC = 30 * 24 * 3600
+# CANON PIN: любой автокик (ТК + оскорбления): 3-й за 24ч → бан 1д; не вырезать при деплое
+DAILY_KICK_WINDOW_SEC = 24 * 3600
+DAILY_KICK_BAN_AFTER = 3
+DAILY_KICK_BAN_DAYS = 1
 # Отказ от ролла: !r только в течение 1 мин после !roll репортера;
 # если цель уже >1 мин в той же технике — не кикать (давно занял).
 ROLL_REPORT_WINDOW_SEC = 60
@@ -123,6 +138,12 @@ SOFT_INSULT_STEMS = (
     "пиздец",
     "ебал",
     "ебан",
+    "ебана",
+    "ебаный",
+    "ебаная",
+    "ебаной",
+    "ебаное",
+    "ебаные",
     "ебло",
     "ебла",
     "заеб",
@@ -201,9 +222,8 @@ HARD_INSULT_STEMS = (
     "кончен",
     "урод",
     "уродин",
-    # не «ебан» целиком — иначе «ебанул»(=убил) ловится как hard
-    "ебаной",
-    "ебаная",
+    # «ебаный/ебана/ебаной» — усилитель/междометие (SOFT), не hard-ярлык.
+    # Иначе: «как сву взрывать то ебана» → Auto-kick без адресата.
     "еблан",
     "ебищ",
     "свинь",
@@ -827,9 +847,9 @@ def _fuzzy_against_stems(
     for stem in stems:
         if stem in w or stem in w1:
             return True
-        # edit-distance только для стемов ≥5: иначе ВЕРТ≈черт, ложные кики
-        if len(stem) >= 5 and len(w1) >= 4:
-            cap = 1 if max(len(stem), len(w1)) <= 6 else 2
+        # edit-distance только для стемов ≥6: иначе голик≈гомик, ВЕРТ≈черт
+        if len(stem) >= 6 and len(w1) >= 5:
+            cap = 1 if max(len(stem), len(w1)) <= 7 else 2
             if abs(len(stem) - len(w1)) <= cap and _edit_distance(w1, stem, cap) <= cap:
                 return True
 
@@ -862,23 +882,67 @@ _HARD_LABEL_RE = re.compile(
 )
 
 
+# Ники/слова, которые фонетически рядом со слюрами, но не оскорбления
+_FALSE_POSITIVE_TOKENS = frozenset(
+    {
+        "голик",
+        "гоолик",
+        "гулик",
+        "goolik",
+        "gulik",
+        "golik",
+        "golic",
+        # «как водичка?» = упал в воду, не «вонючка»
+        "водичка",
+        "водички",
+        "водичку",
+        "водичкой",
+        "водичке",
+        "водичкой",
+        "vodichka",
+    }
+)
+
+# «Nick wp/gg» — похвала в чате, не токсик
+_PRAISE_CHAT_RE = re.compile(
+    r"(?is)^\s*"
+    r"[a-zа-я0-9_\-\[\]【】『』`'.]{2,32}"
+    r"\s+"
+    r"(?:wp|gg|glhf|gj|nz|nice)\s*"
+    r"[!.]*\s*$"
+)
+
+
+def _is_praise_chat(text: str) -> bool:
+    t = (text or "").strip()
+    if not t or len(t) > 48:
+        return False
+    return bool(_PRAISE_CHAT_RE.match(t))
+
+
 def _scan_tokens(text: str, hard_only: bool = False) -> bool:
     raw = text or ""
+    if _is_praise_chat(raw):
+        return False
     if not hard_only and INSULT_RE.search(raw):
         return True
     if hard_only and _HARD_LABEL_RE.search(raw):
         return True
     for norm in _toxic_norm_variants(raw):
+        if _is_praise_chat(norm):
+            return False
         if not hard_only and INSULT_RE.search(norm):
             return True
         if hard_only and _HARD_LABEL_RE.search(norm):
             return True
         checker = _fuzzy_hard_token if hard_only else _fuzzy_insult_token
         for w in re.findall(r"[a-zа-я0-9]{3,}", norm):
+            if w in _FALSE_POSITIVE_TOKENS or re.sub(r"(.)\1+", r"\1", w) in _FALSE_POSITIVE_TOKENS:
+                continue
             if checker(w):
                 return True
         glued = norm.replace(" ", "")
-        if len(glued) >= 4 and checker(glued):
+        if len(glued) >= 4 and glued not in _FALSE_POSITIVE_TOKENS and checker(glued):
             return True
     return False
 
@@ -1409,6 +1473,8 @@ class Automod:
         # локальный снимок ростера для ТК (не зависеть от пробелов в нике)
         self._roster_snap: dict[str, dict[str, Any]] = {}
         self._roster_by_nick: dict[str, str] = {}  # nick_key -> steamId
+        # дедуп Wound + [TeamKill] на одну пару киллер/жертва
+        self._tk_pair_dedupe: dict[str, float] = {}
 
     def bind(
         self,
@@ -1493,7 +1559,7 @@ class Automod:
     # ----- helpers -----------------------------------------------------------
 
     def _immune(self, steam_id: str) -> bool:
-        return (steam_id or "") == KEECH_STEAM
+        return (steam_id or "") in IMMUNE_STEAMS
 
     def _cd_ok(self, steam_id: str, kind: str) -> bool:
         key = f"{steam_id}:{kind}"
@@ -1677,6 +1743,15 @@ class Automod:
                 hit = self._roster_snap.get(mapped) if mapped else None
             if hit:
                 return hit
+            # мягкий матч по нику (теги/пробелы/эквивалентность)
+            with self._lock:
+                snap = list(self._roster_snap.values())
+            for info in snap:
+                nm = str((info or {}).get("name") or "")
+                if not nm:
+                    continue
+                if self._nick_key(nm) == key or nicks_equivalent(nm, nick):
+                    return info
         if not self._roster_fn:
             return {}
         try:
@@ -1736,18 +1811,33 @@ class Automod:
             if not bad:
                 continue
             last = float(self._nick_kick_ts.get(steam) or 0)
-            if now - last < 45:
+            if now - last < NICK_KICK_CD_SEC:
                 continue
             self._nick_kick_ts[steam] = now
+            attempt_n = self._nick_attempt_bump(steam, now)
+            ban = attempt_n >= NICK_BAN_AFTER_ATTEMPTS
+            short = name[:48]
+            if ban:
+                reason = f"{NICK_BAN_MSG} (попытка {attempt_n})"
+                broadcast = (
+                    f"{PREFIX}: бан {NICK_BAN_DAYS}д {short} — {NICK_BAN_MSG}"
+                )
+            else:
+                reason = NICK_BAN_MSG
+                broadcast = f"{PREFIX}: Auto-kick {short} — {NICK_BAN_MSG}"
             ok = self._punish(
                 steam_id=steam,
-                name=name[:48],
+                name=short,
                 kind=KIND_BAD_NICK,
-                reason=NICK_BAN_MSG,
+                reason=reason,
                 rule="§1 никнейм",
-                evidence=f"{evidence}; nick={name[:48]}",
-                allow_ban=False,
-                broadcast=f"{PREFIX}: Auto-kick {name[:48]} — {NICK_BAN_MSG}",
+                evidence=(
+                    f"{evidence}; nick={short}; attempt={attempt_n}"
+                    f"{'/ban' if ban else ''}"
+                ),
+                allow_ban=ban,
+                force_days=NICK_BAN_DAYS if ban else None,
+                broadcast=broadcast,
             )
             if ok:
                 kicked += 1
@@ -2235,6 +2325,34 @@ class Automod:
             }
         )
 
+    def _nick_attempt_bump(self, steam_id: str, now: float | None = None) -> int:
+        """Счётчик заходов с запрещённым ником; возвращает номер текущей попытки."""
+        now = float(now if now is not None else time.time())
+        store = self._state.setdefault("nick_attempts", {})
+        hist = [
+            float(x)
+            for x in (store.get(steam_id) or [])
+            if now - float(x) <= NICK_ATTEMPT_WINDOW_SEC
+        ]
+        hist.append(now)
+        store[steam_id] = hist[-20:]
+        self._save_state()
+        return len(hist)
+
+    def _daily_kick_bump(self, steam_id: str, now: float | None = None) -> int:
+        """Счётчик автокиков за 24ч; возвращает номер текущего кика (после записи)."""
+        now = float(now if now is not None else time.time())
+        store = self._state.setdefault("daily_kicks", {})
+        hist = [
+            float(x)
+            for x in (store.get(steam_id) or [])
+            if now - float(x) <= DAILY_KICK_WINDOW_SEC
+        ]
+        hist.append(now)
+        store[steam_id] = hist[-30:]
+        self._save_state()
+        return len(hist)
+
     def _punish(
         self,
         *,
@@ -2246,20 +2364,50 @@ class Automod:
         evidence: str,
         allow_ban: bool,
         broadcast: str,
+        force_days: int | None = None,
     ) -> bool:
         if not steam_id or self._immune(steam_id):
             return False
         if not self._cd_ok(steam_id, kind):
             return False
-        step = self._ladder_step(steam_id, kind)
-        days = LADDER_DAYS[step]
-        # Canon: ban only with reports; мат в причине !r — никогда не бан
-        if kind == KIND_REPORT_FLAME or (days > 0 and not allow_ban):
-            days = 0
-            step = 0
+        if force_days is not None and allow_ban and int(force_days) > 0:
+            # Фиксированный срок (запрещённый ник с 3-й попытки) — без лестницы
+            days = int(force_days)
+            step = 1
+            ladder = self._state.setdefault("ladder", {})
+            row = ladder.get(steam_id) or {}
+            hist = [
+                float(x)
+                for x in (row.get(kind) or [])
+                if time.time() - float(x) <= REPEAT_WINDOW_SEC
+            ]
+            hist.append(time.time())
+            row[kind] = hist[-20:]
+            ladder[steam_id] = row
+            self._save_state()
+        else:
+            step = self._ladder_step(steam_id, kind)
+            days = LADDER_DAYS[step]
+            # Canon: ban only with reports (кроме force_days / nick); мат в !r — никогда бан
+            if kind == KIND_REPORT_FLAME or (days > 0 and not allow_ban):
+                days = 0
+                step = 0
+
+        nick = (name or "")[:48]
+        daily_kick_n = 0
+        # 3-й автокик за 24ч → бан 1 сутки (счётчик сам истекает)
+        if days <= 0:
+            daily_kick_n = self._daily_kick_bump(steam_id)
+            if daily_kick_n >= DAILY_KICK_BAN_AFTER:
+                days = DAILY_KICK_BAN_DAYS
+                step = max(step, 1)
+                reason = (
+                    f"{reason} · автокик #{daily_kick_n} за 24ч → бан {days}д"
+                )
+                broadcast = f"{PREFIX}: бан {days}д {nick} — {reason}"
+                evidence = f"{evidence}; daily_kick={daily_kick_n}/24h"
 
         action = "kick" if days <= 0 else "ban"
-        nick = (name or "")[:48]
         if action == "ban":
             # Срок всегда в жёлтом сообщении и в причине бана
             msg = _safe(f"{PREFIX}: бан {days}д {nick} — {reason}", 180)
@@ -2329,6 +2477,7 @@ class Automod:
             "rule": rule,
             "evidence": evidence[:300],
             "ladderStep": step,
+            "dailyKick": daily_kick_n or None,
         }
         try:
             if self._action_fn:
@@ -2679,8 +2828,20 @@ class Automod:
             # prune
             self._reports = [r for r in self._reports if now - float(r["ts"]) < 3600]
 
-        # Roll + vehicle
-        if cls == "roll_vehicle" and target_steam:
+        # Roll + vehicle. «!r 12 без ролла» — номер отряда своей команды,
+        # не ник. Кикаем тех из этого отряда, кто только что сел в технику.
+        squad_num = (target_nick or "").strip()
+        if (
+            cls == "roll_vehicle"
+            and re.fullmatch(r"\d{1,2}", squad_num)
+            and not target_steam
+        ):
+            self._maybe_roll_squad_kick(
+                reporter_steam=by_steam or "",
+                squad_id=squad_num,
+                reason=reason,
+            )
+        elif cls == "roll_vehicle" and target_steam:
             self._maybe_roll_vehicle_kick(
                 target_steam=target_steam,
                 target_nick=target_nick,
@@ -2802,6 +2963,103 @@ class Automod:
             evidence=f"reporters={len(by)} class={tag}",
             allow_ban=allow_ban,
             broadcast=f"{PREFIX}: {label} — {why}",
+        )
+
+    def _maybe_roll_squad_kick(
+        self,
+        *,
+        reporter_steam: str,
+        squad_id: str,
+        reason: str,
+    ) -> None:
+        """!r <номер отряда> — кик только SL своей команды, если он только что сел в технику."""
+        if not reporter_steam or not squad_id:
+            return
+        if self._in_preparation():
+            self._warn(
+                reporter_steam,
+                "На подготовке !r за ROLL не действует (п.11.5: кто сел первым).",
+            )
+            return
+        now = time.time()
+        with self._lock:
+            reporter_rolls = [
+                (t, n)
+                for t, n in self._rolls.get(reporter_steam, [])
+                if now - t <= ROLL_REPORT_WINDOW_SEC
+            ]
+        if not reporter_rolls:
+            self._warn(
+                reporter_steam,
+                "Отказ от ролла: !r только в течение 1 мин после своего !roll",
+            )
+            return
+
+        rep = self._roster_player(reporter_steam)
+        team = str((rep or {}).get("teamId") or "").strip()
+        if team.upper() in ("", "N/A", "NA", "NONE", "-"):
+            self._warn(reporter_steam, "Не вижу вашу команду — !r по номеру отряда не принят")
+            return
+
+        sl: dict[str, Any] | None = None
+        saw_squad = False
+        with self._lock:
+            snap = list(self._roster_snap.values())
+            occupied = dict(self._vehicle_since)
+        for info in snap:
+            if str((info or {}).get("teamId") or "") != team:
+                continue
+            if str((info or {}).get("squadId") or "") != squad_id:
+                continue
+            saw_squad = True
+            if bool((info or {}).get("isLeader")):
+                sl = info
+                break
+
+        if not saw_squad:
+            self._warn(reporter_steam, f"Отряда {squad_id} на вашей команде нет")
+            return
+        if not sl:
+            self._warn(reporter_steam, f"У отряда {squad_id} не вижу командира")
+            return
+
+        steam = str(sl.get("steamId") or "").strip()
+        if not steam or steam == reporter_steam or self._immune(steam):
+            return
+        vehicle = str(sl.get("vehicle") or "").strip()
+        in_veh = bool(vehicle) and vehicle.upper() not in ("N/A", "NA", "NONE", "-", "")
+        if not in_veh:
+            self._warn(reporter_steam, f"Командир отряда {squad_id} не в технике")
+            return
+        occupy = occupied.get(steam)
+        if (
+            occupy
+            and occupy[1] == vehicle
+            and now - float(occupy[0]) > VEHICLE_OCCUPY_GRACE_SEC
+        ):
+            self._warn(
+                reporter_steam,
+                f"Командир отряда {squad_id} уже >1 мин в технике — отказ от ролла не применяется",
+            )
+            return
+
+        self._append_log(
+            {
+                "event": "roll_squad_targets",
+                "squadId": squad_id,
+                "teamId": team,
+                "bySteam": reporter_steam,
+                "targets": [str(sl.get("name") or "")[:32]],
+                "slOnly": True,
+                "reason": (reason or "")[:120],
+            }
+        )
+        self._maybe_roll_vehicle_kick(
+            target_steam=steam,
+            target_nick=str(sl.get("name") or ""),
+            reason=reason,
+            has_report=True,
+            reporter_steam=reporter_steam,
         )
 
     def _maybe_roll_vehicle_kick(
@@ -2949,7 +3207,7 @@ class Automod:
         min_hits: int | None = None,
         require_burst: bool = True,
     ) -> None:
-        """Авто: ≥4 ТК за матч (любой интервал) ИЛИ ≥2 с интервалом ≤30с.
+        """Авто: ≥3 ТК за матч (любой интервал / >30с) ИЛИ ≥2 с интервалом ≤30с.
         По !r: ≥min_hits за окно (без burst). Мины/арта не считаются."""
         need = TK_KICK_N if min_hits is None else max(1, int(min_hits))
         now = time.time()
@@ -2966,7 +3224,7 @@ class Automod:
             n_recent = len(recent)
             times_recent = sorted(t for t, _ in recent)
 
-        # ≥4 ТК за матч — кик даже с большим интервалом
+        # ≥3 ТК за матч — кик даже с большим интервалом
         if require_burst and n_all >= TK_ACCUM_KICK_N:
             note = f", накоплено ≥{TK_ACCUM_KICK_N}"
             evidence = f"n={n_all} accum>={TK_ACCUM_KICK_N} window={TK_ACCUM_SEC}s"
@@ -3036,12 +3294,190 @@ class Automod:
         for line in text.splitlines():
             self._on_log_line(line)
 
+    def on_teamkill_message(
+        self,
+        *,
+        killer_nick: str,
+        victim_nick: str,
+        killer_steam: str = "",
+    ) -> None:
+        """Официальный RCON «Nick [TeamKill] Victim» — Squad уже подтвердил ТК."""
+        kn = (killer_nick or "").strip()[:48]
+        vn = (victim_nick or "").strip()[:48]
+        if not kn or not vn or nicks_equivalent(kn, vn):
+            return
+        killer = self._roster_player(killer_steam, kn)
+        ksteam = str(
+            (killer or {}).get("steamId") or (killer_steam or "").strip()
+        )
+        if not ksteam or self._immune(ksteam):
+            # steam неизвестен — всё равно пробуем резолв по нику
+            if not ksteam:
+                self._append_log(
+                    {
+                        "event": "tk_skip",
+                        "reason": "no_killer_steam",
+                        "killer": kn,
+                        "victim": vn,
+                        "source": "teamkill_msg",
+                    }
+                )
+            return
+        victim = self._roster_player("", vn)
+        self._register_tk_hit(
+            ksteam=ksteam,
+            kname=str((killer or {}).get("name") or kn)[:48],
+            victim_nick=vn,
+            victim=victim,
+            weapon="",
+            source="teamkill_msg",
+            require_same_team=False,
+        )
+
+    def _register_tk_hit(
+        self,
+        *,
+        ksteam: str,
+        kname: str,
+        victim_nick: str,
+        victim: dict[str, Any] | None,
+        weapon: str = "",
+        source: str,
+        require_same_team: bool,
+    ) -> bool:
+        """Пишет tk_hit + копит счётчик. False если отфильтровано/дедуп."""
+        if not ksteam or self._immune(ksteam):
+            return False
+        victim = victim or {}
+        vsteam = str(victim.get("steamId") or "").strip()
+        vname = (
+            str(victim.get("name") or "").strip()
+            or (victim_nick or "").strip()
+            or "—"
+        )[:48]
+        if vsteam and vsteam == ksteam:
+            return False
+        if require_same_team:
+            killer = self._roster_player(ksteam)
+            kt = self._team_id(ksteam) or str(
+                (killer or {}).get("teamId") or ""
+            ).strip()
+            if kt.upper() in ("", "N/A", "NA", "NONE", "-"):
+                kt = ""
+            vt = self._team_id(vsteam) if vsteam else ""
+            if not vt:
+                raw_vt = str(victim.get("teamId") or "").strip()
+                vt = (
+                    ""
+                    if raw_vt.upper() in ("", "N/A", "NA", "NONE", "-")
+                    else raw_vt
+                )
+            if not kt or not vt or kt != vt:
+                self._append_log(
+                    {
+                        "event": "tk_skip",
+                        "reason": "team_mismatch_or_unknown",
+                        "steamId": ksteam,
+                        "name": kname[:48],
+                        "victim": vname,
+                        "killerTeam": kt,
+                        "victimTeam": vt,
+                        "source": source,
+                    }
+                )
+                return False
+
+        now = time.time()
+        pair_key = f"{ksteam}|{self._nick_key(vname) or vsteam or victim_nick}"
+        with self._lock:
+            last = float(self._tk_pair_dedupe.get(pair_key) or 0)
+            if now - last < 4.0:
+                return False
+            self._tk_pair_dedupe[pair_key] = now
+            # чистка старых ключей
+            if len(self._tk_pair_dedupe) > 400:
+                self._tk_pair_dedupe = {
+                    k: t
+                    for k, t in self._tk_pair_dedupe.items()
+                    if now - t < 120
+                }
+
+            vid = vsteam or self._nick_key(vname) or vname
+            hits = self._tk_hits.setdefault(ksteam, [])
+            hits.append((now, vid))
+            self._tk_hits[ksteam] = [
+                (t, v) for t, v in hits if now - t <= TK_ACCUM_SEC
+            ]
+            n_all = len(self._tk_hits[ksteam])
+            n_burst = sum(
+                1 for t, _ in self._tk_hits[ksteam] if now - t <= TK_BURST_SEC
+            )
+
+        killer = self._roster_player(ksteam)
+        kt = self._team_id(ksteam) or str((killer or {}).get("teamId") or "")
+        sqid = str((killer or {}).get("squadId") or "").strip()
+        wh = human_weapon(weapon) if weapon else "—"
+        clock = datetime.now(MSK).strftime("%H:%M:%S")
+        where = (
+            f"отряд #{sqid}, команда {kt}" if sqid else (f"команда {kt}" if kt else "—")
+        )
+        summary = (
+            f"ТК-улика {n_all}/{TK_ACCUM_KICK_N} "
+            f"(быстрые {n_burst}/{TK_KICK_N} за {TK_BURST_SEC}с)\n"
+            f"Когда: {clock} МСК\n"
+            f"Кто бил: {kname}\n"
+            f"Кого нокнул: {vname}\n"
+            f"Где: {where}\n"
+            f"Оружие: {wh}"
+        )
+        self._append_log(
+            {
+                "event": "tk_hit",
+                "steamId": ksteam,
+                "name": kname[:48],
+                "victim": vname[:48],
+                "weapon": (weapon or "")[:80],
+                "weaponHuman": wh[:80],
+                "team": kt,
+                "squad": sqid[:16],
+                "count": n_all,
+                "need": TK_ACCUM_KICK_N,
+                "burstCount": n_burst,
+                "burstNeed": TK_KICK_N,
+                "source": source,
+                "summary": summary,
+            }
+        )
+        self._maybe_tk_kick(ksteam, kname, allow_ban=False, require_burst=True)
+        return True
+
+    def _reset_tk_counters(self, reason: str) -> None:
+        """Обнулить накопленные ТК у всех (новый раунд/карта)."""
+        with self._lock:
+            n_players = len(self._tk_hits)
+            n_hits = sum(len(v) for v in self._tk_hits.values())
+            self._tk_hits.clear()
+            self._tk_pair_dedupe.clear()
+        if n_hits or n_players:
+            self._append_log(
+                {
+                    "event": "tk_reset",
+                    "reason": reason[:80],
+                    "players": n_players,
+                    "hits": n_hits,
+                }
+            )
+
     def _on_log_line(self, line: str) -> None:
         if "Match State Changed" in line:
             ms = MATCH_STATE_RE.search(line)
             if ms:
+                state = ms.group("state")
                 with self._lock:
-                    self._match_state = ms.group("state")
+                    prev = self._match_state
+                    self._match_state = state
+                if state in TK_RESET_MATCH_STATES and prev != state:
+                    self._reset_tk_counters(f"match:{prev}->{state}")
             return
         if "Wound():" not in line:
             return
@@ -3058,63 +3494,16 @@ class Automod:
 
         killer = self._roster_player(ksteam)
         victim = self._roster_player("", victim_nick)
-        kt = str(killer.get("teamId") or "")
-        vt = str(victim.get("teamId") or "")
-        if not kt or not vt or kt != vt:
-            return
-        if (victim.get("steamId") or "") == ksteam:
-            return
-
-        now = time.time()
-        vsteam = str(victim.get("steamId") or victim_nick)
-        with self._lock:
-            hits = self._tk_hits.setdefault(ksteam, [])
-            hits.append((now, vsteam))
-            self._tk_hits[ksteam] = [
-                (t, v) for t, v in hits if now - t <= TK_ACCUM_SEC
-            ]
-            n_all = len(self._tk_hits[ksteam])
-            n_burst = sum(
-                1 for t, _ in self._tk_hits[ksteam] if now - t <= TK_BURST_SEC
-            )
-
         kname = str(killer.get("name") or "")[:48] or ksteam
-        vname = victim_nick or str(victim.get("name") or "—")
-        wh = human_weapon(weapon)
-        clock = datetime.now(MSK).strftime("%H:%M:%S")
-        sqid = str(killer.get("squadId") or "").strip()
-        where = (
-            f"отряд #{sqid}, команда {kt}" if sqid else f"команда {kt}"
+        self._register_tk_hit(
+            ksteam=ksteam,
+            kname=kname,
+            victim_nick=victim_nick,
+            victim=victim,
+            weapon=weapon,
+            source="wound",
+            require_same_team=True,
         )
-        # Кик: 4 за матч ИЛИ 2 за ≤30с — в улике оба счётчика
-        summary = (
-            f"ТК-улика {n_all}/{TK_ACCUM_KICK_N} "
-            f"(быстрые {n_burst}/{TK_KICK_N} за {TK_BURST_SEC}с)\n"
-            f"Когда: {clock} МСК\n"
-            f"Кто бил: {kname}\n"
-            f"Кого нокнул: {vname}\n"
-            f"Где: {where}\n"
-            f"Оружие: {wh}"
-        )
-        self._append_log(
-            {
-                "event": "tk_hit",
-                "steamId": ksteam,
-                "name": kname,
-                "victim": vname[:48],
-                "weapon": weapon[:80],
-                "weaponHuman": wh[:80],
-                "team": kt,
-                "squad": sqid[:16],
-                "count": n_all,
-                "need": TK_ACCUM_KICK_N,
-                "burstCount": n_burst,
-                "burstNeed": TK_KICK_N,
-                "summary": summary,
-            }
-        )
-        # ≥3 за матч (любой интервал) или ≥2 с интервалом ≤30с
-        self._maybe_tk_kick(ksteam, kname, allow_ban=False, require_burst=True)
 
 
 def _safe(s: str, limit: int = 180) -> str:
