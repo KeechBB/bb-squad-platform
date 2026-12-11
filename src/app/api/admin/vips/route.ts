@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requirePanelkaAccess } from "@/lib/requireAdmin";
+import { requirePublicServerTools } from "@/lib/requireAdmin";
 import {
   grantPublicVip,
   listPublicVips,
@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 const STEAM_RE = /^7656\d{13}$/;
 
 export async function GET() {
-  const { error } = await requirePanelkaAccess();
+  const { error } = await requirePublicServerTools();
   if (error) return error;
   try {
     const vips = await listPublicVips();
@@ -25,7 +25,7 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  const { session, error } = await requirePanelkaAccess();
+  const { session, error } = await requirePublicServerTools();
   if (error) return error;
   const body = (await req.json().catch(() => null)) as {
     action?: string;
@@ -35,6 +35,7 @@ export async function POST(req: Request) {
     endsAt?: string;
     forever?: boolean;
     note?: string;
+    serversScope?: string;
   } | null;
   const action = body?.action || "";
   const steamId = String(body?.steamId || "").trim();
@@ -76,10 +77,15 @@ export async function POST(req: Request) {
         bySteamId,
         byUserId,
         note: body?.note,
+        serversScope: body?.serversScope,
       });
       if (!res.ok) return NextResponse.json(res, { status: 400 });
       const vips = await listPublicVips();
-      return NextResponse.json({ ok: true, reply: "випка выдана", vips });
+      return NextResponse.json({
+        ok: true,
+        reply: res.reply || "випка выдана",
+        vips,
+      });
     }
     if (action === "revoke") {
       if (!STEAM_RE.test(steamId)) {

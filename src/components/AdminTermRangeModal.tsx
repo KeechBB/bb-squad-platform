@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import type { VipServersScope } from "@/lib/panelkaVipBan";
 
 export type TermRange = {
   startsAt: string; // datetime-local value
@@ -32,6 +33,9 @@ type Props = {
   busy?: boolean;
   /** Under toolbar buttons instead of viewport center */
   placement?: "center" | "top";
+  /** VIP: choose PB1 / PB2 / both for live reload */
+  showServersScope?: boolean;
+  defaultServersScope?: VipServersScope;
   onClose: () => void;
   onConfirm: (payload: {
     steamId: string;
@@ -40,6 +44,7 @@ type Props = {
     startsAt: string;
     endsAt: string;
     forever: boolean;
+    serversScope: VipServersScope;
   }) => void;
 };
 
@@ -52,6 +57,8 @@ export function AdminTermRangeModal({
   reasonRequired = false,
   busy = false,
   placement = "top",
+  showServersScope = false,
+  defaultServersScope = "both",
   onClose,
   onConfirm,
 }: Props) {
@@ -62,6 +69,7 @@ export function AdminTermRangeModal({
   const [forever, setForever] = useState(false);
   const [startsAt, setStartsAt] = useState(toLocalInput(now));
   const [endsAt, setEndsAt] = useState(toLocalInput(addDays(now, 7)));
+  const [serversScope, setServersScope] = useState<VipServersScope>(defaultServersScope);
 
   function applyPreset(days: number | "forever") {
     if (days === "forever") {
@@ -114,6 +122,37 @@ export function AdminTermRangeModal({
             autoComplete="off"
           />
         </label>
+
+        {showServersScope ? (
+          <div className="admin-term-scope" role="group" aria-label="Серверы VIP">
+            <span className="admin-term-scope-label">Куда выдать VIP</span>
+            <div className="admin-term-scope-checks">
+              {(
+                [
+                  { id: "pb1", label: "PB1" },
+                  { id: "pb2", label: "PB2" },
+                  { id: "both", label: "Оба" },
+                ] as const
+              ).map((opt) => (
+                <label
+                  key={opt.id}
+                  className={`admin-term-scope-check${serversScope === opt.id ? " is-on" : ""}`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={serversScope === opt.id}
+                    disabled={busy}
+                    onChange={() => setServersScope(opt.id)}
+                  />
+                  <span>{opt.label}</span>
+                </label>
+              ))}
+            </div>
+            <p className="muted admin-term-scope-hint">
+              Reload сразу на отмеченных. Admins.cfg общий у #1 и #2.
+            </p>
+          </div>
+        ) : null}
 
         <div className="admin-term-presets" role="group" aria-label="Пресеты срока">
           <button type="button" disabled={busy} onClick={() => applyPreset(1)}>
@@ -185,6 +224,7 @@ export function AdminTermRangeModal({
               startsAt,
               endsAt,
               forever,
+              serversScope,
             })
           }
         >

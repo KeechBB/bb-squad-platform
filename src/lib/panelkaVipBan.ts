@@ -16,6 +16,26 @@ export function roleQueueNote(role: StaffQueueRole): string {
   return `${ROLE_QUEUE_NOTE_PREFIX}${role}`;
 }
 
+export type VipServersScope = "pb1" | "pb2" | "both";
+
+export function parseVipServersScope(raw: unknown): VipServersScope {
+  const s = String(raw || "")
+    .trim()
+    .toLowerCase();
+  if (s === "pb1" || s === "1" || s === "tpub1") return "pb1";
+  if (s === "pb2" || s === "2" || s === "tpub2") return "pb2";
+  return "both";
+}
+
+export function vipServersScopeLabel(
+  scope: VipServersScope | string | null | undefined
+): string {
+  const s = parseVipServersScope(scope);
+  if (s === "pb1") return "PB1";
+  if (s === "pb2") return "PB2";
+  return "PB1+PB2";
+}
+
 export type VipRow = {
   steamId: string;
   nick: string | null;
@@ -27,6 +47,9 @@ export type VipRow = {
   byNick: string;
   grantedAt: string | null;
   note: string | null;
+  /** Where VIP was activated: PB1 / PB2 / both */
+  serversScope: VipServersScope;
+  serversScopeLabel: string;
   source: "db" | "cfg";
   active: boolean;
 };
@@ -338,6 +361,8 @@ export async function listPublicVips(): Promise<VipRow[]> {
       grantedAt?: string;
       note?: string;
       comment?: string;
+      scope?: string;
+      scopeLabel?: string;
     }[];
     error?: string;
   };
@@ -366,6 +391,7 @@ export async function listPublicVips(): Promise<VipRow[]> {
     const forever = db
       ? db.forever
       : untilRaw === "forever" || /навсегда|forever/i.test(v.comment || "");
+    const serversScope = parseVipServersScope(v.scope);
     rows.push({
       steamId: v.steamId,
       nick: db?.nick || nickMap.get(v.steamId) || null,
@@ -376,6 +402,8 @@ export async function listPublicVips(): Promise<VipRow[]> {
       byNick: db?.byNick || v.byNick || "—",
       grantedAt: db?.createdAt?.toISOString() || v.grantedAt || null,
       note: db?.note || (v.note || "").trim() || null,
+      serversScope,
+      serversScopeLabel: v.scopeLabel || vipServersScopeLabel(serversScope),
       source: db ? "db" : "cfg",
       active: true,
     });
@@ -394,6 +422,8 @@ export async function listPublicVips(): Promise<VipRow[]> {
       byNick: db.byNick,
       grantedAt: db.createdAt.toISOString(),
       note: db.note,
+      serversScope: "both",
+      serversScopeLabel: vipServersScopeLabel("both"),
       source: "db",
       active: true,
     });
@@ -409,15 +439,17 @@ async function writeVipToAdminsCfg(opts: {
   until: string;
   granted: string;
   note: string;
-}): Promise<{ ok: true } | { ok: false; error: string }> {
+  scope?: VipServersScope;
+}): Promise<{ ok: true; reply?: string } | { ok: false; error: string }> {
   const payload = {
     byNick: opts.byNick,
     until: opts.until,
     granted: opts.granted,
     note: opts.note,
+    scope: opts.scope || "both",
   };
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    const cfg = (await runPanelka(["vip-add", opts.steamId], 25000, payload)) as {
+    const cfg = (await runPanelka(["vip-add", opts.steamId], 45000, payload)) as {
       ok?: boolean;
       steamId?: string;
       error?: string;
@@ -442,7 +474,7 @@ async function writeVipToAdminsCfg(opts: {
       check?.ok &&
       Array.isArray(check.vips) &&
       check.vips.some((v) => v.steamId === opts.steamId);
-    if (present) return { ok: true };
+    if (present) return { ok: true, reply: cfg.reply };
     if (attempt === 1) {
       return {
         ok: false,
@@ -507,7 +539,9 @@ export async function grantPublicVip(opts: {
   bySteamId?: string;
   byUserId?: string | null;
   note?: string;
-}): Promise<{ ok: true } | { ok: false; error: string }> {
+  /** PB1 / PB2 / both — which live servers reload after write */
+  serversScope?: VipServersScope | string;
+}): Promise<{ ok: true; reply?: string } | { ok: false; error: string }> {
   if (!STEAM_RE.test(opts.steamId)) return { ok: false, error: "плохой Steam ID" };
   if (!opts.forever && (!opts.endsAt || opts.endsAt.getTime() <= opts.startsAt.getTime())) {
     return { ok: false, error: "дата «до» должна быть позже «от»" };
@@ -547,6 +581,7 @@ export async function grantPublicVip(opts: {
   const until = forever ? "forever" : endsAt!.toISOString().slice(0, 10);
   const granted = startsAt.toISOString().slice(0, 19);
 
+  const serversScope = parseVipServersScope(opts.serversScope);
   // Сначала cfg — VIP не пропадает ни на секунду при перевыдаче
   const written = await writeVipToAdminsCfg({
     steamId: opts.steamId,
@@ -554,6 +589,7 @@ export async function grantPublicVip(opts: {
     until,
     granted,
     note: clean(note || "", 120),
+    scope: serversScope,
   });
   if (!written.ok) return written;
 
@@ -602,7 +638,12 @@ export async function grantPublicVip(opts: {
   } catch (err) {
     console.error("[panelka] VIP cfg verify error (grant kept)", err);
   }
-  return { ok: true };
+  return {
+    ok: true,
+    reply:
+      written.reply ||
+      `випка выдана — ${vipServersScopeLabel(serversScope)}`,
+  };
 }
 
 /**

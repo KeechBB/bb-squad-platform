@@ -29,10 +29,20 @@ type VipRow = {
   byNick: string;
   grantedAt: string | null;
   note: string | null;
+  serversScope?: string;
+  serversScopeLabel?: string;
   source: string;
 };
 
-type SortKey = "nick" | "steamId" | "startsAt" | "endsAt" | "byNick" | "grantedAt" | "note";
+type SortKey =
+  | "nick"
+  | "steamId"
+  | "startsAt"
+  | "endsAt"
+  | "byNick"
+  | "grantedAt"
+  | "note"
+  | "serversScope";
 
 function fmt(iso: string | null): string {
   if (!iso) return "—";
@@ -60,7 +70,15 @@ function termCell(row: VipRow): string {
 }
 
 function rowHay(row: VipRow): string {
-  return [row.nick, row.steamId, row.byNick, row.note, row.endsAt, row.termLabel]
+  return [
+    row.nick,
+    row.steamId,
+    row.byNick,
+    row.note,
+    row.endsAt,
+    row.termLabel,
+    row.serversScopeLabel,
+  ]
     .filter(Boolean)
     .join(" ");
 }
@@ -129,13 +147,17 @@ export function AdminPublicVipsPanel() {
           ? a.forever
             ? "9999"
             : a.endsAt
-          : a[sortKey];
+          : sortKey === "serversScope"
+            ? a.serversScopeLabel || a.serversScope
+            : a[sortKey];
       const bv =
         sortKey === "endsAt"
           ? b.forever
             ? "9999"
             : b.endsAt
-          : b[sortKey];
+          : sortKey === "serversScope"
+            ? b.serversScopeLabel || b.serversScope
+            : b[sortKey];
       return compareLoose(av, bv, sortDir);
     });
     return list;
@@ -298,6 +320,8 @@ export function AdminPublicVipsPanel() {
           reasonLabel="Комментарий"
           placement="top"
           busy={busy}
+          showServersScope
+          defaultServersScope="both"
           onClose={() => setGrantOpen(false)}
           onConfirm={(payload) => {
             void (async () => {
@@ -317,6 +341,7 @@ export function AdminPublicVipsPanel() {
                       ? null
                       : new Date(payload.endsAt).toISOString(),
                     forever: payload.forever,
+                    serversScope: payload.serversScope,
                   }),
                 });
                 const data = (await res.json()) as {
@@ -380,6 +405,15 @@ export function AdminPublicVipsPanel() {
                 <button
                   type="button"
                   className="admin-th-sort"
+                  onClick={() => toggleSort("serversScope")}
+                >
+                  Где{sortMark("serversScope")}
+                </button>
+              </th>
+              <th>
+                <button
+                  type="button"
+                  className="admin-th-sort"
                   onClick={() => toggleSort("byNick")}
                 >
                   Выдал{sortMark("byNick")}
@@ -405,14 +439,14 @@ export function AdminPublicVipsPanel() {
           <tbody>
             {loading ? (
               <tr>
-                <td colSpan={8} className="muted">
+                <td colSpan={9} className="muted">
                   Загрузка…
                 </td>
               </tr>
             ) : null}
             {!loading && pageRows.length === 0 ? (
               <tr>
-                <td colSpan={8} className="muted">
+                <td colSpan={9} className="muted">
                   Действующих VIP нет{q.trim() ? ` по запросу «${q.trim()}»` : ""}.
                 </td>
               </tr>
@@ -432,6 +466,14 @@ export function AdminPublicVipsPanel() {
                 </td>
                 <td>{fmt(row.startsAt)}</td>
                 <td>{termCell(row)}</td>
+                <td>
+                  <span
+                    className={`admin-vip-scope is-${row.serversScope || "both"}`}
+                    title="Серверы live-reload при выдаче"
+                  >
+                    {row.serversScopeLabel || "PB1+PB2"}
+                  </span>
+                </td>
                 <td>{row.byNick || "—"}</td>
                 <td>{fmt(row.grantedAt)}</td>
                 <td className={row.note ? undefined : "muted"} title={row.note || undefined}>
