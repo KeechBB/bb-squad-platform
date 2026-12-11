@@ -1,3 +1,9 @@
+## v. 1.3.266 — 11.12.2026 · PB2 · USA vs Ополчение
+
+Фруктовый сад #2: имя **USA vs Ополчение**; пул карт AlBasrah/Chora/Fallujah/Kamdesh/Kohat/Kokan/Logar/Mutaha/Tallil (AAS+RAAS+Invasion); фракции только **USA / USMC / GFI / MEI**; `AllianceEnabled` — USA не против USMC; туман войны на RAAS включён (точки скрыты до захвата).
+
+Beta v1.3.266
+
 ## v. 1.3.265 — 11.12.2026 · VIP · план Robokassa
 
 Зафиксирован план оплаты VIP через Robokassa (`docs/BB-VIP-ROBOKASSA.md`): активация магазина → **обязательные авточеки НПД (Робочеки СМЗ)** → ключи → интеграция сайта → тест → бой. Без авточеков продажи не открываем.
