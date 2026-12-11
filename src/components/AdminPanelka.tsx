@@ -854,13 +854,21 @@ export function AdminPanelka({
       const ok = Boolean(res.ok && data.ok);
       setNotice(ok ? data.reply || "готово" : data.error || "не вышло");
       if (ok) {
+        const delay =
+          action === "change-now" ? 2500 : action === "change-next" ? 1500 : 1200;
         window.setTimeout(() => {
           void refreshOne(selected);
           void loadRoster(selected, true);
           if (action === "mod-install" || action === "mod-remove" || action === "server-restart") {
             void loadMods(selected);
           }
-        }, 1200);
+        }, delay);
+        // Смена карты: ещё раз через ~25с — слой часто встаёт с задержкой.
+        if (action === "change-now") {
+          window.setTimeout(() => {
+            void refreshOne(selected);
+          }, 25000);
+        }
       }
       return ok;
     } catch {
@@ -1307,6 +1315,8 @@ export function AdminPanelka({
                   <div className="panelka-layer-setup">
                     <p className="panelka-picked">
                       Слой: <b>{pickedLayer}</b>. Фракции и деки — по желанию (обе команды сразу).
+                      «Сменить сейчас» грузит карту 20–40 сек (Seed сам ставит фракции). «После
+                      конца раунда» — текущая карта не меняется, пока раунд не кончится.
                     </p>
                     <div className="panelka-factions">
                       <label>

@@ -716,7 +716,9 @@ export async function POST(req: Request) {
       });
       return NextResponse.json(data);
     }
-    const data = (await runPanelka(["cmd", key, action, layer, steamId], 35000, {
+    const cmdTimeoutMs =
+      action === "change-now" ? 90000 : action === "change-next" ? 45000 : 35000;
+    const data = (await runPanelka(["cmd", key, action, layer, steamId], cmdTimeoutMs, {
       reason,
       duration,
       faction1,

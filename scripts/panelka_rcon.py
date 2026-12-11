@@ -5119,6 +5119,51 @@ def command(key: str, action: str, layer: str, steam_id: str) -> dict:
             reply = reply + " | kick sent"
         else:
             reply = "бан + кик ушли на сервер"
+    # Смена карты: пустой RCON-reply ≠ «уже сменилось». Дожидаемся ShowCurrentMap.
+    if action == "change-now" and layer:
+        shown = ""
+        verified = False
+        for wait in (8, 10, 12, 12):
+            time.sleep(wait)
+            shown = _show_current_map(key)
+            if _map_matches_wanted(shown, layer):
+                verified = True
+                break
+        if verified:
+            reply = f"карта сменена → {layer}"
+            if shown:
+                reply += f" · {shown}"
+        else:
+            # RCON часто принимает ChangeLayer, а слой ещё грузится 20–40с.
+            hint = (reply or "").strip() or "ChangeLayer принят"
+            reply = (
+                f"{hint}. Карта ещё грузится (обычно 20–40 сек). "
+                f"Сейчас: {shown or 'сервер молчит — обнови статус через минуту'}."
+            )
+        try:
+            if STATUS_CACHE.is_file():
+                STATUS_CACHE.unlink()
+        except OSError:
+            pass
+        return {
+            "ok": True,
+            "reply": reply,
+            "via": via,
+            "ms": data.get("ms"),
+            "verified": verified,
+            "shown": shown or None,
+            "layer": layer,
+        }
+    if action == "change-next" and layer:
+        reply = (
+            (reply or "").strip()
+            or f"AdminSetNextLayer {layer}"
+        )
+        reply = (
+            f"{reply}. Текущая карта НЕ сменится сейчас — слой встанет "
+            f"после конца раунда ({layer})."
+        )
+        return {"ok": True, "reply": reply, "via": via, "ms": data.get("ms"), "layer": layer}
     return {"ok": True, "reply": reply or "команда ушла на сервер", "via": via, "ms": data.get("ms")}
 
 
@@ -5261,6 +5306,15 @@ def _wait_rcon_ready(key: str, wait_sec: float = 240.0) -> dict:
 
 
 def _show_current_map(key: str) -> str:
+    try:
+        out = agent_request(
+            "POST", "/cmd", {"key": key, "command": "ShowCurrentMap"}, timeout=22
+        )
+        text = str((out or {}).get("text") or "").strip()
+        if text:
+            return text
+    except Exception:
+        pass
     try:
         out = ssh_job({"op": "cmd", "key": key, "command": "ShowCurrentMap"}, timeout=25)
         return str((out or {}).get("text") or "").strip()
