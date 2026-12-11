@@ -392,6 +392,45 @@ def _in_night_update_window(now: datetime | None = None) -> bool:
     return dt.hour == 6 and dt.minute <= 25
 
 
+def ensure_pb1_fog_off(st: dict) -> None:
+    """PB1 canon: RAAS без тумана войны — все точки видны.
+    Squad сбрасывает FogOfWar при смене карты → ставим 0 при смене слоя
+    (и раз в 10 мин запасным пульсом).
+    """
+    try:
+        from panelka_rcon import agent_request  # noqa: WPS433
+    except Exception as exc:
+        print(f"fog import fail: {exc}", flush=True)
+        return
+    row = _pb1_row()
+    if _is_down(row):
+        return
+    layer = str(row.get("layer") or row.get("map") or "").strip()
+    now = time.time()
+    last_layer = str(st.get("fogLayer") or "")
+    last_at = float(st.get("fogSetAt") or 0)
+    need = (layer and layer != last_layer) or (now - last_at > 600)
+    if not need:
+        return
+    try:
+        out = agent_request(
+            "POST",
+            "/cmd",
+            {"key": UI_KEY, "command": "AdminSetFogOfWar 0"},
+            timeout=20,
+        )
+        ok = bool(out.get("ok"))
+        print(
+            f"fog-off layer={layer!r} ok={ok} ms={out.get('ms')}",
+            flush=True,
+        )
+        if ok:
+            st["fogLayer"] = layer or last_layer
+            st["fogSetAt"] = now
+    except Exception as exc:
+        print(f"fog-off fail: {exc}", flush=True)
+
+
 def main() -> int:
     st = _load()
     try:
@@ -416,6 +455,11 @@ def main() -> int:
         check_update(st, apply_if_safe=apply)
     except Exception as exc:
         print(f"update check fail: {exc}", flush=True)
+
+    try:
+        ensure_pb1_fog_off(st)
+    except Exception as exc:
+        print(f"fog ensure fail: {exc}", flush=True)
 
     _save(st)
     return 0
