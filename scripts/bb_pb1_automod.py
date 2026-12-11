@@ -2,8 +2,13 @@
 """PB1 auto-mod «Глаз бога» — see docs/PB1-AUTOMOD.md.
 
 Runs inside bb_panelka_agent on the game host. Only PB1/TPUB1.
-Immunity: Keech only. Bans require reports; chat/log alone → Kick max.
-Exceptions: forbidden nick 3rd reconnect → ban 1d; any 3rd automod kick / 24h → ban 1d.
+Immunity: Keech + Shmeliys (IMMUNE_STEAMS). Ladder bans need reports; chat/log → Kick.
+CANON PIN (do not drift):
+  - TK burst: 2 TK ≤30s → kick (TK_KICK_N / TK_BURST_SEC)
+  - TK accum: 3rd TK even if gaps >30s → kick (TK_ACCUM_KICK_N=3, log 1/3)
+  - Any 3rd automod kick / 24h → ban 1d (DAILY_KICK_*)
+  - Every evidence / kick / ban → staff-log
+Exceptions: forbidden nick 3rd reconnect → ban 1d.
 """
 from __future__ import annotations
 
@@ -33,10 +38,12 @@ REPEAT_WINDOW_SEC = 30 * 24 * 3600
 REPORT_CLUSTER_N = 3
 REPORT_CLUSTER_SEC = 5 * 60
 TK_WINDOW_SEC = 5 * 60  # окно улик в логе (для !r / burst)
-TK_BURST_SEC = 30  # автокик: 2+ нока с интервалом ≤30с
+# CANON PIN · тип A: 2 ТК подряд ≤30с → Kick
+TK_BURST_SEC = 30
 TK_KICK_N = 2
 TK_ACCUM_SEC = 3 * 3600  # страховка внутри карты; на новой карте счётчик сбрасывается
-TK_ACCUM_KICK_N = 3  # CANON PIN: улика 1/3; ≥3 ТК — кик при любом интервале (не откатывать на 4)
+# CANON PIN · тип B: улика 1/3; 3-й ТК даже при паузах >30с → Kick (не откатывать на 4)
+TK_ACCUM_KICK_N = 3
 # Сброс ТК-счётчиков при старте новой карты/раунда
 TK_RESET_MATCH_STATES = frozenset({"EnteringMap", "WaitingToStart"})
 # Лимиты отрядов: ТЕХ ≤4, ДРГ ≤5; превышение ≥30с → расформ + warn

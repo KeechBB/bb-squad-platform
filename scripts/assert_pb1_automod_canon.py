@@ -13,9 +13,12 @@ CANDIDATES = [
     Path("/var/www/bb-squad-platform/scripts/bb_pb1_automod.py"),
 ]
 
+# Canon PIN (Alex 11.12.2026): two TK kick types + 3rd any-kick/24h → ban 1d
 NEED = {
-    "TK_ACCUM_KICK_N": 3,
-    "DAILY_KICK_BAN_AFTER": 3,
+    "TK_KICK_N": 2,  # burst: 2 TK ≤30s → kick
+    "TK_BURST_SEC": 30,
+    "TK_ACCUM_KICK_N": 3,  # accum: 3rd TK even if >30s gaps → kick (log 1/3)
+    "DAILY_KICK_BAN_AFTER": 3,  # 3rd automod kick / 24h → ban
     "DAILY_KICK_BAN_DAYS": 1,
 }
 NEED_STEAMS = (
