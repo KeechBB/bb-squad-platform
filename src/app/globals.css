@@ -6586,9 +6586,19 @@ body:has(.profile-page) {
 
 /* Паблик: 7 колонок (Дата · Карта · Сервер · Счёт · ΔRP · Результат · RP).
    Не наследовать ширины тренировок (там нет «Сервер»). */
+.profile-area-train-hist .profile-public-hist-card .training-sessions-table {
+  table-layout: fixed;
+  width: 100%;
+}
+
+.profile-area-train-hist .profile-public-hist-card .training-sessions-table th,
+.profile-area-train-hist .profile-public-hist-card .training-sessions-table td {
+  vertical-align: middle;
+}
+
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table th:nth-child(2),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table td:nth-child(2) {
-  width: 16%;
+  width: 14%;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -6596,9 +6606,9 @@ body:has(.profile-page) {
 
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table th:nth-child(3),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table td:nth-child(3) {
-  width: 3.4rem;
-  min-width: 3.2rem;
-  max-width: 3.6rem;
+  width: 3.2rem;
+  min-width: 3rem;
+  max-width: 3.4rem;
   overflow: hidden;
   text-overflow: clip;
   white-space: nowrap;
@@ -6606,40 +6616,68 @@ body:has(.profile-page) {
 
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table th:nth-child(4),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table td:nth-child(4) {
-  width: 10.5rem;
-  min-width: 9.5rem;
-  max-width: 11.5rem;
+  width: 8.5rem;
+  min-width: 7.5rem;
+  max-width: 9.5rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
+.profile-area-train-hist .profile-public-hist-card .training-match-score-inner {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.profile-area-train-hist .profile-public-hist-card .training-match-score-f {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.72;
+  font-size: 0.72em;
+  letter-spacing: 0.02em;
+}
+
+.profile-area-train-hist .profile-public-hist-card .training-match-score-n {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table th:nth-child(5),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table td:nth-child(5) {
-  width: 4rem;
-  min-width: 3.6rem;
-  max-width: 4.4rem;
+  width: 4.2rem;
+  min-width: 3.8rem;
+  max-width: 4.6rem;
   overflow: hidden;
   text-overflow: clip;
+  white-space: nowrap;
 }
 
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table th:nth-child(6),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table td:nth-child(6) {
-  width: 5.6rem;
-  min-width: 5.2rem;
-  max-width: 6rem;
+  width: 6.2rem;
+  min-width: 5.8rem;
+  max-width: 6.8rem;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table th:nth-child(7),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table td:nth-child(7) {
-  width: 7.2rem;
-  min-width: 6.5rem;
-  max-width: 8rem;
+  width: 7.6rem;
+  min-width: 7rem;
+  max-width: 8.4rem;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .profile-area-train-hist .profile-public-hist-card .profile-hist-pwr {

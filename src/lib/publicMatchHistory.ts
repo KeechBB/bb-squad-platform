@@ -384,11 +384,17 @@ export async function buildPlayerPublicMatchHistory(
         ? `${m.date.slice(8, 10)}.${m.date.slice(5, 7)}.${m.date.slice(0, 4)}`
         : m.date);
 
-    const serverLabel =
-      score?.serverLabel ||
-      publicServerLabel(
-        String(metaScore?.server || metaScore?.serverKey || m.server || "PB1")
-      );
+    // Сервер — из id матча / лестницы. Счёт из PublicMatch не должен
+    // перетирать PB2→PB1 при близких катках на одной карте.
+    const serverLabel = publicServerLabel(
+      String(
+        m.server ||
+          metaScore?.server ||
+          metaScore?.serverKey ||
+          score?.serverLabel ||
+          "PB1"
+      )
+    );
 
     history.push({
       matchId: m.id,

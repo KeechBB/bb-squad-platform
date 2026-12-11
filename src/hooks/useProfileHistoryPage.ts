@@ -32,7 +32,10 @@ export function useProfileHistoryPage<T>(
   const size = Math.max(1, pageSize || 1);
   const start = (Math.max(1, page) - 1) * size;
   const localRows = readyRows.slice(start, start + size);
+  // Страница 1 всегда ходим в API — snapshot профиля часто устаревает
+  // (новые PB2/ΔRP), а «covered» раньше блокировал обновление навсегда.
   const covered =
+    page > 1 &&
     localRows.length > 0 &&
     (localRows.length >= size || start + localRows.length >= readyTotal);
   const pageCount = Math.max(1, Math.ceil(readyTotal / size) || 1);

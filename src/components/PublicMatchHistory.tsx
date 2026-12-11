@@ -154,11 +154,10 @@ export function PublicMatchHistory({
                 const hasScore = m.ticketsA != null && m.ticketsB != null;
                 const abbrA = abbreviateFaction(m.factionA || "");
                 const abbrB = abbreviateFaction(m.factionB || "");
-                const score = hasScore
-                  ? `${abbrA !== "—" ? abbrA : "—"} ${m.ticketsA} : ${m.ticketsB}${
-                      abbrB !== "—" ? ` ${abbrB}` : " —"
-                    }`
-                  : "—";
+                const shortA =
+                  abbrA && abbrA !== "—" && abbrA.length <= 5 ? abbrA : "";
+                const shortB =
+                  abbrB && abbrB !== "—" && abbrB.length <= 5 ? abbrB : "";
                 const scoreTitle = hasScore
                   ? `${m.factionA || "—"} ${m.ticketsA} : ${m.ticketsB} ${m.factionB || "—"}`
                   : "—";
@@ -199,7 +198,21 @@ export function PublicMatchHistory({
                       </span>
                     </td>
                     <td className="training-match-score" title={scoreTitle}>
-                      {score}
+                      {hasScore ? (
+                        <span className="training-match-score-inner">
+                          {shortA ? (
+                            <span className="training-match-score-f">{shortA}</span>
+                          ) : null}
+                          <span className="training-match-score-n">
+                            {m.ticketsA}&nbsp;:&nbsp;{m.ticketsB}
+                          </span>
+                          {shortB ? (
+                            <span className="training-match-score-f">{shortB}</span>
+                          ) : null}
+                        </span>
+                      ) : (
+                        "—"
+                      )}
                     </td>
                     <td className={`num ${deltaCls}`}>
                       {busy ? "…" : deltaText}
