@@ -207,8 +207,12 @@ function VipAccessInner() {
                 onChange={(e) => setConsent(e.target.checked)}
               />
               <span>
-                Согласен(на) на обработку персональных данных (Steam ID, ник,
-                аватар) для выдачи VIP в соответствии с{" "}
+                Согласен(на) с{" "}
+                <Link href="/offer" target="_blank">
+                  офертой
+                </Link>
+                , на обработку персональных данных (Steam ID, ник, аватар) для
+                выдачи VIP в соответствии с{" "}
                 <Link href="/privacy" target="_blank">
                   политикой ПДн
                 </Link>{" "}

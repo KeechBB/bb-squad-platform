@@ -17,6 +17,7 @@ function guestAllowed(pathname: string): boolean {
   if (pathname === "/") return true;
   if (pathname === "/privacy" || pathname.startsWith("/privacy/")) return true;
   if (pathname === "/consent" || pathname.startsWith("/consent/")) return true;
+  if (pathname === "/offer" || pathname.startsWith("/offer/")) return true;
   if (pathname === "/public" || pathname.startsWith("/public/")) return true;
   if (pathname === "/clans" || pathname.startsWith("/clans/")) return true;
   if (pathname === "/aim" || pathname.startsWith("/aim/")) return true;

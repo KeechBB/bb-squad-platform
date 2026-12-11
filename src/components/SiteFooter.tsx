@@ -33,6 +33,7 @@ export function SiteFooter({ betaLabel }: Props) {
           <Link href="/vip">VIP Доступ</Link>
           <Link href="/battle-pass">Battle Pass</Link>
           <Link href="/clans">Кланы</Link>
+          <Link href="/offer">Оферта</Link>
           <Link href="/privacy">Политика ПДн</Link>
           <Link href="/consent">Согласие ПДн</Link>
         </nav>
