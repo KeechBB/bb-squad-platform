@@ -1,6 +1,6 @@
 /**
- * Public (PB1) match detail for ProfileMatchStatsModal — total + teamA/teamB.
- * Built from slim rp-ladder (no full ledger parse).
+ * Public (PB1+PB2) match detail for ProfileMatchStatsModal — total + teamA/teamB.
+ * Built from slim rp-ladder (no full ledger parse). PB2 ledger ids end with `-pb2`.
  */
 import { pickMvps, type MvpBlock } from "@/lib/homeMvp";
 import { abbreviateFaction } from "@/lib/factionAbbrev";
@@ -133,7 +133,26 @@ function factionLabel(side: string | null | undefined, unit: string | null | und
   return fallback;
 }
 
-type SlimMatch = { id?: string; date?: string; map?: string; score1?: number; score2?: number };
+type SlimMatch = {
+  id?: string;
+  date?: string;
+  map?: string;
+  score1?: number;
+  score2?: number;
+  server?: string;
+  serverKey?: string;
+};
+
+function slimMatchServer(m: SlimMatch): "PB1" | "PB2" | null {
+  const label = publicServerLabel(
+    String(m.serverKey || m.server || "")
+  ) as "PB1" | "PB2" | string;
+  if (label === "PB1" || label === "PB2") return label;
+  const id = String(m.id || "").toLowerCase();
+  if (id.endsWith("-pb2") || id.includes("-pb2-")) return "PB2";
+  if (id) return "PB1";
+  return null;
+}
 
 function pickLedgerMatchId(
   endedAt: Date,
@@ -141,32 +160,43 @@ function pickLedgerMatchId(
   layerName: string | null,
   score1: number,
   score2: number,
-  ladderMatches: SlimMatch[]
+  ladderMatches: SlimMatch[],
+  preferServer?: string | null
 ): string | null {
   const ymd = mskYmd(endedAt);
   const hm = mskHm(endedAt);
   const blob = mapBlob(mapName, layerName);
+  const wantSrv = publicServerLabel(preferServer || "") as
+    | "PB1"
+    | "PB2"
+    | string;
   let best: string | null = null;
   let bestScore = 1e12;
 
   for (const m of ladderMatches) {
     const id = String(m.id || "");
     if (!id) continue;
+    const srv = slimMatchServer(m);
+    if ((wantSrv === "PB1" || wantSrv === "PB2") && srv && srv !== wantSrv) {
+      continue;
+    }
     const parsed = parseLedgerId(id);
     const dateOk =
       (parsed && parsed.ymd === ymd) ||
       String(m.date || "").replace(/-/g, "") === ymd;
     if (!dateOk) continue;
 
-    const mapStr = mapBlob(m.map, parsed?.slug);
+    // slug «fallujah-pb2» → match map tokens without the pb2 suffix
+    const slugClean = (parsed?.slug || "").replace(/-pb2$/, "");
+    const mapStr = mapBlob(m.map, slugClean);
     const mapHit =
       !blob ||
       !mapStr ||
       blob.includes(mapStr) ||
       mapStr.includes(blob.split(" ")[0] || "") ||
-      (parsed?.slug && blob.includes(parsed.slug.replace(/-/g, " ")));
-    if (!mapHit && parsed?.slug) {
-      const slugToks = parsed.slug.split("-").filter((t) => t.length > 2);
+      (slugClean && blob.includes(slugClean.replace(/-/g, " ")));
+    if (!mapHit && slugClean) {
+      const slugToks = slugClean.split("-").filter((t) => t.length > 2);
       if (!slugToks.some((t) => blob.includes(t))) continue;
     } else if (!mapHit) {
       continue;
@@ -213,7 +243,8 @@ export async function buildPublicMatchStats(
     row.layerName,
     row.score1,
     row.score2,
-    (ladder.matches || []) as SlimMatch[]
+    (ladder.matches || []) as SlimMatch[],
+    row.serverKey
   );
 
   const teamA: PublicMatchStatRow[] = [];
@@ -284,6 +315,15 @@ export async function buildPublicMatchStats(
   const teamBClean = dedupe(teamB);
   const unknownClean = dedupe(unknown);
   const players = [...teamAClean, ...teamBClean, ...unknownClean];
+  if (!ledgerMatchId || players.length === 0) {
+    const server = publicServerLabel(row.serverKey);
+    return {
+      ok: false,
+      error: !ledgerMatchId
+        ? `Статистика игроков для ${server} ещё считается — открой катку через пару минут`
+        : `В лестнице RP нет игроков по этой катке (${server})`,
+    };
+  }
   // If sides unknown and everyone went to A, keep as total-only split empty B
   const mvpBlock = pickMvps(
     players.map((p) => ({
