@@ -2421,6 +2421,87 @@ def wounds_in_window(
     return out
 
 
+def _event_at(ev: dict) -> datetime | None:
+    dt = ev.get("at_dt")
+    if dt is not None:
+        return dt
+    raw = ev.get("at")
+    if raw is None:
+        return None
+    if hasattr(raw, "year"):
+        return raw  # type: ignore[return-value]
+    try:
+        return datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+    except Exception:
+        return None
+
+
+def noks_covering_kills(
+    wounds: list[dict],
+    dies: list[dict],
+    die_noks: list[dict] | None = None,
+    *,
+    lookback_sec: float = 300.0,
+    die_nok_dedupe_sec: float = 120.0,
+) -> list[dict]:
+    """Wound noks + Die-without-Inactive + orphan give-up/one-shot Dies as noks.
+
+    Table rule: knocks >= kills. Squad often credits Die (give-up / vehicle /
+    reattribute) without a Wound line for the same killer→victim; those kills
+    must still count as a knock.
+    """
+    out: list[dict] = list(wounds)
+    for d in die_noks or []:
+        dt = _event_at(d)
+        skip = False
+        if dt is not None:
+            for w in wounds:
+                wdt = _event_at(w)
+                if wdt is None:
+                    continue
+                if (
+                    w.get("killerKey") == d.get("killerKey")
+                    and w.get("victimKey") == d.get("victimKey")
+                    and abs((wdt - dt).total_seconds()) <= die_nok_dedupe_sec
+                ):
+                    skip = True
+                    break
+        if not skip:
+            out.append(d)
+
+    for d in dies:
+        try:
+            dmg = float(d.get("dmg") or 0)
+        except (TypeError, ValueError):
+            dmg = 0.0
+        if dmg <= 0:
+            continue
+        kk = d.get("killerKey")
+        vk = d.get("victimKey")
+        if not kk or not vk or kk == vk:
+            continue
+        dt = _event_at(d)
+        covered = False
+        if dt is not None:
+            for w in out:
+                if w.get("killerKey") != kk or w.get("victimKey") != vk:
+                    continue
+                wdt = _event_at(w)
+                if wdt is None:
+                    continue
+                delta = (dt - wdt).total_seconds()
+                if 0 <= delta <= lookback_sec:
+                    covered = True
+                    break
+        if covered:
+            continue
+        syn = dict(d)
+        syn["kind"] = "nok"
+        syn["source"] = "orphan_die"
+        out.append(syn)
+    return out
+
+
 def revives_in_window(idx: dict, t0: datetime, t1: datetime) -> list[dict]:
     return [r for r in idx["revives"] if in_match_window(r["at"], t0, t1)]
 
