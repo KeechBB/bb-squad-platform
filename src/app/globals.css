@@ -1174,41 +1174,42 @@ a.nav-vip-access-btn:focus-visible {
   }
 }
 
-/* VIP: страница по контенту (без растягивания в чёрную дыру), футер сразу под блоками */
+/* VIP: одно фиксированное окно = высота экрана; футер — тонкая полоска внизу */
 html:has(.vip-access-page),
 body:has(.vip-access-page) {
-  height: auto;
-  min-height: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
+  height: 100%;
+  overflow: hidden;
 }
 
 body:has(.vip-access-page) {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  min-height: 0;
-  height: auto;
+  min-height: 100dvh;
+  height: 100dvh;
+  max-height: 100dvh;
 }
 
 body:has(.vip-access-page) .site-footer {
   margin-top: 0;
+  flex: 0 0 56px;
 }
 
 .shell:has(.vip-access-page) {
-  flex: 0 0 auto;
+  flex: 1 1 auto;
+  min-height: 0;
   width: 100%;
   max-width: none;
   margin: 0;
-  padding: 8px 0 6px;
-  overflow: visible;
+  padding: 8px 0 8px;
+  overflow: auto;
   box-sizing: border-box;
 }
 
 .vip-access-page {
   width: min(1180px, 100%);
-  margin: 8px auto 0;
-  padding: 0 12px 4px;
+  margin: 0 auto;
+  padding: 0 12px 8px;
   color: #e8f5ef;
 }
 .vip-access-hero {
@@ -23754,9 +23755,17 @@ a.not-found-home:hover {
   position: fixed;
   left: 12px;
   right: 12px;
-  bottom: 12px;
+  /* над тонким футером 56px, не сливается с ним */
+  bottom: 68px;
   z-index: 12000;
   pointer-events: none;
+}
+
+body:has(.home-page) .cookie-banner,
+body:has(.bp-page) .cookie-banner,
+body:has(.profile-page) .cookie-banner,
+body:has(.tn-page) .cookie-banner {
+  bottom: 12px;
 }
 
 .cookie-banner-inner {
