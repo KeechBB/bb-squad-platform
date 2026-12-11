@@ -21,6 +21,7 @@ function guestAllowed(pathname: string): boolean {
   if (pathname === "/clans" || pathname.startsWith("/clans/")) return true;
   if (pathname === "/aim" || pathname.startsWith("/aim/")) return true;
   if (pathname === "/battle-pass" || pathname.startsWith("/battle-pass/")) return true;
+  if (pathname === "/vip" || pathname.startsWith("/vip/")) return true;
   // Лендинг фракции открыт всем; база/менеджмент — только после входа.
   if (pathname === "/factions" || pathname === "/factions/me") return true;
   if (pathname.startsWith("/factions/")) {
