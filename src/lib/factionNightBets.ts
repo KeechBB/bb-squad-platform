@@ -735,21 +735,17 @@ export async function nightBetBoard(opts: {
     myPersonalBalance = Math.max(0, u?.blueberryBalance || 0);
   }
 
-  if (isKeech) {
-    balanceLabel = "Личный B$ (безлимит)";
-    infiniteBalance = true;
-    myTreasury = 0;
-  } else {
-    myTreasury = Math.max(0, myFaction?.blueberryBalance || 0);
-    if (opts.viewerFactionId && !myFaction) {
-      const f = await prisma.faction.findUnique({
-        where: { id: opts.viewerFactionId },
-        select: { blueberryBalance: true },
-      });
-      myTreasury = Math.max(0, f?.blueberryBalance || 0);
-    }
-    balanceLabel = canPlaceTreasurySeat ? "Казна / личный B$" : "Личный B$";
+  myTreasury = Math.max(0, myFaction?.blueberryBalance || 0);
+  if (opts.viewerFactionId && !myFaction) {
+    const f = await prisma.faction.findUnique({
+      where: { id: opts.viewerFactionId },
+      select: { blueberryBalance: true },
+    });
+    myTreasury = Math.max(0, f?.blueberryBalance || 0);
   }
+  balanceLabel = canPlaceTreasurySeat ? "Казна / личный B$" : "Личный B$";
+  // Keech без ∞ — тот же личный/казённый баланс, что у всех.
+  infiniteBalance = false;
 
   const myBetRows = bets.filter((b) => {
     if (opts.viewerUserId && b.isPersonal && b.placedByUserId === opts.viewerUserId) {

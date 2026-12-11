@@ -3,7 +3,6 @@
  * B$ на маркете: покупка себе и продажа — личный баланс.
  * Казна — лишь когда глава/зам явно дарит предмет другому игроку.
  */
-import { isBuiltinSuperAdmin } from "@/lib/admin";
 import { creditBbCoins, debitBbCoins, getBbCoinBalance } from "@/lib/bbCoins";
 import {
   creditPersonalBd,
@@ -19,13 +18,14 @@ import {
 } from "@/lib/marketListingPrices";
 import { invalidateFxSupplyCache } from "@/lib/fxRate";
 
-/** Капитан: бесконечный кошелёк на площадке (кейсы / покупки). */
+/** @deprecated Раньше ∞ у Keech. Оставлено для совместимости API/логов. */
 export const INFINITE_MARKET_BALANCE = 9_999_999;
 
+/** Безлимит выключен: капитан копит BBC/$ как все. */
 export function hasInfiniteMarketWallet(
-  steamId: string | null | undefined
+  _steamId: string | null | undefined
 ): boolean {
-  return isBuiltinSuperAdmin(steamId);
+  return false;
 }
 
 export async function chargeMarketBuy(opts: {
