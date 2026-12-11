@@ -16,7 +16,9 @@ import {
   foldSearch,
   type SortDir,
 } from "@/lib/adminFuzzyList";
-import "@/app/admin/panelka/panelka.css";
+import "./AdminPublicCamerasPanel.css";
+
+type CameraScope = "train" | "public" | "full";
 
 type CameraRow = {
   steamId: string;
@@ -24,10 +26,29 @@ type CameraRow = {
   byNick: string;
   grantedAt: string | null;
   note: string | null;
+  scope?: CameraScope;
   source: string;
 };
 
-type SortKey = "nick" | "steamId" | "byNick" | "grantedAt" | "note";
+type SortKey = "nick" | "steamId" | "byNick" | "grantedAt" | "note" | "scope";
+
+function scopeLabel(scope?: string): string {
+  if (scope === "full") return "Фул TR+PB";
+  if (scope === "train") return "Трен. TR1–TR5";
+  return "Паблик PB1/PB2";
+}
+
+function ScopeChips({ scope }: { scope?: string | null }) {
+  const train = scope === "train" || scope === "full";
+  const pub = scope === "public" || scope === "full";
+  return (
+    <span className="cam-scope-chips" title={scopeLabel(scope || undefined)}>
+      {train ? <em className="cam-scope-chip cam-scope-chip--tr">TR1–TR5</em> : null}
+      {pub ? <em className="cam-scope-chip cam-scope-chip--pb">PB1–PB2</em> : null}
+      {!train && !pub ? <em className="cam-scope-chip cam-scope-chip--none">нет</em> : null}
+    </span>
+  );
+}
 
 function fmt(iso: string | null): string {
   if (!iso) return "—";
@@ -48,7 +69,9 @@ function fmt(iso: string | null): string {
 }
 
 function rowHay(row: CameraRow): string {
-  return [row.nick, row.steamId, row.byNick, row.note].filter(Boolean).join(" ");
+  return [row.nick, row.steamId, row.byNick, row.note, row.scope, scopeLabel(row.scope)]
+    .filter(Boolean)
+    .join(" ");
 }
 
 export function AdminPublicCamerasPanel() {
@@ -62,6 +85,8 @@ export function AdminPublicCamerasPanel() {
   const [grantSteam, setGrantSteam] = useState("");
   const [grantNick, setGrantNick] = useState("");
   const [grantNote, setGrantNote] = useState("");
+  const [grantScope, setGrantScope] = useState<CameraScope | "">("");
+  const [trainCameraOnly, setTrainCameraOnly] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>("grantedAt");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [page, setPage] = useState(1);
@@ -79,9 +104,16 @@ export function AdminPublicCamerasPanel() {
         ok?: boolean;
         cameras?: CameraRow[];
         error?: string;
+        cameraScopesAllowed?: string[];
       };
       if (!res.ok || !data.ok) throw new Error(data.error || "не удалось загрузить камеры");
       setRows(data.cameras || []);
+      const onlyTrain =
+        Array.isArray(data.cameraScopesAllowed) &&
+        data.cameraScopesAllowed.length === 1 &&
+        data.cameraScopesAllowed[0] === "train";
+      setTrainCameraOnly(onlyTrain);
+      if (onlyTrain) setGrantScope("train");
     } catch (e) {
       if (!opts?.silent) setErr(e instanceof Error ? e.message : "ошибка");
     } finally {
@@ -176,15 +208,16 @@ export function AdminPublicCamerasPanel() {
     return sortDir === "asc" ? " ↑" : " ↓";
   }
 
-  async function revoke(steamId: string) {
-    if (!window.confirm(`Снять камеру (Cameraman) с ${steamId}?`)) return;
+  async function revoke(steamId: string, scope?: CameraScope) {
+    const where = scopeLabel(scope);
+    if (!window.confirm(`Снять камеру с ${steamId} (${where})?`)) return;
     setBusy(true);
     setNotice("");
     try {
       const res = await fetch("/api/admin/cameras", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "revoke", steamId }),
+        body: JSON.stringify({ action: "revoke", steamId, scope: scope || "" }),
       });
       const data = (await res.json()) as {
         ok?: boolean;
@@ -209,7 +242,12 @@ export function AdminPublicCamerasPanel() {
       setErr("укажи корректный Steam ID");
       return;
     }
-    if (!window.confirm(`Выдать камеру (Cameraman) ${steamId}?`)) return;
+    if (grantScope !== "train" && grantScope !== "public" && grantScope !== "full") {
+      setErr("выбери: фул / тренировочные / паблик");
+      return;
+    }
+    const where = scopeLabel(grantScope);
+    if (!window.confirm(`Выдать камеру ${steamId} на ${where}?`)) return;
     setBusy(true);
     setErr(null);
     setNotice("");
@@ -222,6 +260,7 @@ export function AdminPublicCamerasPanel() {
           steamId,
           nick: grantNick.trim(),
           note: grantNote.trim(),
+          scope: grantScope,
         }),
       });
       const data = (await res.json()) as {
@@ -240,6 +279,7 @@ export function AdminPublicCamerasPanel() {
       setGrantSteam("");
       setGrantNick("");
       setGrantNote("");
+      setGrantScope("");
     } finally {
       setBusy(false);
     }
@@ -305,10 +345,51 @@ export function AdminPublicCamerasPanel() {
       {notice ? <p className="muted">{notice}</p> : null}
 
       {grantOpen ? (
-        <div className="card-inset" style={{ marginBottom: 12, padding: 12 }}>
-          <p style={{ marginTop: 0 }}>
-            Запись <code>Admin=…:Cameraman</code> в Admins.cfg. Если игрок онлайн — freecam пушим сразу; иначе после перезахода.
+        <div className="card-inset cam-grant-box" style={{ marginBottom: 12, padding: 12 }}>
+          <p style={{ marginTop: 0, marginBottom: 8, fontWeight: 700 }}>
+            {trainCameraOnly
+              ? "Куда: только тренировочные (TR1–TR5)."
+              : "1. Сначала выбери, куда дать камеру:"}
           </p>
+          {trainCameraOnly ? (
+            <div className="cam-grant-scopes" style={{ marginBottom: 12 }}>
+              <button type="button" className="btn primary cam-scope-pick is-on" disabled>
+                TR1–TR5
+              </button>
+            </div>
+          ) : (
+            <div className="cam-grant-scopes" style={{ marginBottom: 12 }}>
+              <button
+                type="button"
+                className={`btn cam-scope-pick cam-scope-pick--full${grantScope === "full" ? " is-on" : ""}`}
+                disabled={busy}
+                onClick={() => setGrantScope("full")}
+              >
+                Фул · TR1–TR5 + PB1–PB2
+              </button>
+              <button
+                type="button"
+                className={`btn cam-scope-pick cam-scope-pick--tr${grantScope === "train" ? " is-on" : ""}`}
+                disabled={busy}
+                onClick={() => setGrantScope("train")}
+              >
+                Только TR1–TR5
+              </button>
+              <button
+                type="button"
+                className={`btn cam-scope-pick cam-scope-pick--pb${grantScope === "public" ? " is-on" : ""}`}
+                disabled={busy}
+                onClick={() => setGrantScope("public")}
+              >
+                Только PB1–PB2
+              </button>
+            </div>
+          )}
+          {!grantScope && !trainCameraOnly ? (
+            <p style={{ color: "#f0c674", margin: "0 0 10px" }}>
+              Без выбора категории выдать нельзя.
+            </p>
+          ) : null}
           <div
             style={{
               display: "grid",
@@ -343,7 +424,12 @@ export function AdminPublicCamerasPanel() {
             </label>
           </div>
           <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
-            <button type="button" className="btn primary" disabled={busy} onClick={() => void grant()}>
+            <button
+              type="button"
+              className="btn primary"
+              disabled={busy || !grantScope}
+              onClick={() => void grant()}
+            >
               Да, выдать
             </button>
             <button
@@ -380,6 +466,15 @@ export function AdminPublicCamerasPanel() {
                 <button
                   type="button"
                   className="admin-th-sort"
+                  onClick={() => toggleSort("scope")}
+                >
+                  Где доступ{sortMark("scope")}
+                </button>
+              </th>
+              <th>
+                <button
+                  type="button"
+                  className="admin-th-sort"
                   onClick={() => toggleSort("byNick")}
                 >
                   Выдал{sortMark("byNick")}
@@ -405,20 +500,20 @@ export function AdminPublicCamerasPanel() {
           <tbody>
             {loading ? (
               <tr>
-                <td colSpan={6} className="muted">
+                <td colSpan={7} className="muted">
                   Загрузка…
                 </td>
               </tr>
             ) : null}
             {!loading && pageRows.length === 0 ? (
               <tr>
-                <td colSpan={6} className="muted">
+                <td colSpan={7} className="muted">
                   Камер в Admins.cfg нет{q.trim() ? ` по запросу «${q.trim()}»` : ""}.
                 </td>
               </tr>
             ) : null}
             {pageRows.map((row) => (
-              <tr key={row.steamId}>
+              <tr key={`${row.steamId}:${row.scope || "public"}`}>
                 <td>{row.nick || "—"}</td>
                 <td className="mono admin-steam-id">
                   <a
@@ -430,6 +525,9 @@ export function AdminPublicCamerasPanel() {
                     {row.steamId}
                   </a>
                 </td>
+                <td>
+                  <ScopeChips scope={row.scope} />
+                </td>
                 <td>{row.byNick || "—"}</td>
                 <td>{fmt(row.grantedAt)}</td>
                 <td className={row.note ? undefined : "muted"} title={row.note || undefined}>
@@ -440,7 +538,7 @@ export function AdminPublicCamerasPanel() {
                     type="button"
                     className="btn"
                     disabled={busy}
-                    onClick={() => void revoke(row.steamId)}
+                    onClick={() => void revoke(row.steamId, row.scope || "public")}
                   >
                     Снять
                   </button>
