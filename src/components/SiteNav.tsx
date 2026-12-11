@@ -267,15 +267,6 @@ export function SiteNav({ showClanSections }: Props) {
           active={pathMatches(pathname, "/tournaments")}
         />
 
-        <NavLink
-          href="/vip"
-          title="VIP Доступ — приоритет очереди на паблике"
-          full="VIP Доступ"
-          short="VIP"
-          className="nav-vip-access"
-          active={pathMatches(pathname, "/vip")}
-        />
-
         <div className="mobile-nav-extra">
           {complete ? <div className="mobile-nav-search"><PlayerSearch /></div> : null}
           <Link

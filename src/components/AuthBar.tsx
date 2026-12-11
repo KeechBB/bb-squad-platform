@@ -135,6 +135,9 @@ export function AuthBar() {
     return (
       <div className="auth-bar">
         <div className="auth-bar-row">
+          <Link href="/vip" className="nav-vip-access-btn" title="VIP Доступ">
+            <span>VIP Доступ</span>
+          </Link>
           <DiscordHeaderLink />
           <button
             type="button"
@@ -155,6 +158,9 @@ export function AuthBar() {
   return (
     <div className="auth-bar">
       {cwBook && session.user.profileComplete ? <CwBookButton /> : null}
+      <Link href="/vip" className="nav-vip-access-btn" title="VIP Доступ">
+        <span>VIP Доступ</span>
+      </Link>
       {session.user.profileComplete ? <NotificationsBell /> : null}
       <DiscordHeaderLink />
       {session.user.profileComplete ? <PlayerSearch /> : null}
