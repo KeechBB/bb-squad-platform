@@ -19,7 +19,7 @@ import { nickCompact } from "@/lib/nickIdentity";
 import { isPlainAngelLabel } from "@/lib/nickCollisions";
 import { normalizeSteamId } from "@/lib/squadSessions";
 import { loadUploadedTrainingSlices } from "@/lib/uploadedMatchWindows";
-import { memoTtl } from "@/lib/memoTtl";
+import { memoTtl, memoTtlInvalidate } from "@/lib/memoTtl";
 
 /** Канон-кит SL в SquadRoleEvent.kit */
 const GRIND_SL_KIT = "Командир отряда";
@@ -998,35 +998,68 @@ async function loadGrindPlayerSummariesUncached(): Promise<GrindPlayerSummary[]>
   return out;
 }
 
-/** Прогнать гринд по недавним TRAIN на TR1–TR5 (ключ в БД часто lowercase). */
-export async function creditGrindRecentTrains(limit = 40): Promise<number> {
+/**
+ * Догон гринда по TRAIN на TR1–TR5.
+ * Берём пул за ~14 дней и СНАЧАЛА непрокредитованные катки — иначе при
+ * `take: N` самых свежих уже залитые матчи блокируют хвост недели (UI «залипал»
+ * на старой дате вроде 07.12).
+ */
+export async function creditGrindRecentTrains(limit = 80): Promise<number> {
   const serverKeys = [
     ...TRAINING_SERVER_KEYS,
     ...TRAINING_SERVER_KEYS.map((k) => k.toLowerCase()),
   ];
+  const lookbackMs = 14 * 86_400_000;
+  const since = new Date(
+    Math.max(GRIND_START_AT_MS, Date.now() - lookbackMs),
+  );
+  const poolTake = Math.max(limit * 3, 120);
   const rows = await prisma.canonMatch.findMany({
     where: {
       kind: "TRAIN",
       serverKey: { in: serverKeys },
       legacyId: { not: null },
-      // publishedAt после старта Fool's — грубый отсев; точный — isGrindEligibleMatch.
-      publishedAt: { gte: new Date(GRIND_START_AT_MS) },
+      publishedAt: { gte: since },
     },
     orderBy: { publishedAt: "desc" },
-    take: limit,
+    take: poolTake,
     select: { id: true },
   });
+  if (!rows.length) return 0;
+
+  const creditedIds = new Set(
+    (
+      await prisma.factionLedgerEntry.findMany({
+        where: {
+          kind: "grind",
+          matchId: { in: rows.map((r) => r.id) },
+        },
+        distinct: ["matchId"],
+        select: { matchId: true },
+      })
+    )
+      .map((e) => e.matchId)
+      .filter((id): id is string => Boolean(id)),
+  );
+
+  // Только дыры: полный прогон уже залитых каток на каждый GET экономики — слишком тяжёлый.
+  const ordered = rows
+    .filter((r) => !creditedIds.has(r.id))
+    .slice(0, Math.max(limit, 80));
+  if (!ordered.length) return 0;
+
   let n = 0;
-  for (const r of rows) {
+  for (const r of ordered) {
     const res = await creditGrindFromCanonMatch(r.id);
     n += res.credited;
   }
   if (n > 0) {
+    memoTtlInvalidate("grind-match-summaries-v1", "grind-player-summaries-v1");
     void import("@/lib/playerValueAudit")
       .then((m) =>
         m.auditFactionPlayerValues({
           sendTelegram: true,
-          matchLabel: `grind×${n} / last ${rows.length} TRAIN`,
+          matchLabel: `grind×${n} / holes ${ordered.length} TRAIN`,
         })
       )
       .catch((e) => console.warn("[value-audit] after grind", e));

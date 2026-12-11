@@ -32,5 +32,11 @@ export function memoTtl<T>(
   return pending;
 }
 
+/** Сбросить кэш после догона гринда / пересчёта экономики. */
+export function memoTtlInvalidate(...keys: string[]): void {
+  const box = store();
+  for (const key of keys) box.delete(key);
+}
+
 /** Сколько держим общий срез матчей для профилей. */
 export const PROFILE_CORPUS_TTL_MS = 120_000;

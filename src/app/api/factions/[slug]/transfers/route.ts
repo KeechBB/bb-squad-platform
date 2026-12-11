@@ -49,8 +49,10 @@ export async function GET(_req: Request, ctx: Ctx) {
     return NextResponse.json({ error: "Нет доступа" }, { status: 404 });
   }
 
-  // тихий догон гринда с недавних трён (идемпотентно)
-  void creditGrindRecentTrains(12).catch(() => null);
+  // Догон гринда ДО выдачи сводок — иначе UI отдаёт кэш без свежих каток.
+  await creditGrindRecentTrains(80).catch((e) => {
+    console.error("creditGrindRecentTrains", e);
+  });
 
   const { getFactionRaceGrace } = await import("@/lib/factionRaceEngine");
   const { loadRacePenaltyForFaction } = await import("@/lib/factionRace");
@@ -110,11 +112,16 @@ export async function GET(_req: Request, ctx: Ctx) {
       prisma.factionLedgerEntry.findMany({
         where: { factionId },
         orderBy: { createdAt: "desc" },
-        take: 800,
+        take: 2500,
       }),
-      /** Все проводки фракции для дневных итогов (без лимита ленты). */
+      /** Дневные итоги экономики — последние 90 дней (не вся история фракции). */
       prisma.factionLedgerEntry.findMany({
-        where: { factionId },
+        where: {
+          factionId,
+          createdAt: {
+            gte: new Date(Date.now() - 90 * 86_400_000),
+          },
+        },
         select: {
           amount: true,
           kind: true,
