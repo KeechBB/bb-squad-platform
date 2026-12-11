@@ -471,35 +471,58 @@ body:has(.panelka-page) .shell {
   color: rgba(239, 230, 214, 0.72);
 }
 
-/* Цветные кнопки-заголовки секций */
+/* Секции: перелив как обводка победы КВ — слева ярче → вправо тускло/прозрачно */
 .panelka-section-btn {
+  --pk-accent: 167, 139, 250;
   width: 100%;
   box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin: 0 0 4px;
+  margin: 0 0 6px;
   padding: 12px 14px;
   border-radius: 10px;
-  border: 1px solid transparent;
+  border: 1px solid rgba(var(--pk-accent), 0.22);
+  border-left: 3px solid rgba(var(--pk-accent), 0.72);
   font: inherit;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-align: left;
-  color: #fff;
+  color: rgba(237, 233, 254, 0.92);
   cursor: pointer;
-  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.28);
-  transition: filter 0.12s ease, transform 0.12s ease;
+  background: linear-gradient(
+    90deg,
+    rgba(var(--pk-accent), 0.42) 0%,
+    rgba(var(--pk-accent), 0.2) 38%,
+    rgba(var(--pk-accent), 0.08) 68%,
+    rgba(var(--pk-accent), 0.02) 100%
+  );
+  box-shadow: none;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  transition: border-color 0.15s ease, filter 0.12s ease, background 0.15s ease;
 }
 
 button.panelka-section-btn:hover {
-  filter: brightness(1.08);
+  filter: brightness(1.1);
+  border-color: rgba(var(--pk-accent), 0.38);
 }
 
 button.panelka-section-btn:active {
-  transform: translateY(1px);
-  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.28);
+  filter: brightness(0.98);
+}
+
+.panelka-section-btn.is-open {
+  background: linear-gradient(
+    90deg,
+    rgba(var(--pk-accent), 0.52) 0%,
+    rgba(var(--pk-accent), 0.26) 40%,
+    rgba(var(--pk-accent), 0.1) 70%,
+    rgba(var(--pk-accent), 0.03) 100%
+  );
+  border-color: rgba(var(--pk-accent), 0.4);
+  border-left-color: rgba(var(--pk-accent), 0.9);
 }
 
 .panelka-section-btn h2,
@@ -509,77 +532,58 @@ button.panelka-section-btn:active {
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: inherit;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.35);
 }
 
 .panelka-section-btn > span {
-  color: rgba(255, 255, 255, 0.88);
+  color: rgba(226, 232, 240, 0.62);
   font-size: 0.86rem;
-  font-weight: 700;
+  font-weight: 650;
   white-space: nowrap;
 }
 
 .panelka-section-btn.is-open > span {
-  color: rgba(255, 255, 255, 0.72);
+  color: rgba(226, 232, 240, 0.78);
 }
 
 .panelka-section-btn--mgmt {
-  background: linear-gradient(180deg, #e0b34a 0%, #c48f28 100%);
-  border-color: #f0d080;
-  color: #1a1208;
-}
-
-.panelka-section-btn--mgmt > span {
-  color: rgba(26, 18, 8, 0.78);
+  --pk-accent: 251, 191, 36;
+  color: rgba(254, 243, 199, 0.95);
 }
 
 .panelka-section-btn--mods {
-  background: linear-gradient(180deg, #3ec9b0 0%, #239a86 100%);
-  border-color: #7ee0ce;
-  color: #06221c;
-}
-
-.panelka-section-btn--mods > span {
-  color: rgba(6, 34, 28, 0.78);
+  --pk-accent: 52, 211, 153;
+  color: rgba(209, 250, 229, 0.94);
 }
 
 .panelka-section-btn--search {
-  background: linear-gradient(180deg, #9b7bff 0%, #6f4fd4 100%);
-  border-color: #c4b0ff;
-  color: #140c2e;
-}
-
-.panelka-section-btn--search > span {
-  color: rgba(20, 12, 46, 0.78);
+  --pk-accent: 167, 139, 250;
+  color: rgba(237, 233, 254, 0.95);
 }
 
 .panelka-section-btn--leaves {
-  background: linear-gradient(180deg, #e88a6a 0%, #c45a3a 100%);
-  border-color: #f0b09a;
-  color: #2a1008;
-}
-
-.panelka-section-btn--leaves > span {
-  color: rgba(42, 16, 8, 0.78);
+  --pk-accent: 251, 113, 133;
+  color: rgba(255, 228, 230, 0.94);
 }
 
 .panelka-section-btn--roster {
-  background: linear-gradient(180deg, #5ba8e0 0%, #3478b8 100%);
-  border-color: #9cc9ef;
-  color: #061820;
+  --pk-accent: 96, 165, 250;
+  color: rgba(219, 234, 254, 0.95);
   cursor: default;
 }
 
 .panelka-section-btn--roster > button {
   padding: 7px 12px;
   border-radius: 8px;
-  border: 1px solid rgba(6, 24, 32, 0.35);
-  background: rgba(255, 255, 255, 0.22);
-  color: #061820;
+  border: 1px solid rgba(147, 197, 253, 0.35);
+  background: rgba(15, 23, 42, 0.45);
+  color: rgba(219, 234, 254, 0.92);
   font-weight: 700;
 }
 
 .panelka-section-btn--roster > button:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.34);
+  background: rgba(30, 41, 59, 0.65);
+  border-color: rgba(147, 197, 253, 0.55);
 }
 
 .panelka-fold-body {

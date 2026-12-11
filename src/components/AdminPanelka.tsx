@@ -270,9 +270,9 @@ export function AdminPanelka({
   const [gameVersions, setGameVersions] = useState<PanelkaGameVersions | null>(null);
   const [mgmtOpen, setMgmtOpen] = useState(() => initialPlace.mgmtOpen);
   const [modsOpen, setModsOpen] = useState(() => initialPlace.modsOpen);
-  const [leavesOpen, setLeavesOpen] = useState(true);
+  const [leavesOpen, setLeavesOpen] = useState(false);
   const [leaves, setLeaves] = useState<LeaveRow[]>([]);
-  const [searchOpen, setSearchOpen] = useState(true);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [searchQ, setSearchQ] = useState("");
   const [searchHits, setSearchHits] = useState<
     { steamId: string; nick: string; score: number; lastSeenAt: string | null }[]
