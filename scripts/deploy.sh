@@ -333,9 +333,11 @@ DEPLOY_OK=1
 # Rebuild manually when needed: python3 scripts/build_public_rp_ledger.py
 
 # Warm endpoints require CRON_SECRET (or ATTENDANCE_CRON_SECRET) since 1.3.114
+# || true: empty .env match must not abort deploy under `set -o pipefail`
+# (otherwise post-DEPLOY_OK cron installs never run).
 WARM_SECRET="$(
   grep -E '^(CRON_SECRET|ATTENDANCE_CRON_SECRET)=' "$ROOT/.env" 2>/dev/null \
-    | head -1 | cut -d= -f2- | tr -d '\r' | sed 's/^"//;s/"$//'
+    | head -1 | cut -d= -f2- | tr -d '\r' | sed 's/^"//;s/"$//' || true
 )"
 WARM_HDR=()
 if [[ -n "${WARM_SECRET}" ]]; then
