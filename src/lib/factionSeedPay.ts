@@ -50,8 +50,11 @@ export async function tickSeedPay(): Promise<SeedPayTickReport> {
     const st = await getFruitGardenStatus({ key: ui, force: true }).catch(
       () => null,
     );
-    const layer = String(st?.layer || st?.map || "");
-    if (!st || !isSeedLayer(layer)) continue;
+    // Только явный layer (не map name) + mode Seed. Map «Oskil River» без
+    // layer не должен триггерить выплату.
+    const layer = String(st?.layer || "").trim();
+    const mode = String(st?.mode || "").trim().toLowerCase();
+    if (!st || !layer || !isSeedLayer(layer) || mode !== "seed") continue;
     seedServers.push(ui);
     const keys = sessionKeysForUi(ui);
     const open = await prisma.squadServerSession.findMany({
@@ -328,8 +331,9 @@ export async function loadSeedRating(opts?: {
   const seedLive: string[] = [];
   for (const ui of ["PB1", "PB2"] as const) {
     const st = await getFruitGardenStatus({ key: ui }).catch(() => null);
-    const layer = String(st?.layer || st?.map || "");
-    if (st && isSeedLayer(layer)) seedLive.push(ui);
+    const layer = String(st?.layer || "").trim();
+    const mode = String(st?.mode || "").trim().toLowerCase();
+    if (st && layer && isSeedLayer(layer) && mode === "seed") seedLive.push(ui);
   }
 
   return {

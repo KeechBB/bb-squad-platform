@@ -61,8 +61,16 @@ export function publicMatchEventKey(input: {
 }
 
 export function isSeedLayer(layerName: string | null | undefined): boolean {
-  // Squad: Tallil_Seed_v1 — не использовать \b: «_» word-char, \bseed\b не матчит.
-  return /seed/i.test(String(layerName || ""));
+  // Только режим Seed: Tallil_Seed_v1 / OskilRiver_Seed_v1 / Oskil_Seed_v1.
+  // НЕ AAS / RAAS / Invasion / Skirmish / TC / Jensen — даже если в строке
+  // случайно мелькнуло слово seed (ротация, next layer, кэш).
+  const raw = String(layerName || "").trim();
+  if (!raw) return false;
+  const l = raw.toLowerCase();
+  if (/(^|_)(aas|raas|invasion|skirmish|tc)(_|$)/i.test(raw)) return false;
+  if (/jensen/i.test(l)) return false;
+  // «_» — word-char, поэтому не \bseed\b, а сегмент _Seed_ / Seed_ / _Seed
+  return /(^|_)seed(_|$)/i.test(l);
 }
 
 async function listPublicMatchesUncached(limit = 500): Promise<PublicMatchRow[]> {
