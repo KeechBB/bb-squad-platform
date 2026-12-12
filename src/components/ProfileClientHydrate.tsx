@@ -304,7 +304,7 @@ export function ProfileClientHydrate({
         kvStats={stats.kvStats}
         kvError={stats.kvError}
         trainStats={stats.trainCombat}
-        publicStats={stats.publicCombat}
+        publicStats={stats.publicCombat ?? publicSummary?.combat ?? null}
         forcedTab={forced}
         hideTablist={Boolean(forced)}
       />

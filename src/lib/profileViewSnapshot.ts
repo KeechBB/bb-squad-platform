@@ -87,13 +87,19 @@ function emptyPayload(): ProfileViewPayload {
 /** Пустые поля файла не оставляем null — иначе карточки висят на «Загрузка…». */
 function present(data: ProfileViewPayload): ProfileViewPayload {
   const base = emptyPayload();
+  const publicSummary = data.publicSummary ?? base.publicSummary;
+  const stats = { ...(data.stats ?? base.stats) };
+  // Битый warm: publicSummary.combat есть, stats.publicCombat=null → пустая вкладка.
+  if (stats.publicCombat == null && publicSummary?.combat != null) {
+    stats.publicCombat = publicSummary.combat;
+  }
   return {
     trainPwr: data.trainPwr ?? null,
-    publicSummary: data.publicSummary ?? base.publicSummary,
+    publicSummary,
     training: data.training ?? base.training,
     publicAtt: data.publicAtt ?? base.publicAtt,
     cwAtt: data.cwAtt ?? base.cwAtt,
-    stats: data.stats ?? base.stats,
+    stats,
     histories: data.histories ?? base.histories,
   };
 }
@@ -171,9 +177,14 @@ export async function buildProfileViewPayload(
           kvStats: heavy.kvStats,
           kvError: heavy.kvError,
           trainCombat: heavy.trainCombat,
-          publicCombat: heavy.publicCombat,
+          // heavy и combat считают один и тот же public combat параллельно —
+          // при узком Prisma pool один может упасть; не теряем удачный.
+          publicCombat: heavy.publicCombat ?? combat,
         }
-      : base.stats,
+      : {
+          ...base.stats,
+          publicCombat: combat,
+        },
     histories: heavy
       ? {
           trainHistory: heavy.trainHistory,
@@ -480,8 +491,19 @@ async function withLiveCombatIfEmpty(
     data.stats && typeof data.stats === "object"
       ? (data.stats as { trainCombat?: unknown | null; publicCombat?: unknown | null })
       : null;
+  const summaryCombat =
+    data.publicSummary && typeof data.publicSummary === "object"
+      ? (data.publicSummary as { combat?: unknown | null }).combat
+      : null;
   // null/undefined = битый warm / нет файла; объект (в т.ч. matches:0) = снимок ок.
-  if (stats && stats.trainCombat != null) return data;
+  // publicCombat может быть null отдельно (pool race), даже при живом trainCombat.
+  if (stats && stats.trainCombat != null && stats.publicCombat != null) {
+    return data;
+  }
+  if (stats && stats.trainCombat != null && stats.publicCombat == null && summaryCombat != null) {
+    data.stats = { ...stats, publicCombat: summaryCombat };
+    return data;
+  }
 
   // Не блокируем открытие профиля на heavy (~9с). Лёгкий public combat + фон.
   const prev =
@@ -499,8 +521,8 @@ async function withLiveCombatIfEmpty(
     ...prev,
     kvStats: prev.kvStats ?? null,
     kvError: prev.kvError ?? null,
-    trainCombat: { matches: 0 },
-    publicCombat: publicCombat ?? prev.publicCombat ?? null,
+    trainCombat: prev.trainCombat ?? { matches: 0 },
+    publicCombat: publicCombat ?? summaryCombat ?? prev.publicCombat ?? null,
   };
 
   void import("@/lib/profileViewQueue")
