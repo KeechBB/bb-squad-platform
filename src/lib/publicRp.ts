@@ -9,9 +9,8 @@
  * Do NOT read kv-cache / KV / github.io mirrors — those caused Farvort-class desync.
  * Full ledger is NEVER kept in process memory (JSON.parse residency blows RAM).
  */
-import { rpRankFromScore, type RpLeaderRow, type RpLedger, type RpPlayer } from "@/lib/trainRp";
+import { type RpLeaderRow, type RpLedger, type RpPlayer } from "@/lib/trainRp";
 import {
-  loadPublicRpLadderFromDb,
   loadPublicRpTopFromDb,
   loadPublicRpUpdatedAt,
 } from "@/lib/rpDbRead";
@@ -75,8 +74,9 @@ async function loadCanonicalPublicJson(
 
 /**
  * Slim public ladder for combat / history.
- * Prefer canonical JSON (~12MB) — loading 13k DB rows × matchesJson OOMs PM2 workers
- * and took /public down with HTTP 500. RP numbers on /public are overlaid from DB separately.
+ * Prefer canonical JSON (~28MB). Never fall back to loading all PUBLIC rows ×
+ * matchesJson from Postgres — that OOMs PM2 workers and took /public down with 500.
+ * RP numbers on boards are overlaid from DB separately (`loadPublicRpTopFromDb`).
  */
 export async function loadPublicRpLadder(): Promise<RpLedger | null> {
   // Static import — dynamic `import("@/lib/rpDbRead")` was resolving to a
@@ -97,15 +97,8 @@ export async function loadPublicRpLadder(): Promise<RpLedger | null> {
     console.warn("[publicRp] ladder file skip", e);
   }
 
-  try {
-    const fromDb = await loadPublicRpLadderFromDb();
-    if (fromDb?.players && Object.keys(fromDb.players).length) {
-      ladderMem = { stamp: stamp || fromDb.updatedAt || "", data: fromDb };
-      return fromDb;
-    }
-  } catch (e) {
-    console.warn("[publicRp] ladder db skip", e);
-  }
+  // File missing/corrupt: degrade. Do NOT loadPublicRpLadderFromDb on the request path.
+  console.warn("[publicRp] slim ladder unavailable — refusing DB full-load");
   ladderMem = null;
   return null;
 }
@@ -181,42 +174,13 @@ export async function buildPublicRpLeaderboard(): Promise<{
     console.warn("[publicRp] light board skip", e);
   }
 
-  const ledger = await loadPublicRpLadder();
-  if (!ledger?.leaderboard?.length) {
-    return {
-      rows: [],
-      players: 0,
-      matches: 0,
-      updatedAt: new Date().toISOString(),
-      available: false,
-    };
-  }
-  const rows: RpLeaderRow[] = ledger.leaderboard.map((r, i) => {
-    const p = ledger.players[nickKey(r.nick)];
-    const rank = r.predatorPlace
-      ? { label: `PREDATOR #${r.predatorPlace}`, key: "predator" }
-      : {
-          label:
-            r.rankLabel ||
-            rpRankFromScore(r.rp, ledger.step, ledger.radiant3Max).label,
-          key: r.rankKey,
-        };
-    return {
-      nick: r.nick,
-      rp: r.rp,
-      rankLabel: rank.label,
-      rankKey: rank.key,
-      predatorPlace: r.predatorPlace ?? null,
-      place: i + 1,
-      games: p?.matches?.length || 0,
-    };
-  });
+  // No full slim-ladder parse for boards — file is ~28MB × workers.
   return {
-    rows,
-    players: rows.length,
-    matches: ledger.matches?.length || 0,
+    rows: [],
+    players: 0,
+    matches: 0,
     updatedAt: new Date().toISOString(),
-    available: true,
+    available: false,
   };
 }
 
@@ -259,8 +223,31 @@ export async function lookupPlayerPublicRp(
 ): Promise<RpPlayer | null> {
   const keys = publicLookupKeys(nick, opts?.steamId);
   const cacheKey = keys[0] || nickKey(nick);
+  const wantSteam = String(opts?.steamId || "").trim();
+  const hasWantSteam = /^7656\d{13}$/.test(wantSteam);
+  const rowSteam = (p: RpPlayer) =>
+    String((p as { steamId?: string }).steamId || "").trim();
   const pick = (ledger: RpLedger | null): RpPlayer | null => {
     if (!ledger?.players) return null;
+    // Steam-first: s# / angel# win even with 0 matches — never fall through to
+    // a colliding plain nick (Игорь / Никита) belonging to someone else.
+    if (hasWantSteam) {
+      for (const k of [`s#${wantSteam}`, `angel#${wantSteam}`]) {
+        if (ledger.players[k]) return ledger.players[k];
+      }
+      for (const k of keys) {
+        if (k === `s#${wantSteam}` || k === `angel#${wantSteam}`) continue;
+        const direct = ledger.players[k];
+        if (direct && rowSteam(direct) === wantSteam) return direct;
+      }
+      const want = new Set(keys.map(nickKey));
+      for (const [pk, p] of Object.entries(ledger.players)) {
+        if (rowSteam(p) !== wantSteam) continue;
+        if (want.has(nickKey(pk)) || want.has(nickKey(p.nick))) return p;
+        if (keys.includes(`s#${rowSteam(p)}`)) return p;
+      }
+      return null;
+    }
     for (const k of keys) {
       const direct = ledger.players[k];
       if (direct) return direct;
@@ -268,20 +255,19 @@ export async function lookupPlayerPublicRp(
     const want = new Set(keys.map(nickKey));
     for (const [pk, p] of Object.entries(ledger.players)) {
       if (want.has(nickKey(pk)) || want.has(nickKey(p.nick))) return p;
-      const sid = String((p as { steamId?: string }).steamId || "");
+      const sid = rowSteam(p);
       if (sid && keys.includes(`s#${sid}`)) return p;
     }
     return null;
   };
 
   const overlay = async (player: RpPlayer | null): Promise<RpPlayer | null> => {
-    const { loadPublicRpOneFromDb } = await import("@/lib/rpDbRead");
-    let live = null as Awaited<ReturnType<typeof loadPublicRpOneFromDb>>;
-    for (const k of keys) {
-      live = await loadPublicRpOneFromDb(k);
-      if (live) break;
-    }
-    if (!live) live = await loadPublicRpOneFromDb(player?.nick || nick);
+    const { loadPublicRpFirstFromDb, loadPublicRpOneFromDb } = await import(
+      "@/lib/rpDbRead"
+    );
+    const live =
+      (await loadPublicRpFirstFromDb(keys).catch(() => null)) ||
+      (await loadPublicRpOneFromDb(player?.nick || nick).catch(() => null));
     if (!live) return player;
     const base: RpPlayer = player || {
       nick: live.nick,

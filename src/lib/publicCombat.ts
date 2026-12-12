@@ -756,6 +756,8 @@ export async function buildPlayerPublicCombatStats(
   let playersByAlias: Array<Awaited<ReturnType<typeof lookupPlayerPublicRp>>> =
     primary ? [primary] : [];
   const primaryMatches = (primary?.matches || []).length;
+  // Alias fan-out only if Steam row empty. With steamId: keep only rows that
+  // are tagged with the same Steam (no plain «Игорь»/«Никита» collisions).
   if (!primaryMatches && aliasNicks.size > 1) {
     const extras = await Promise.all(
       [...aliasNicks]
@@ -763,10 +765,17 @@ export async function buildPlayerPublicCombatStats(
         .slice(0, 6)
         .map(async (alias) => {
           const key = publicRpLookupNick(alias, sid);
-          return lookupPlayerPublicRp(key, { steamId: sid }).catch(() => null);
+          return lookupPlayerPublicRp(key, sid ? { steamId: sid } : undefined).catch(
+            () => null
+          );
         })
     );
-    playersByAlias = [primary, ...extras].filter(Boolean);
+    playersByAlias = [primary, ...extras].filter((p) => {
+      if (!p) return false;
+      if (!sid) return true;
+      const rowSid = String((p as { steamId?: string }).steamId || "").trim();
+      return rowSid === sid;
+    });
   }
   const player =
     playersByAlias.find((p) => p && nickKey(p.nick) === want) ||
