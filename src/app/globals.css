@@ -3899,6 +3899,23 @@ a.notif-link {
   max-width: 260px;
   z-index: 1;
 }
+.player-search.is-open {
+  z-index: 200;
+}
+.player-search.is-navigating .player-search-input {
+  opacity: 0.72;
+}
+.player-search-nav-hint {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  margin: 0;
+  padding: 4px 8px;
+  font-size: 0.75rem;
+  white-space: nowrap;
+  z-index: 201;
+  pointer-events: none;
+}
 
 .site-beta {
   margin: 0;
@@ -3944,7 +3961,7 @@ a.notif-link {
   top: calc(100% + 6px);
   right: 0;
   left: 0;
-  z-index: 80;
+  z-index: 210;
   margin: 0;
   padding: 6px;
   list-style: none;
@@ -3955,6 +3972,12 @@ a.notif-link {
   border: 1px solid rgba(167, 139, 250, 0.28);
   background: rgba(16, 12, 28, 0.98);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  pointer-events: auto;
+}
+.player-search-list a.player-search-item {
+  text-decoration: none;
+  color: inherit;
+  cursor: pointer;
 }
 
 .player-search-item {

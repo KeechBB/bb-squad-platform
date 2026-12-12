@@ -582,17 +582,19 @@ export async function readStoredProfileView(
       ? enrichProfileLive(name, painted, hit.builtAt)
       : painted;
   }
+  // Нет файла: RSC/первый кадр не ждёт loadReadyHistories (это секунды на
+  // холодном нике). Клиент догонит через /api/profile/view-data, cron — файл.
+  void import("@/lib/profileViewQueue")
+    .then((m) => m.markProfileViewStale(name))
+    .catch(() => undefined);
+  if (!live) return emptyPayload();
   const steamHint =
     collisionBySiteNick(name)?.steamId ||
     (await resolveSteamIdForProfileNick(name));
   const histories = await loadReadyHistories(name, steamHint).catch(() => null);
   const base = emptyPayload();
   if (histories) base.histories = histories;
-  // Нет файла — сразу восстановим посещаемость из БД; полный файл — в фон/cron.
-  void import("@/lib/profileViewQueue")
-    .then((m) => m.markProfileViewStale(name))
-    .catch(() => undefined);
-  return live ? enrichProfileLive(name, base) : base;
+  return enrichProfileLive(name, base);
 }
 
 /** Совместимость: старые вызовы больше не пересчитывают профиль. */
@@ -663,7 +665,13 @@ export async function warmNextProfileViews(limit = 1): Promise<string[]> {
   return done;
 }
 
-/** Прогрев с главной выключен: пересчёт только в отдельном процессе cron. */
-export function kickProfileWarm(_nicks: string[]) {
-  return;
+/** Кладёт ники в очередь cron (без синхронного пересчёта в воркере Next). */
+export function kickProfileWarm(nicks: string[]) {
+  for (const nick of nicks) {
+    const name = String(nick || "").trim();
+    if (!name) continue;
+    void import("@/lib/profileViewQueue")
+      .then((m) => m.markProfileViewStale(name))
+      .catch(() => undefined);
+  }
 }

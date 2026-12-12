@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   useCallback,
@@ -9,6 +10,8 @@ import {
   useState,
   type KeyboardEvent,
 } from "react";
+import { prefetchProfileView } from "@/lib/profileViewCache";
+import { playerPath } from "@/lib/playerPath";
 
 type Hit = {
   nick: string;
@@ -16,6 +19,24 @@ type Hit = {
   name: string | null;
   avatarUrl: string | null;
 };
+
+function profileHref(hit: Hit): string {
+  const id = String(hit.steamId || "").trim() || hit.nick;
+  return id ? playerPath(id) : "/players";
+}
+
+function warmHit(hit: Hit) {
+  const nick = String(hit.nick || "").trim();
+  if (!nick) return;
+  prefetchProfileView(nick);
+  void fetch(`/api/profile/shell?nick=${encodeURIComponent(nick)}`, {
+    credentials: "same-origin",
+  }).catch(() => null);
+  void fetch(`/api/profile/warm?nick=${encodeURIComponent(nick)}`, {
+    method: "POST",
+    credentials: "same-origin",
+  }).catch(() => null);
+}
 
 export function PlayerSearch() {
   const router = useRouter();
@@ -28,14 +49,17 @@ export function PlayerSearch() {
   const [active, setActive] = useState(0);
   const [loading, setLoading] = useState(false);
   const [empty, setEmpty] = useState(false);
+  const [navigating, setNavigating] = useState(false);
 
   const go = useCallback(
     (hit: Hit) => {
+      const href = profileHref(hit);
+      setNavigating(true);
       setOpen(false);
       setQ("");
       setHits([]);
-      const id = hit.steamId || hit.nick;
-      router.push(id ? `/players/${encodeURIComponent(id)}` : "/players");
+      warmHit(hit);
+      router.push(href);
     },
     [router]
   );
@@ -54,7 +78,7 @@ export function PlayerSearch() {
       try {
         const res = await fetch(
           `/api/players/search?q=${encodeURIComponent(term)}`,
-          { cache: "no-store" }
+          { cache: "no-store", credentials: "same-origin" }
         );
         if (!res.ok) throw new Error(String(res.status));
         const data = (await res.json()) as { results?: Hit[] };
@@ -64,6 +88,11 @@ export function PlayerSearch() {
         setEmpty(list.length === 0);
         setActive(0);
         setOpen(true);
+        // Prefetch top hit while user still types.
+        if (list[0]) {
+          router.prefetch(profileHref(list[0]));
+          warmHit(list[0]);
+        }
       } catch {
         if (!cancelled) {
           setHits([]);
@@ -72,20 +101,24 @@ export function PlayerSearch() {
       } finally {
         if (!cancelled) setLoading(false);
       }
-    }, 220);
+    }, 180);
     return () => {
       cancelled = true;
       window.clearTimeout(t);
     };
-  }, [q]);
+  }, [q, router]);
 
   useEffect(() => {
     if (!open) return;
-    const onDoc = (e: MouseEvent) => {
-      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
+    const onDoc = (e: PointerEvent) => {
+      const t = e.target as Node | null;
+      if (!t) return;
+      if (wrapRef.current?.contains(t)) return;
+      setOpen(false);
     };
-    document.addEventListener("mousedown", onDoc);
-    return () => document.removeEventListener("mousedown", onDoc);
+    // pointerdown covers mouse+touch; ignore events already handled by a hit.
+    document.addEventListener("pointerdown", onDoc);
+    return () => document.removeEventListener("pointerdown", onDoc);
   }, [open]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -97,14 +130,30 @@ export function PlayerSearch() {
       e.preventDefault();
       if (!hits.length) return;
       setOpen(true);
-      setActive((i) => (i + 1) % hits.length);
+      setActive((i) => {
+        const next = (i + 1) % hits.length;
+        const hit = hits[next];
+        if (hit) {
+          router.prefetch(profileHref(hit));
+          warmHit(hit);
+        }
+        return next;
+      });
       return;
     }
     if (e.key === "ArrowUp") {
       e.preventDefault();
       if (!hits.length) return;
       setOpen(true);
-      setActive((i) => (i - 1 + hits.length) % hits.length);
+      setActive((i) => {
+        const next = (i - 1 + hits.length) % hits.length;
+        const hit = hits[next];
+        if (hit) {
+          router.prefetch(profileHref(hit));
+          warmHit(hit);
+        }
+        return next;
+      });
       return;
     }
     if (e.key === "Enter") {
@@ -114,10 +163,16 @@ export function PlayerSearch() {
     }
   };
 
-  const showList = open && q.trim().length >= 2 && (hits.length > 0 || empty || loading);
+  const showList =
+    open && q.trim().length >= 2 && (hits.length > 0 || empty || loading);
 
   return (
-    <div className="player-search" ref={wrapRef}>
+    <div
+      className={`player-search${showList ? " is-open" : ""}${
+        navigating ? " is-navigating" : ""
+      }`}
+      ref={wrapRef}
+    >
       <label className="visually-hidden" htmlFor={inputId}>
         Поиск игрока
       </label>
@@ -129,13 +184,15 @@ export function PlayerSearch() {
         aria-expanded={showList}
         aria-controls={listId}
         aria-autocomplete="list"
-        placeholder="Ник или Steam ID"
+        placeholder={navigating ? "Открываю…" : "Ник или Steam ID"}
         autoComplete="off"
         spellCheck={false}
         value={q}
+        disabled={navigating}
         onChange={(e) => {
           setQ(e.target.value);
           setOpen(true);
+          setNavigating(false);
         }}
         onFocus={() => {
           if (q.trim().length >= 2) setOpen(true);
@@ -150,37 +207,60 @@ export function PlayerSearch() {
           {empty && !loading ? (
             <li className="player-search-empty muted">Не найден</li>
           ) : null}
-          {hits.map((h, i) => (
-            <li key={h.steamId} role="option" aria-selected={i === active}>
-              <button
-                type="button"
-                className={
-                  i === active
-                    ? "player-search-item is-active"
-                    : "player-search-item"
-                }
-                onMouseEnter={() => setActive(i)}
-                onClick={() => go(h)}
-              >
-                {h.avatarUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={h.avatarUrl} alt="" width={28} height={28} />
-                ) : (
-                  <span className="player-search-fallback">
-                    {h.nick.slice(0, 1).toUpperCase()}
+          {hits.map((h, i) => {
+            const href = profileHref(h);
+            return (
+              <li key={h.steamId || h.nick} role="option" aria-selected={i === active}>
+                <Link
+                  href={href}
+                  prefetch
+                  className={
+                    i === active
+                      ? "player-search-item is-active"
+                      : "player-search-item"
+                  }
+                  onMouseEnter={() => {
+                    setActive(i);
+                    router.prefetch(href);
+                    warmHit(h);
+                  }}
+                  onPointerDown={(e) => {
+                    // Navigate on pointerdown so doc-close / overlays can't swallow click.
+                    if (e.button !== 0) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    go(h);
+                  }}
+                  onClick={(e) => {
+                    // pointerdown already navigated; block double push.
+                    e.preventDefault();
+                  }}
+                >
+                  {h.avatarUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={h.avatarUrl} alt="" width={28} height={28} />
+                  ) : (
+                    <span className="player-search-fallback">
+                      {h.nick.slice(0, 1).toUpperCase()}
+                    </span>
+                  )}
+                  <span className="player-search-meta">
+                    <strong>{h.nick}</strong>
+                    <span className="muted">
+                      {h.name ? `${h.name} · ` : ""}
+                      {h.steamId}
+                    </span>
                   </span>
-                )}
-                <span className="player-search-meta">
-                  <strong>{h.nick}</strong>
-                  <span className="muted">
-                    {h.name ? `${h.name} · ` : ""}
-                    {h.steamId}
-                  </span>
-                </span>
-              </button>
-            </li>
-          ))}
+                </Link>
+              </li>
+            );
+          })}
         </ul>
+      ) : null}
+      {navigating ? (
+        <p className="player-search-nav-hint muted" aria-live="polite">
+          Открываю профиль…
+        </p>
       ) : null}
     </div>
   );

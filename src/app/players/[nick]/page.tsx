@@ -286,12 +286,14 @@ export default async function PlayerProfilePage({ params }: Props) {
   }
 
   const shown = user.nick || nick;
-  const [initialView, initialShell] = await Promise.all([
-    readStoredProfileView(shown).catch(() => null),
-    buildProfileShell(user as ProfileShellUser, { isSelf: false }).catch(
-      () => null
-    ),
-  ]);
+  // Shell first — шапка сразу. Снимок только с диска (live:false), без
+  // тяжёлого enrich/loadReadyHistories на холодном нике.
+  const initialShell = await buildProfileShell(user as ProfileShellUser, {
+    isSelf: false,
+  }).catch(() => null);
+  const initialView = await readStoredProfileView(shown, { live: false }).catch(
+    () => null
+  );
   return (
     <ProfilePageClient
       subjectNick={shown}

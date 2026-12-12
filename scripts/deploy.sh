@@ -420,14 +420,14 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 EOF
 chmod 644 /etc/cron.d/bb-solo-clans
 
-echo "==> profile view warm (throttled: 1 nick / 15 min, flock, Prisma pool=1)"
+echo "==> profile view warm (throttled: 2 nicks / 5 min, flock, Prisma pool=1)"
 chmod +x "$ROOT/scripts/warm-profile-views.sh" 2>/dev/null || true
 rm -f /etc/cron.d/bb-profile-warm.disabled /etc/cron.d/bb-profile-warm.off
 cat >/etc/cron.d/bb-profile-warm <<EOF
 CRON_TZ=Europe/Moscow
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-*/15 * * * * root flock -n /tmp/bb-profile-warm.lock env BB_PLATFORM_ROOT=$ROOT bash $ROOT/scripts/warm-profile-views.sh 1 >>/var/log/bb-profile-warm.log 2>&1
+*/5 * * * * root flock -n /tmp/bb-profile-warm.lock env BB_PLATFORM_ROOT=$ROOT bash $ROOT/scripts/warm-profile-views.sh 2 >>/var/log/bb-profile-warm.log 2>&1
 EOF
 chmod 644 /etc/cron.d/bb-profile-warm
 touch /var/log/bb-profile-warm.log

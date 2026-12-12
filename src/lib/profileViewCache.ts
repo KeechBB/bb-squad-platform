@@ -14,16 +14,18 @@ export type ProfileViewBundle = {
   histories?: unknown;
 };
 
-const SS_KEY = "bb_profile_view_v10";
+const SS_KEY = "bb_profile_view_v11";
 const inflight = new Map<string, Promise<ProfileViewBundle | null>>();
 const mem = new Map<string, { at: number; data: ProfileViewBundle }>();
 const MEM_TTL_MS = 90_000;
 
 function nickKey(nick: string) {
-  return String(nick || "")
+  const raw = String(nick || "")
     .trim()
-    .toLowerCase()
     .replace(/\s+/g, "");
+  // angel и Angel — два аккаунта. Общий lower-ключ показывал чужой профиль.
+  if (raw.toLowerCase() === "angel") return raw;
+  return raw.toLowerCase();
 }
 
 type SsEnvelope = { at: number; data: ProfileViewBundle };
@@ -119,7 +121,26 @@ export function loadProfileView(
 /** Kick off without awaiting — call as soon as nick is known. */
 export function prefetchProfileView(nick: string) {
   if (!nickKey(nick)) return;
-  void loadProfileView(nick);
+  // Сначала лёгкая «голова» (RP/combat), потом полный снимок.
+  void (async () => {
+    const k = nickKey(nick);
+    try {
+      const headRes = await fetch(
+        `/api/profile/view-data?part=head&nick=${encodeURIComponent(nick)}`,
+        { credentials: "same-origin" }
+      );
+      if (headRes.ok) {
+        const head = (await headRes.json()) as ProfileViewBundle;
+        const prev = mem.get(k)?.data || peekProfileView(nick) || {};
+        const merged = { ...prev, ...head };
+        mem.set(k, { at: Date.now(), data: merged });
+        writeSs(nick, merged);
+      }
+    } catch {
+      /* ignore */
+    }
+    void loadProfileView(nick);
+  })();
 }
 
 /** Сброс кэша после выходного/резерва — календарь подтянет свежие дни. */

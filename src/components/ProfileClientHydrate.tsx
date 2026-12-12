@@ -205,12 +205,37 @@ export function ProfileClientHydrate({
       setLoading(true);
     }
 
-    if (!initialIsReady(peek)) {
-    void loadProfileView(nick).then((data) => {
+    // Сначала лёгкая голова (RP/combat), потом полный снимок.
+    if (!peek?.publicSummary && !peek?.trainPwr && nick) {
+      void fetch(
+        `/api/profile/view-data?part=head&nick=${encodeURIComponent(nick)}`,
+        { credentials: "same-origin" }
+      )
+        .then(async (res) => (res.ok ? res.json() : null))
+        .then((head) => {
+          if (cancelled || !head) return;
+          applyBundle(head as ProfileViewBundle, {
+            setTrainPwr,
+            setPublicSummary,
+            setTraining,
+            setPublicAtt,
+            setCwAtt,
+            setStats,
+            setHistories,
+          });
+          setLoading(false);
+        })
+        .catch(() => null);
+    }
+
+    // Disk SSR paints first; always soft-refresh live attendance/RP in background.
+    void loadProfileView(nick, { force: Boolean(initial) }).then((data) => {
       if (cancelled) return;
       if (!data) {
-        setFailed(true);
-        setLoading(false);
+        if (!initialIsReady(peek)) {
+          setFailed(true);
+          setLoading(false);
+        }
         return;
       }
       applyBundle(data, {
@@ -225,7 +250,6 @@ export function ProfileClientHydrate({
       setFailed(false);
       setLoading(false);
     });
-    }
 
     return () => {
       cancelled = true;
