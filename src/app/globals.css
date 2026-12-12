@@ -6622,16 +6622,18 @@ body:has(.profile-page) {
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table td {
   vertical-align: middle;
   box-sizing: border-box;
+  /* Равные зазоры между столбцами; карте — шире ниже. */
+  padding-left: 0.55rem;
+  padding-right: 0.55rem;
 }
 
 .profile-public-hist-card .training-sessions-table th:nth-child(1),
 .profile-public-hist-card .training-sessions-table td:nth-child(1),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table th:nth-child(1),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table td:nth-child(1) {
-  width: 11%;
-  min-width: 7.2rem;
+  width: 12%;
+  min-width: 7rem;
   max-width: none;
-  padding-right: 0.75rem;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: clip;
@@ -6643,10 +6645,9 @@ body:has(.profile-page) {
 .profile-public-hist-card .training-sessions-table td:nth-child(2),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table th:nth-child(2),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table td:nth-child(2) {
-  width: 16%;
+  width: 22%;
   min-width: 0;
   max-width: none;
-  padding-left: 0.35rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -6657,10 +6658,9 @@ body:has(.profile-page) {
 .profile-public-hist-card .training-sessions-table td:nth-child(3),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table th:nth-child(3),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table td:nth-child(3) {
-  width: 8%;
+  width: 10%;
   min-width: 3.2rem;
   max-width: none;
-  padding-left: 0.7rem;
   overflow: hidden;
   text-overflow: clip;
   white-space: nowrap;
@@ -6689,7 +6689,7 @@ body:has(.profile-page) {
 .profile-public-hist-card .training-sessions-table td:nth-child(5),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table th:nth-child(5),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table td:nth-child(5) {
-  width: 9%;
+  width: 10%;
   min-width: 3.5rem;
   max-width: none;
   overflow: hidden;
@@ -6702,10 +6702,9 @@ body:has(.profile-page) {
 .profile-public-hist-card .training-sessions-table td:nth-child(6),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table th:nth-child(6),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table td:nth-child(6) {
-  width: 13%;
+  width: 14%;
   min-width: 0;
   max-width: none;
-  padding-right: 0.9rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -6719,7 +6718,6 @@ body:has(.profile-page) {
   width: 20%;
   min-width: 0;
   max-width: none;
-  padding-left: 0.45rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

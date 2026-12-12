@@ -568,9 +568,18 @@ async function enrichProfileLive(
   const steamId = await resolveSteamIdForProfileNick(name);
   const statsObj =
     data.stats && typeof data.stats === "object"
-      ? (data.stats as { trainCombat?: unknown | null })
+      ? (data.stats as {
+          trainCombat?: unknown | null;
+          publicCombat?: unknown | null;
+        })
       : null;
-  const needsCombat = !(statsObj && statsObj.trainCombat != null);
+  // Раньше смотрели только trainCombat — у Keech/др. train был объектом,
+  // publicCombat null, и вкладка «Статистика паблика» так и оставалась пустой.
+  const needsCombat = !(
+    statsObj &&
+    statsObj.trainCombat != null &&
+    statsObj.publicCombat != null
+  );
   const needsCw = !(data.cwAtt && typeof data.cwAtt === "object");
 
   const [, , , mvp] = await Promise.all([
