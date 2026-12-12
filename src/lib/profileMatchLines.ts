@@ -78,13 +78,37 @@ function legacyHistoryKeys(
   return [...out].filter(Boolean);
 }
 
+async function resolveSteamIdForNick(
+  nick: string,
+  steamId?: string | null
+): Promise<string | null> {
+  const direct = String(steamId || "").trim();
+  if (/^7656\d{13}$/.test(direct)) return direct;
+  const clean = String(nick || "").trim();
+  if (/^7656\d{13}$/.test(clean)) return clean;
+  if (!clean) return null;
+  const user = await prisma.user.findFirst({
+    where: {
+      nick: { equals: clean, mode: "insensitive" },
+      profileComplete: true,
+    },
+    select: { steamId: true },
+  });
+  const sid = String(user?.steamId || "").trim();
+  return /^7656\d{13}$/.test(sid) ? sid : null;
+}
+
 async function historyKeyFor(
   nick: string,
   steamId?: string | null
 ): Promise<string> {
   const hit = await resolveCollision(nick, steamId);
+  const resolved =
+    hit?.steamId ||
+    steamId ||
+    (await resolveSteamIdForNick(nick, steamId));
   // Steam-first: always s#steam when known (не angel# / plain nick).
-  return profileHistoryKey(hit?.siteNick || nick, hit?.steamId || steamId);
+  return profileHistoryKey(hit?.siteNick || nick, resolved);
 }
 
 function playedOn(dateLabel: string): string {
@@ -134,16 +158,24 @@ export async function replaceProfileLines(
     });
     const byId = new Map(prev.map((line) => [line.matchId, line.payload]));
     for (const row of rows) {
-      if (row.ticketsA != null && row.ticketsB != null) continue;
       const old = byId.get(row.matchId) as
         | {
             ticketsA?: number | null;
             ticketsB?: number | null;
             factionA?: string;
             factionB?: string;
+            won?: boolean | null;
           }
         | undefined;
-      if (!old || old.ticketsA == null || old.ticketsB == null) continue;
+      if (!old) continue;
+      // Slim ladder часто отдаёт won:null (teamsByKey на nick, hist на s#) —
+      // не затираем уже проставленный Результат / счёт.
+      const rowWon = (row as { won?: boolean | null }).won;
+      if (rowWon !== true && rowWon !== false && (old.won === true || old.won === false)) {
+        (row as { won?: boolean | null }).won = old.won;
+      }
+      if (row.ticketsA != null && row.ticketsB != null) continue;
+      if (old.ticketsA == null || old.ticketsB == null) continue;
       row.ticketsA = old.ticketsA;
       row.ticketsB = old.ticketsB;
       if (old.factionA && old.factionA !== "—") row.factionA = old.factionA;
@@ -207,30 +239,45 @@ export async function replaceProfileLines(
   const legacyKeys = legacyHistoryKeys(clean, steamId, key).filter((k) => k !== key);
 
   // skipDuplicates: 4 PM2 workers иначе гоняются delete→create и ловят P2002.
-  await prisma.$transaction(async (tx) => {
-    await tx.profileMatchLine.deleteMany({ where: { kind, nickKey: key } });
-    // Сносим legacy ключи того же игрока (plain / angel# / старый s#).
-    if (legacyKeys.length) {
-      await tx.profileMatchLine.deleteMany({
-        where: { kind, nickKey: { in: legacyKeys } },
+  // Public history can be huge — default 5s interactive tx dies mid-createMany
+  // and piles up pool wait that freezes «Открываю профиль…».
+  await prisma.$transaction(
+    async (tx) => {
+      await tx.profileMatchLine.deleteMany({ where: { kind, nickKey: key } });
+      // Сносим legacy ключи того же игрока (plain / angel# / старый s#).
+      if (legacyKeys.length) {
+        await tx.profileMatchLine.deleteMany({
+          where: { kind, nickKey: { in: legacyKeys } },
+        });
+        await tx.profileMatchStamp.deleteMany({
+          where: { kind, nickKey: { in: legacyKeys } },
+        });
+      }
+      // Старый общий ключ «angel» больше не используем — иначе чужие катки всплывают.
+      if (
+        key.startsWith("s#") ||
+        key.startsWith("angel#") ||
+        isCollidingAngelNick(clean)
+      ) {
+        await tx.profileMatchLine.deleteMany({
+          where: { kind, nickKey: { in: ["angel", "angelbb"] } },
+        });
+      }
+      const CHUNK = 2500;
+      for (let i = 0; i < data.length; i += CHUNK) {
+        await tx.profileMatchLine.createMany({
+          data: data.slice(i, i + CHUNK),
+          skipDuplicates: true,
+        });
+      }
+      await tx.profileMatchStamp.upsert({
+        where: { kind_nickKey: { kind, nickKey: key } },
+        create: { kind, nickKey: key },
+        update: { builtAt: new Date() },
       });
-      await tx.profileMatchStamp.deleteMany({
-        where: { kind, nickKey: { in: legacyKeys } },
-      });
-    }
-    // Старый общий ключ «angel» больше не используем — иначе чужие катки всплывают.
-    if (key.startsWith("s#") || key.startsWith("angel#") || isCollidingAngelNick(clean)) {
-      await tx.profileMatchLine.deleteMany({
-        where: { kind, nickKey: { in: ["angel", "angelbb"] } },
-      });
-    }
-    await tx.profileMatchLine.createMany({ data, skipDuplicates: true });
-    await tx.profileMatchStamp.upsert({
-      where: { kind_nickKey: { kind, nickKey: key } },
-      create: { kind, nickKey: key },
-      update: { builtAt: new Date() },
-    });
-  });
+    },
+    { timeout: 60_000, maxWait: 10_000 }
+  );
   return data.length;
 }
 
@@ -272,16 +319,7 @@ async function sourceChangedAt(kind: ProfileHistoryKind): Promise<number | null>
     } catch {
       /* ignore */
     }
-    try {
-      const { loadPublicRpLadder } = await import("@/lib/publicRp");
-      const ladder = await loadPublicRpLadder();
-      if (ladder?.updatedAt) {
-        const t = Date.parse(String(ladder.updatedAt));
-        if (Number.isFinite(t)) stamps.push(t);
-      }
-    } catch {
-      /* ignore */
-    }
+    // File mtime only — do not JSON.parse the slim ladder just for freshness.
     try {
       const { stat } = await import("fs/promises");
       const { join } = await import("path");
@@ -305,18 +343,26 @@ async function sourceChangedAt(kind: ProfileHistoryKind): Promise<number | null>
   // never picks up the new evening matches.
   if (kind === "train") {
     try {
-      const { readdirSync, statSync } = await import("fs");
+      const { readdir, stat } = await import("fs/promises");
       const { join } = await import("path");
       const { kvLocalRoots } = await import("@/lib/kvLocal");
       for (const root of kvLocalRoots()) {
         const dir = join(root, "data", "training");
         try {
-          for (const name of readdirSync(dir)) {
-            if (name === "rp-ladder.json" || /^\d{4}-\d{2}\.json$/.test(name)) {
-              stamps.push(statSync(join(dir, name)).mtimeMs);
-            }
-          }
-          stamps.push(statSync(join(root, "data", "training-index.json")).mtimeMs);
+          const names = await readdir(dir);
+          await Promise.all(
+            names.map(async (name) => {
+              if (
+                name === "rp-ladder.json" ||
+                /^\d{4}-\d{2}\.json$/.test(name)
+              ) {
+                stamps.push((await stat(join(dir, name))).mtimeMs);
+              }
+            })
+          );
+          stamps.push(
+            (await stat(join(root, "data", "training-index.json"))).mtimeMs
+          );
           break;
         } catch {
           /* next root */
@@ -548,17 +594,21 @@ export async function pageProfileLines(
   pageSize: number,
   steamId?: string | null
 ) {
-  await ensureProfileLines(nick, kind, steamId);
+  // Stale-first: never block the history tab on a full rebuild (same as loadReadyHistories).
   const ready = await attachPublicScores(
     kind,
     await readProfileLines(nick, kind, page, pageSize, steamId)
   );
+  void ensureProfileLines(nick, kind, steamId).catch(() => {});
   if (kind === "public" && ready.page === 1 && ready.rows.length) {
-    const { loadPublicRpOneFromDb } = await import("@/lib/rpDbRead");
+    const { loadPublicRpOneFromDb: loadRpOne } = await import("@/lib/rpDbRead");
     const hit = await resolveCollision(nick, steamId);
-    const live = await loadPublicRpOneFromDb(
-      publicRpLookupNick(nick, hit?.steamId)
-    ).catch(() => null);
+    const live =
+      typeof loadRpOne === "function"
+        ? await loadRpOne(publicRpLookupNick(nick, hit?.steamId)).catch(
+            () => null
+          )
+        : null;
     const first = ready.rows[0];
     if (live && Number.isFinite(live.rp) && first && typeof first === "object") {
       const official = Math.round(live.rp);
@@ -582,14 +632,53 @@ export async function pageProfileLines(
 
 /** Public ladder only. Train and clan rows are built when that profile opens. */
 export async function rebuildAllPublicLines(): Promise<number> {
-  const { loadPublicRpLadder } = await import("@/lib/publicRp");
-  const ladder = await loadPublicRpLadder();
-  const nicks = (ladder?.leaderboard || []).map((r) => r.nick).filter(Boolean);
+  // Зареганные с Steam — канон s#… (не leaderboard-ники без steamId,
+  // иначе снова пишем legacy shmeliysyoutube и обрыв на 03.12).
+  const users = await prisma.user.findMany({
+    where: {
+      profileComplete: true,
+      steamId: { not: null },
+    },
+    select: { nick: true, steamId: true },
+  });
+  const sourceAt = await sourceChangedAt("public");
+  const stamps = await prisma.profileMatchStamp.findMany({
+    where: { kind: "public" },
+    select: { nickKey: true, builtAt: true },
+  });
+  const stampMs = new Map(
+    stamps.map((s) => [s.nickKey, s.builtAt.getTime()] as const)
+  );
+
+  type Job = { nick: string; steamId: string };
+  const work: Job[] = [];
+  for (const u of users) {
+    const nick = String(u.nick || "").trim();
+    const steamId = String(u.steamId || "").trim();
+    if (!nick || !/^7656\d{13}$/.test(steamId)) continue;
+    const key = `s#${steamId}`;
+    const built = stampMs.get(key);
+    // Fresh stamp vs ladder/source — skip full rebuild.
+    if (
+      built != null &&
+      (sourceAt == null || Number.isNaN(sourceAt) || built + 1000 >= sourceAt)
+    ) {
+      continue;
+    }
+    work.push({ nick, steamId });
+  }
+
+  const CONCURRENCY = 2;
   let n = 0;
-  for (const nick of nicks) {
-    const rows = await sourceRows(nick, "public");
-    await replaceProfileLines(nick, "public", rows);
-    n += 1;
+  for (let i = 0; i < work.length; i += CONCURRENCY) {
+    const slice = work.slice(i, i + CONCURRENCY);
+    await Promise.all(
+      slice.map(async ({ nick, steamId }) => {
+        const rows = await sourceRows(nick, "public", steamId);
+        await replaceProfileLines(nick, "public", rows, steamId);
+        n += 1;
+      })
+    );
   }
   return n;
 }

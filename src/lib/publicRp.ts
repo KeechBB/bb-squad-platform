@@ -11,6 +11,8 @@
  */
 import { type RpLeaderRow, type RpLedger, type RpPlayer } from "@/lib/trainRp";
 import {
+  loadPublicRpFirstFromDb,
+  loadPublicRpOneFromDb,
   loadPublicRpTopFromDb,
   loadPublicRpUpdatedAt,
 } from "@/lib/rpDbRead";
@@ -262,9 +264,8 @@ export async function lookupPlayerPublicRp(
   };
 
   const overlay = async (player: RpPlayer | null): Promise<RpPlayer | null> => {
-    const { loadPublicRpFirstFromDb, loadPublicRpOneFromDb } = await import(
-      "@/lib/rpDbRead"
-    );
+    // Static import only — dynamic `import("@/lib/rpDbRead")` can resolve to a
+    // webpack chunk where named exports are not functions → profile/history 500.
     const live =
       (await loadPublicRpFirstFromDb(keys).catch(() => null)) ||
       (await loadPublicRpOneFromDb(player?.nick || nick).catch(() => null));
