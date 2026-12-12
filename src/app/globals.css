@@ -6628,9 +6628,10 @@ body:has(.profile-page) {
 .profile-public-hist-card .training-sessions-table td:nth-child(1),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table th:nth-child(1),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table td:nth-child(1) {
-  width: 9%;
-  min-width: 6.5rem;
+  width: 11%;
+  min-width: 7.2rem;
   max-width: none;
+  padding-right: 0.75rem;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: clip;
@@ -6642,9 +6643,10 @@ body:has(.profile-page) {
 .profile-public-hist-card .training-sessions-table td:nth-child(2),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table th:nth-child(2),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table td:nth-child(2) {
-  width: 18%;
+  width: 16%;
   min-width: 0;
   max-width: none;
+  padding-left: 0.35rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -6655,9 +6657,10 @@ body:has(.profile-page) {
 .profile-public-hist-card .training-sessions-table td:nth-child(3),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table th:nth-child(3),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table td:nth-child(3) {
-  width: 7%;
-  min-width: 3rem;
+  width: 8%;
+  min-width: 3.2rem;
   max-width: none;
+  padding-left: 0.7rem;
   overflow: hidden;
   text-overflow: clip;
   white-space: nowrap;
@@ -6699,9 +6702,10 @@ body:has(.profile-page) {
 .profile-public-hist-card .training-sessions-table td:nth-child(6),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table th:nth-child(6),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table td:nth-child(6) {
-  width: 14%;
+  width: 13%;
   min-width: 0;
   max-width: none;
+  padding-right: 0.9rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -6712,9 +6716,10 @@ body:has(.profile-page) {
 .profile-public-hist-card .training-sessions-table td:nth-child(7),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table th:nth-child(7),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table td:nth-child(7) {
-  width: 22%;
+  width: 20%;
   min-width: 0;
   max-width: none;
+  padding-left: 0.45rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
