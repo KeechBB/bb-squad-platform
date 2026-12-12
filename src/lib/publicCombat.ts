@@ -919,8 +919,13 @@ export async function buildPlayerPublicCombatStats(
   }
 
   // Fallback: full table (MVP badges) — cached 2 min.
+  // Plain nickKey «keech» в DB может быть stub (rp 1000 / games 0), канон — s#steam.
   const table = await buildPublicRatingTable(500);
-  const row = table.rows.find((r) => nickKey(r.nick) === want);
+  const bySteam = sid
+    ? table.rows.find((r) => String(r.steamId || "").trim() === sid)
+    : undefined;
+  const byNick = table.rows.find((r) => nickKey(r.nick) === want);
+  const row = bySteam || byNick;
   if (!row) {
     return {
       nick: clean,
@@ -969,10 +974,11 @@ export async function buildPlayerPublicCombatStats(
     mvpMedic: row.mvpMedic,
     mvpArmor: row.mvpArmor,
     days: row.days || days,
-    rp: row.rp,
-    rankLabel: row.rankLabel,
-    rankKey: row.rankKey,
-    predatorPlace: row.predatorPlace ?? null,
+    // Slim s# overlay wins over nick stub in the table.
+    rp: player?.rp ?? row.rp,
+    rankLabel: player?.rankLabel ?? row.rankLabel,
+    rankKey: player?.rankKey ?? row.rankKey,
+    predatorPlace: player?.predatorPlace ?? row.predatorPlace ?? null,
   };
 }
 
