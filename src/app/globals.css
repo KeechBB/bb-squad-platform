@@ -6631,8 +6631,8 @@ body:has(.profile-page) {
 .profile-public-hist-card .training-sessions-table td:nth-child(1),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table th:nth-child(1),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table td:nth-child(1) {
-  width: 12%;
-  min-width: 7rem;
+  width: 11%;
+  min-width: 6.8rem;
   max-width: none;
   white-space: nowrap;
   overflow: hidden;
@@ -6645,9 +6645,10 @@ body:has(.profile-page) {
 .profile-public-hist-card .training-sessions-table td:nth-child(2),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table th:nth-child(2),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table td:nth-child(2) {
-  width: 22%;
+  width: 18%;
   min-width: 0;
   max-width: none;
+  padding-left: 0.95rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -6658,7 +6659,7 @@ body:has(.profile-page) {
 .profile-public-hist-card .training-sessions-table td:nth-child(3),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table th:nth-child(3),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table td:nth-child(3) {
-  width: 10%;
+  width: 9%;
   min-width: 3.2rem;
   max-width: none;
   overflow: hidden;
@@ -6671,7 +6672,7 @@ body:has(.profile-page) {
 .profile-public-hist-card .training-sessions-table td:nth-child(4),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table th:nth-child(4),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table td:nth-child(4) {
-  width: 12%;
+  width: 11%;
   min-width: 0;
   max-width: none;
   overflow: hidden;
@@ -6689,7 +6690,7 @@ body:has(.profile-page) {
 .profile-public-hist-card .training-sessions-table td:nth-child(5),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table th:nth-child(5),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table td:nth-child(5) {
-  width: 10%;
+  width: 9%;
   min-width: 3.5rem;
   max-width: none;
   overflow: hidden;
@@ -6702,9 +6703,10 @@ body:has(.profile-page) {
 .profile-public-hist-card .training-sessions-table td:nth-child(6),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table th:nth-child(6),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table td:nth-child(6) {
-  width: 14%;
+  width: 12%;
   min-width: 0;
   max-width: none;
+  padding-right: 0.85rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -6715,11 +6717,11 @@ body:has(.profile-page) {
 .profile-public-hist-card .training-sessions-table td:nth-child(7),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table th:nth-child(7),
 .profile-area-train-hist .profile-public-hist-card .training-sessions-table td:nth-child(7) {
-  width: 20%;
-  min-width: 0;
+  width: 24%;
+  min-width: 9.5rem;
   max-width: none;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: clip;
   white-space: nowrap;
   text-align: center;
 }
@@ -6730,12 +6732,12 @@ body:has(.profile-page) {
   justify-content: center;
   gap: 6px;
   max-width: 100%;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .profile-public-hist-card .profile-hist-pwr .home-pwr-badge {
-  flex: 0 0 auto;
-  max-width: 6.5rem;
+  flex: 0 1 auto;
+  max-width: 9rem;
   overflow: hidden;
   text-overflow: ellipsis;
 }
