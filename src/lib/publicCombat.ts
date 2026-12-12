@@ -8,6 +8,7 @@ import { buildPublicAttendanceLeaderboard } from "@/lib/publicAttendance";
 import { buildPublicRpLeaderboard, lookupPlayerPublicRp } from "@/lib/publicRp";
 import { rpRankFromScore } from "@/lib/trainRp";
 import { prisma } from "@/lib/prisma";
+import { snapshotOrBuild, writeSnapshot } from "@/lib/diskSnapshot";
 
 function nickKey(n: string) {
   return String(n || "")
@@ -387,10 +388,12 @@ export type PublicMvpCounts = {
   armor: number;
 };
 
-/** Медали паблика по всем игрокам. Таблица /public режет топ-500, профиль — нет. */
-async function buildPublicMvpIndex(): Promise<Record<string, PublicMvpCounts>> {
-  const bundles = await loadPublicMatchBundles();
-  const combat = aggregateCombat(bundles);
+const MVP_INDEX_REL = "public/mvp-index.json";
+const MVP_INDEX_FRESH_MS = 120_000;
+
+function mvpIndexFromCombat(
+  combat: Map<string, Acc>
+): Record<string, PublicMvpCounts> {
   const out: Record<string, PublicMvpCounts> = {};
   for (const [k, row] of combat) {
     if (!row.mvpMedic && !row.mvpKiller && !row.mvpArmor) continue;
@@ -403,25 +406,24 @@ async function buildPublicMvpIndex(): Promise<Record<string, PublicMvpCounts>> {
   return out;
 }
 
-const cachedPublicMvpIndex = unstable_cache(
-  buildPublicMvpIndex,
-  ["public-mvp-index-v1"],
-  { revalidate: 120 }
-);
+/** Медали паблика по всем игрокам. Таблица /public режет топ-500, профиль — нет. */
+async function buildPublicMvpIndex(): Promise<Record<string, PublicMvpCounts>> {
+  const bundles = await loadPublicMatchBundles();
+  return mvpIndexFromCombat(aggregateCombat(bundles));
+}
 
-let mvpIndexMem: { at: number; data: Record<string, PublicMvpCounts> } | null =
-  null;
-
+/** Disk shared across PM2 workers — no per-worker unstable_cache stampede. */
 async function loadPublicMvpIndex(): Promise<Record<string, PublicMvpCounts>> {
+  return snapshotOrBuild(MVP_INDEX_REL, MVP_INDEX_FRESH_MS, buildPublicMvpIndex);
+}
+
+async function persistMvpIndexFromCombat(
+  combat: Map<string, Acc>
+): Promise<void> {
   try {
-    return await cachedPublicMvpIndex();
+    await writeSnapshot(MVP_INDEX_REL, mvpIndexFromCombat(combat));
   } catch {
-    if (mvpIndexMem && Date.now() - mvpIndexMem.at < 120_000) {
-      return mvpIndexMem.data;
-    }
-    const data = await buildPublicMvpIndex();
-    mvpIndexMem = { at: Date.now(), data };
-    return data;
+    /* warm/rating still returns without disk */
   }
 }
 
@@ -470,6 +472,8 @@ async function buildPublicRatingTableUncached(
   ]);
 
   const combat = aggregateCombat(bundles);
+  // Side-write for profile MVP lookups — same walk, shared disk for all workers.
+  void persistMvpIndexFromCombat(combat);
   const clanByNick = new Map<string, string>();
   const steamByNick = new Map<string, string>();
   for (const u of users) {
@@ -739,16 +743,31 @@ export async function buildPlayerPublicCombatStats(
   }
 
   // Fast path: aggregate from slim ladder player.matches (no full-table rebuild).
+  // Steam-first: one s# lookup. Alias fan-out only when steam row is empty/missing
+  // (legacy nick keys / unregistered nick changes).
   const { lookupPlayerPublicRp } = await import("@/lib/publicRp");
-  const [playersByAlias, att] = await Promise.all([
-    Promise.all(
-      [...aliasNicks].map(async (alias) => {
-        const key = publicRpLookupNick(alias, collision?.steamId || opts?.steamId);
-        return lookupPlayerPublicRp(key).catch(() => null);
-      })
+  const sid = collision?.steamId || opts?.steamId || null;
+  const [primary, att] = await Promise.all([
+    lookupPlayerPublicRp(lookupNick, { steamId: sid }).catch(() => null),
+    buildPublicAttendanceLeaderboard(500).catch(
+      () => [] as { nick: string; days: number }[]
     ),
-    buildPublicAttendanceLeaderboard(500).catch(() => [] as { nick: string; days: number }[]),
   ]);
+  let playersByAlias: Array<Awaited<ReturnType<typeof lookupPlayerPublicRp>>> =
+    primary ? [primary] : [];
+  const primaryMatches = (primary?.matches || []).length;
+  if (!primaryMatches && aliasNicks.size > 1) {
+    const extras = await Promise.all(
+      [...aliasNicks]
+        .filter((alias) => nickKey(alias) !== want)
+        .slice(0, 6)
+        .map(async (alias) => {
+          const key = publicRpLookupNick(alias, sid);
+          return lookupPlayerPublicRp(key, { steamId: sid }).catch(() => null);
+        })
+    );
+    playersByAlias = [primary, ...extras].filter(Boolean);
+  }
   const player =
     playersByAlias.find((p) => p && nickKey(p.nick) === want) ||
     playersByAlias.find((p) => p) ||
