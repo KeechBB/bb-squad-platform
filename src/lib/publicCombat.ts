@@ -656,21 +656,29 @@ export async function buildPublicRatingTable(
 }> {
   const tag = clanTag.trim().toUpperCase();
   const flightKey = `${limit}:${tag}`;
-  const cached = unstable_cache(
-    () => {
-      const hit = tableInflight.get(flightKey);
-      if (hit) return hit;
-      const job = buildPublicRatingTableUncached(limit, tag).finally(() => {
-        tableInflight.delete(flightKey);
-      });
-      tableInflight.set(flightKey, job);
-      return job;
-    },
-    // bump when public RP source-of-truth / formula changes
-    ["public-rating-table-v6-clan", String(limit), tag],
-    { revalidate: 120 }
-  );
-  return cached();
+  const run = () => {
+    const hit = tableInflight.get(flightKey);
+    if (hit) return hit;
+    const job = buildPublicRatingTableUncached(limit, tag).finally(() => {
+      tableInflight.delete(flightKey);
+    });
+    tableInflight.set(flightKey, job);
+    return job;
+  };
+  try {
+    const cached = unstable_cache(
+      run,
+      // bump when public RP source-of-truth / formula changes
+      ["public-rating-table-v6-clan", String(limit), tag],
+      { revalidate: 120 }
+    );
+    return await cached();
+  } catch (err) {
+    // Cron/tsx вне Next: incrementalCache отсутствует — считаем напрямую.
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/incrementalCache missing/i.test(msg)) return run();
+    throw err;
+  }
 }
 
 function stripLeadingClanTag(nick: string): string {
