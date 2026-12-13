@@ -9,6 +9,9 @@ import type {
 
 type SortKey = "nick" | "steamId" | "theory" | "status";
 type SortDir = "asc" | "desc";
+type TabId = "active" | "done";
+
+const PAGE_SIZE = 50;
 
 type Props = {
   initialLessons: KeechLessonDto[];
@@ -21,8 +24,14 @@ function statusClass(s: KeechLessonStatus): string {
   return "is-pending";
 }
 
+function isDone(s: KeechLessonStatus): boolean {
+  return s === "PRESENT" || s === "ABSENT";
+}
+
 export function LessonsClient({ initialLessons, canEdit }: Props) {
   const [lessons, setLessons] = useState(initialLessons);
+  const [tab, setTab] = useState<TabId>("active");
+  const [page, setPage] = useState(1);
   const [q, setQ] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("theory");
   const [sortDir, setSortDir] = useState<SortDir>("asc");
@@ -35,6 +44,27 @@ export function LessonsClient({ initialLessons, canEdit }: Props) {
 
   useEffect(() => setMounted(true), []);
 
+  const stats = useMemo(() => {
+    let present = 0;
+    let absent = 0;
+    let pending = 0;
+    for (const row of lessons) {
+      if (row.status === "PRESENT") present += 1;
+      else if (row.status === "ABSENT") absent += 1;
+      else pending += 1;
+    }
+    const marked = present + absent;
+    const pct = marked > 0 ? Math.round((1000 * present) / marked) / 10 : 0;
+    return {
+      total: lessons.length,
+      present,
+      absent,
+      pending,
+      marked,
+      pct,
+    };
+  }, [lessons]);
+
   const modalLesson = useMemo(
     () => lessons.find((l) => l.id === modalId) || null,
     [lessons, modalId]
@@ -46,7 +76,9 @@ export function LessonsClient({ initialLessons, canEdit }: Props) {
 
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    let rows = lessons;
+    let rows = lessons.filter((r) =>
+      tab === "done" ? isDone(r.status) : r.status === "PENDING"
+    );
     if (needle) {
       rows = rows.filter((r) => {
         const nick = r.nick.toLowerCase();
@@ -55,7 +87,7 @@ export function LessonsClient({ initialLessons, canEdit }: Props) {
       });
     }
     const dir = sortDir === "asc" ? 1 : -1;
-    const sorted = [...rows].sort((a, b) => {
+    return [...rows].sort((a, b) => {
       if (sortKey === "nick") {
         return a.nick.localeCompare(b.nick, "ru") * dir;
       }
@@ -69,8 +101,19 @@ export function LessonsClient({ initialLessons, canEdit }: Props) {
       const by = `${b.theoryYmd}T${String(b.theoryHour).padStart(2, "0")}`;
       return ay.localeCompare(by) * dir;
     });
-    return sorted;
-  }, [lessons, q, sortKey, sortDir]);
+  }, [lessons, q, sortKey, sortDir, tab]);
+
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, pageCount);
+
+  useEffect(() => {
+    if (page !== safePage) setPage(safePage);
+  }, [page, safePage]);
+
+  const pageRows = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filtered.slice(start, start + PAGE_SIZE);
+  }, [filtered, safePage]);
 
   const swapPair = useMemo(() => {
     if (swapIds.length !== 2) return null;
@@ -87,6 +130,13 @@ export function LessonsClient({ initialLessons, canEdit }: Props) {
       setSortKey(key);
       setSortDir("asc");
     }
+    setPage(1);
+  };
+
+  const switchTab = (next: TabId) => {
+    setTab(next);
+    setPage(1);
+    setSwapIds([]);
   };
 
   const toggleSwapPick = (id: string) => {
@@ -108,7 +158,9 @@ export function LessonsClient({ initialLessons, canEdit }: Props) {
           body: JSON.stringify(body),
         });
         if (!res.ok) {
-          const j = (await res.json().catch(() => null)) as { error?: string } | null;
+          const j = (await res.json().catch(() => null)) as {
+            error?: string;
+          } | null;
           throw new Error(j?.error || `save ${res.status}`);
         }
         const data = (await res.json()) as { lesson: KeechLessonDto };
@@ -151,7 +203,9 @@ export function LessonsClient({ initialLessons, canEdit }: Props) {
         }),
       });
       if (!res.ok) {
-        const j = (await res.json().catch(() => null)) as { error?: string } | null;
+        const j = (await res.json().catch(() => null)) as {
+          error?: string;
+        } | null;
         throw new Error(j?.error || `swap ${res.status}`);
       }
       const data = (await res.json()) as { lessons: KeechLessonDto[] };
@@ -174,6 +228,9 @@ export function LessonsClient({ initialLessons, canEdit }: Props) {
     sortKey === key ? (sortDir === "asc" ? " ↑" : " ↓") : "";
 
   const colSpan = canEdit ? 6 : 4;
+  const rangeFrom =
+    filtered.length === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1;
+  const rangeTo = Math.min(safePage * PAGE_SIZE, filtered.length);
 
   return (
     <div className="lessons-page">
@@ -184,7 +241,7 @@ export function LessonsClient({ initialLessons, canEdit }: Props) {
           <p className="lessons-sub">
             Ник, дата теории, явка и комментарии. Фильтр по нику или Steam ID.
             {canEdit
-              ? " Отметь двух человек галочками и нажми «Поменять местами» — они обменяются датой теории."
+              ? " Отметь двух человек галочками и нажми «Поменять местами» — они обменяются датой теории. После «был» / «не был» строка уходит во вкладку «Завершённые»."
               : ""}
           </p>
         </div>
@@ -194,18 +251,82 @@ export function LessonsClient({ initialLessons, canEdit }: Props) {
             <input
               type="search"
               value={q}
-              onChange={(e) => setQ(e.target.value)}
+              onChange={(e) => {
+                setQ(e.target.value);
+                setPage(1);
+              }}
               placeholder="ник или Steam ID"
               autoComplete="off"
             />
           </label>
           <p className="lessons-count">
-            {filtered.length} из {lessons.length}
+            {filtered.length === 0
+              ? `0 из ${tab === "done" ? stats.marked : stats.pending}`
+              : `${rangeFrom}–${rangeTo} · ${filtered.length} в списке`}
           </p>
         </div>
       </header>
 
-      {canEdit && swapPair ? (
+      <section className="lessons-stats" aria-label="Статистика явки">
+        <div className="lessons-stat">
+          <span className="lessons-stat-label">Всего</span>
+          <strong className="lessons-stat-value">{stats.total}</strong>
+        </div>
+        <div className="lessons-stat">
+          <span className="lessons-stat-label">Ожидают</span>
+          <strong className="lessons-stat-value is-pending">
+            {stats.pending}
+          </strong>
+        </div>
+        <div className="lessons-stat">
+          <span className="lessons-stat-label">Был</span>
+          <strong className="lessons-stat-value is-present">
+            {stats.present}
+          </strong>
+        </div>
+        <div className="lessons-stat">
+          <span className="lessons-stat-label">Не был</span>
+          <strong className="lessons-stat-value is-absent">
+            {stats.absent}
+          </strong>
+        </div>
+        <div className="lessons-stat lessons-stat-pct">
+          <span className="lessons-stat-label">Явка</span>
+          <strong className="lessons-stat-value">
+            {stats.marked > 0 ? `${stats.pct}%` : "—"}
+          </strong>
+          <span className="lessons-stat-hint">
+            {stats.marked > 0
+              ? `${stats.present} из ${stats.marked} отмеченных`
+              : "ещё нет отметок"}
+          </span>
+        </div>
+      </section>
+
+      <div className="lessons-tabs" role="tablist" aria-label="Списки занятий">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "active"}
+          className={`lessons-tab${tab === "active" ? " is-on" : ""}`}
+          onClick={() => switchTab("active")}
+        >
+          График
+          <span className="lessons-tab-n">{stats.pending}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "done"}
+          className={`lessons-tab${tab === "done" ? " is-on" : ""}`}
+          onClick={() => switchTab("done")}
+        >
+          Завершённые
+          <span className="lessons-tab-n">{stats.marked}</span>
+        </button>
+      </div>
+
+      {canEdit && tab === "active" && swapPair ? (
         <div className="lessons-swap-bar">
           <p>
             Обмен: <strong>{swapPair.a.nick}</strong>{" "}
@@ -233,7 +354,7 @@ export function LessonsClient({ initialLessons, canEdit }: Props) {
             </button>
           </div>
         </div>
-      ) : canEdit && swapIds.length === 1 ? (
+      ) : canEdit && tab === "active" && swapIds.length === 1 ? (
         <p className="lessons-swap-hint">
           Выбран{" "}
           <strong>
@@ -249,7 +370,9 @@ export function LessonsClient({ initialLessons, canEdit }: Props) {
         <table className="lessons-table">
           <thead>
             <tr>
-              {canEdit ? <th className="lessons-pick-col">обмен</th> : null}
+              {canEdit && tab === "active" ? (
+                <th className="lessons-pick-col">обмен</th>
+              ) : null}
               <th>
                 <button type="button" onClick={() => toggleSort("nick")}>
                   Ник{sortMark("nick")}
@@ -276,21 +399,32 @@ export function LessonsClient({ initialLessons, canEdit }: Props) {
             </tr>
           </thead>
           <tbody>
-            {filtered.length === 0 ? (
+            {pageRows.length === 0 ? (
               <tr>
-                <td colSpan={colSpan} className="lessons-empty">
-                  Ничего не найдено
+                <td
+                  colSpan={
+                    canEdit && tab === "active"
+                      ? colSpan
+                      : canEdit
+                        ? colSpan - 1
+                        : 4
+                  }
+                  className="lessons-empty"
+                >
+                  {tab === "done"
+                    ? "Пока нет завершённых — отметь «был» или «не был» в графике."
+                    : "Ничего не найдено"}
                 </td>
               </tr>
             ) : (
-              filtered.map((row) => {
+              pageRows.map((row) => {
                 const picked = swapIds.includes(row.id);
                 return (
                   <tr
                     key={row.id}
                     className={picked ? "is-swap-picked" : undefined}
                   >
-                    {canEdit ? (
+                    {canEdit && tab === "active" ? (
                       <td className="lessons-pick-col">
                         <label className="lessons-pick">
                           <input
@@ -335,7 +469,17 @@ export function LessonsClient({ initialLessons, canEdit }: Props) {
                           >
                             не был
                           </button>
-                          {row.status === "PENDING" ? (
+                          {tab === "done" ? (
+                            <button
+                              type="button"
+                              className="lessons-status-btn is-reset-btn"
+                              disabled={saving}
+                              onClick={() => void setStatus(row.id, "PENDING")}
+                              title="Вернуть в график"
+                            >
+                              вернуть
+                            </button>
+                          ) : row.status === "PENDING" ? (
                             <span className="lessons-status is-pending">
                               ожидает
                             </span>
@@ -376,6 +520,31 @@ export function LessonsClient({ initialLessons, canEdit }: Props) {
           </tbody>
         </table>
       </div>
+
+      {filtered.length > PAGE_SIZE ? (
+        <nav className="lessons-pager" aria-label="Страницы списка">
+          <button
+            type="button"
+            className="lessons-pager-btn"
+            disabled={safePage <= 1}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+          >
+            ← Назад
+          </button>
+          <p className="lessons-pager-meta">
+            стр. {safePage} из {pageCount}
+            <span className="lessons-pager-hint">по {PAGE_SIZE}</span>
+          </p>
+          <button
+            type="button"
+            className="lessons-pager-btn"
+            disabled={safePage >= pageCount}
+            onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
+          >
+            Вперёд →
+          </button>
+        </nav>
+      ) : null}
 
       {mounted && modalLesson
         ? createPortal(
