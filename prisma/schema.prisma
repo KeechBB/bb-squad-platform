@@ -2097,6 +2097,31 @@ model PcSurvey {
   @@index([updatedAt])
 }
 
+/// Личные занятия с Кичом (теория): слот ник+дата+час, явка и комментарий.
+enum KeechLessonStatus {
+  PENDING
+  PRESENT
+  ABSENT
+}
+
+model KeechLesson {
+  id         String            @id @default(cuid())
+  nick       String
+  steamId    String?
+  theoryYmd  String
+  theoryHour Int
+  status     KeechLessonStatus @default(PENDING)
+  comment    String            @default("")
+  faction    String?
+  createdAt  DateTime          @default(now())
+  updatedAt  DateTime          @updatedAt
+
+  @@unique([nick, theoryYmd, theoryHour])
+  @@index([theoryYmd, theoryHour])
+  @@index([steamId])
+  @@index([nick])
+}
+
 /// Прогноз на турнир. Один бланк на игрока. Верный ответ = 100 BB Points.
 model TournamentBet {
   id               String   @id @default(cuid())

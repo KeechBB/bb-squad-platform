@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { type HomeCwCard } from "@/components/HomeCwAnnounce";
 import { HomeEventDay } from "@/components/HomeEventDay";
 import { HomeFruitGardenOnline } from "@/components/HomeFruitGardenOnline";
@@ -39,6 +40,19 @@ export function HomeHub({
         canEdit={canEditTiles}
         initialLayout={tileLayout}
       />
+
+      {showCw ? (
+        <Link
+          href="/lessons"
+          className="home-hub-lessons-btn"
+          aria-label="График занятий с Кичом"
+        >
+          <span className="home-hub-lessons-btn-kicker">теория</span>
+          <span className="home-hub-lessons-btn-title">
+            График занятий с Кичом
+          </span>
+        </Link>
+      ) : null}
 
       <HomeEventDay progress={eventDay} loggedIn={eventDayLoggedIn} />
 

@@ -36021,3 +36021,420 @@ body:has(.faction-page--nora) .shell {
     grid-template-columns: 1fr;
   }
 }
+
+/* === /lessons + home hub button (Keech theory schedule) === */
+.home-hub-lessons-btn {
+  position: absolute;
+  z-index: 24;
+  top: max(52px, calc(var(--hub-safe-top, 48px) + 4px));
+  left: max(240px, calc(var(--hub-safe-left, 16px) + 224px));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  max-width: min(280px, 28vw);
+  padding: 12px 16px 14px;
+  border-radius: 16px;
+  text-decoration: none;
+  color: #f8fafc;
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  background:
+    radial-gradient(ellipse 90% 80% at 10% 0%, rgba(250, 204, 21, 0.16), transparent 55%),
+    linear-gradient(155deg, rgba(18, 12, 28, 0.88) 0%, rgba(10, 8, 18, 0.9) 100%);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow:
+    0 12px 28px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 0 0 1px rgba(250, 204, 21, 0.08);
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.home-hub-lessons-btn:hover,
+.home-hub-lessons-btn:focus-visible {
+  transform: translateY(-2px);
+  border-color: rgba(250, 204, 21, 0.75);
+  box-shadow:
+    0 16px 34px rgba(0, 0, 0, 0.4),
+    0 0 22px rgba(250, 204, 21, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  outline: none;
+}
+.home-hub-lessons-btn-kicker {
+  font-size: 0.68rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(253, 230, 138, 0.72);
+  font-weight: 700;
+}
+.home-hub-lessons-btn-title {
+  font-family: var(--font-display), Oxanium, sans-serif;
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: #fefce8;
+}
+
+.lessons-page {
+  width: min(1120px, 100%);
+  margin: 0 auto;
+  padding: 28px 18px 64px;
+  color: #f8fafc;
+  font-family: var(--font-body), Manrope, sans-serif;
+}
+.lessons-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 18px 28px;
+  margin-bottom: 22px;
+}
+.lessons-kicker {
+  margin: 0 0 4px;
+  font-size: 0.72rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(253, 230, 138, 0.7);
+  font-weight: 700;
+}
+.lessons-head h1 {
+  margin: 0;
+  font-family: var(--font-display), Oxanium, sans-serif;
+  font-size: clamp(1.45rem, 2.4vw, 1.9rem);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.lessons-sub {
+  margin: 8px 0 0;
+  max-width: 42rem;
+  color: rgba(226, 232, 240, 0.72);
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+.lessons-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 14px 18px;
+}
+.lessons-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(253, 230, 138, 0.65);
+  font-weight: 700;
+}
+.lessons-filter input {
+  min-width: min(280px, 72vw);
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(250, 204, 21, 0.28);
+  background: rgba(12, 10, 20, 0.72);
+  color: #f8fafc;
+  font-size: 0.95rem;
+  font-family: inherit;
+}
+.lessons-filter input:focus {
+  outline: none;
+  border-color: rgba(250, 204, 21, 0.7);
+  box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.15);
+}
+.lessons-count {
+  margin: 0;
+  font-size: 0.85rem;
+  color: rgba(203, 213, 225, 0.7);
+  font-variant-numeric: tabular-nums;
+}
+.lessons-err {
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(127, 29, 29, 0.35);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  color: #fecaca;
+}
+.lessons-table-wrap {
+  overflow: auto;
+  border-radius: 18px;
+  border: 1px solid rgba(250, 204, 21, 0.22);
+  background:
+    linear-gradient(165deg, rgba(18, 12, 30, 0.88) 0%, rgba(8, 8, 16, 0.92) 100%);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+}
+.lessons-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: center;
+}
+.lessons-table th,
+.lessons-table td {
+  padding: 12px 14px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+  vertical-align: middle;
+  text-align: center;
+}
+.lessons-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: rgba(12, 10, 22, 0.96);
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(253, 230, 138, 0.78);
+  font-weight: 700;
+}
+.lessons-table th button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+.lessons-table th button:hover {
+  color: #fef08a;
+}
+.lessons-table tbody tr:hover {
+  background: rgba(250, 204, 21, 0.04);
+}
+.lessons-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.lessons-nick {
+  display: block;
+  font-weight: 700;
+  color: #f8fafc;
+}
+.lessons-faction {
+  display: block;
+  margin-top: 3px;
+  font-size: 0.75rem;
+  color: rgba(203, 213, 225, 0.55);
+}
+.lessons-date {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: rgba(254, 243, 199, 0.92);
+  font-weight: 600;
+}
+.lessons-sid {
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  color: rgba(148, 163, 184, 0.85);
+  word-break: break-all;
+}
+.lessons-empty {
+  padding: 36px 16px !important;
+  color: rgba(203, 213, 225, 0.55);
+}
+.lessons-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 5.5rem;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.lessons-status.is-pending {
+  background: rgba(100, 116, 139, 0.25);
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+}
+.lessons-status.is-present {
+  background: rgba(22, 163, 74, 0.22);
+  color: #86efac;
+  border: 1px solid rgba(74, 222, 128, 0.35);
+}
+.lessons-status.is-absent {
+  background: rgba(185, 28, 28, 0.22);
+  color: #fca5a5;
+  border: 1px solid rgba(248, 113, 113, 0.35);
+}
+.lessons-status-edit {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.lessons-status-btn {
+  appearance: none;
+  cursor: pointer;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(74, 222, 128, 0.35);
+  background: rgba(22, 163, 74, 0.12);
+  color: #bbf7d0;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.lessons-status-btn.is-absent-btn {
+  border-color: rgba(248, 113, 113, 0.35);
+  background: rgba(185, 28, 28, 0.12);
+  color: #fecaca;
+}
+.lessons-status-btn.is-on {
+  box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.45);
+  filter: brightness(1.12);
+}
+.lessons-status-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+.lessons-comment-btn {
+  appearance: none;
+  cursor: pointer;
+  max-width: 16rem;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(250, 204, 21, 0.28);
+  background: rgba(250, 204, 21, 0.08);
+  color: #fef9c3;
+  font: inherit;
+  font-size: 0.84rem;
+  line-height: 1.3;
+  text-align: center;
+}
+.lessons-comment-btn.has-text {
+  border-color: rgba(148, 163, 184, 0.28);
+  background: rgba(30, 27, 45, 0.65);
+  color: #e2e8f0;
+}
+.lessons-comment-btn:hover {
+  border-color: rgba(250, 204, 21, 0.55);
+  background: rgba(250, 204, 21, 0.14);
+}
+
+.lessons-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(4, 4, 10, 0.72);
+  backdrop-filter: blur(6px);
+}
+.lessons-modal {
+  width: min(520px, 100%);
+  border-radius: 18px;
+  border: 1px solid rgba(250, 204, 21, 0.35);
+  background:
+    radial-gradient(ellipse 80% 60% at 10% 0%, rgba(250, 204, 21, 0.1), transparent 55%),
+    linear-gradient(165deg, #1a1228 0%, #0c0a14 100%);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  padding: 18px 18px 16px;
+}
+.lessons-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.lessons-modal-head h2 {
+  margin: 0;
+  font-family: var(--font-display), Oxanium, sans-serif;
+  font-size: 1.25rem;
+}
+.lessons-modal-meta {
+  margin: 6px 0 0;
+  font-size: 0.85rem;
+  color: rgba(203, 213, 225, 0.7);
+}
+.lessons-modal-close {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: #cbd5e1;
+  font-size: 1.6rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 4px;
+}
+.lessons-modal-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  min-height: 140px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(250, 204, 21, 0.28);
+  background: rgba(8, 8, 16, 0.85);
+  color: #f8fafc;
+  font: inherit;
+  font-size: 0.95rem;
+  line-height: 1.45;
+}
+.lessons-modal-textarea:focus {
+  outline: none;
+  border-color: rgba(250, 204, 21, 0.65);
+}
+.lessons-modal-body {
+  padding: 8px 4px 4px;
+  color: #e2e8f0;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+.lessons-modal-body .muted {
+  color: rgba(148, 163, 184, 0.75);
+}
+.lessons-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 14px;
+}
+.lessons-btn-ghost,
+.lessons-btn-save {
+  appearance: none;
+  cursor: pointer;
+  padding: 10px 16px;
+  border-radius: 12px;
+  font: inherit;
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+.lessons-btn-ghost {
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: transparent;
+  color: #cbd5e1;
+}
+.lessons-btn-save {
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  background: linear-gradient(180deg, #facc15 0%, #ca8a04 100%);
+  color: #1a1208;
+}
+.lessons-btn-save:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+@media (max-width: 900px) {
+  .home-hub-lessons-btn {
+    position: static;
+    max-width: none;
+    width: 100%;
+    order: 2;
+    margin: 0;
+  }
+  .lessons-page {
+    padding: 18px 12px 48px;
+  }
+  .lessons-table th,
+  .lessons-table td {
+    padding: 10px 8px;
+    font-size: 0.86rem;
+  }
+}
