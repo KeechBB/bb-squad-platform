@@ -28,7 +28,9 @@ type CfgVip = {
 
 async function main() {
   const heal = process.argv.includes("--heal");
-  console.log("VIP clans (site grants):", vipClanTags().join(", "));
+  const tags = await vipClanTags();
+  const tagList = Array.isArray(tags) ? tags : [...(tags as Iterable<string>)];
+  console.log("VIP clans (site grants):", tagList.join(", "));
 
   const cfg = (await runPanelka(["vips-list"], 30000)) as {
     ok?: boolean;

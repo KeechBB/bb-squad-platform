@@ -175,6 +175,10 @@ SOFT_INSULT_STEMS = (
     "сука",
     "сучка",
     "сучк",
+    # ярлык слабый: kick только с адресом (ты / ник онлайн)
+    "лох",
+    "лошара",
+    "лошар",
 )
 
 # Жёсткие ярлыки/шифр — Kick сразу, «ты» не нужно (хуесос, пидрас, …)
@@ -198,8 +202,8 @@ HARD_INSULT_STEMS = (
     "тупой",
     "тупая",
     "кретин",
-    "лох",
-    "лошара",
+    # «лох/лошара» — только soft (нужен адрес «ты»/ник). Иначе kick за
+    # ситуативное «ну лох» / «лохи на миномёте» без оскорбления человека.
     "пидор",
     "пидар",
     "пидр",
@@ -857,6 +861,27 @@ _HARD_SKELETONS = {
 }
 
 
+_STEM_ENDINGS = frozenset("аяиуеоыьймювхс")
+
+
+def _stem_is_word_prefix(word: str, stem: str) -> bool:
+    """Стем = целое слово или его начало (склонение), не mid-word («неплохо»≠лох)."""
+    if not word or not stem:
+        return False
+    if word == stem:
+        return True
+    if not word.startswith(stem):
+        return False
+    rest = word[len(stem) :]
+    if not rest:
+        return True
+    # «лох»/«чмо» — только короткие падежные хвосты (лоха, лохи), не «неплохо»
+    if len(stem) <= 3:
+        return len(rest) <= 2 and all(c in _STEM_ENDINGS for c in rest)
+    # длинные стемы: пидора / мудаки / хуесосы
+    return len(rest) <= 5 and all(c.isalpha() for c in rest)
+
+
 def _fuzzy_against_stems(
     word: str, stems: tuple[str, ...], skeletons: set[str]
 ) -> bool:
@@ -867,11 +892,8 @@ def _fuzzy_against_stems(
     w1 = re.sub(r"(.)\1+", r"\1", w)
 
     for stem in stems:
-        if stem in w or stem in w1:
-            # Короткие ярлыки (лох/чмо) внутри длинной строки — часто артефакт
-            # склейки: «написало хз» → «написалохз» → ложное «лох».
-            if len(stem) <= 3 and len(w1) > max(8, len(stem) + 2):
-                continue
+        # Никогда не ищем стем «внутри» слова (substring mid-word).
+        if _stem_is_word_prefix(w, stem) or _stem_is_word_prefix(w1, stem):
             return True
         # edit-distance только для стемов ≥6: иначе голик≈гомик, ВЕРТ≈черт
         if len(stem) >= 6 and len(w1) >= 5:
@@ -926,6 +948,19 @@ _FALSE_POSITIVE_TOKENS = frozenset(
         "водичке",
         "водичкой",
         "vodichka",
+        # «тоже неплохо» — похвала, не ярлык «лох»
+        "неплохо",
+        "неплохой",
+        "неплохая",
+        "неплохое",
+        "неплохие",
+        "неплохих",
+        "неплохим",
+        "плохо",
+        "плохой",
+        "плохая",
+        "плохое",
+        "плохие",
     }
 )
 
@@ -2871,14 +2906,11 @@ class Automod:
             # prune
             self._reports = [r for r in self._reports if now - float(r["ts"]) < 3600]
 
-        # Roll + vehicle. «!r 12 без ролла» — номер отряда своей команды,
-        # не ник. Кикаем тех из этого отряда, кто только что сел в технику.
+        # Roll + vehicle. «!r 12 без ролла» — всегда номер отряда своей команды,
+        # не ник (даже если в ростере есть игрок «5» / «[35hp]…»).
+        # Иначе ложный steam перекрывает squad-kick и пилот КАС уходит без кика.
         squad_num = (target_nick or "").strip()
-        if (
-            cls == "roll_vehicle"
-            and re.fullmatch(r"\d{1,2}", squad_num)
-            and not target_steam
-        ):
+        if cls == "roll_vehicle" and re.fullmatch(r"\d{1,2}", squad_num):
             self._maybe_roll_squad_kick(
                 reporter_steam=by_steam or "",
                 squad_id=squad_num,
