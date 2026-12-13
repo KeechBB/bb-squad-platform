@@ -36,6 +36,8 @@ export async function POST(req: Request) {
 
   const body = (await req.json().catch(() => null)) as {
     action?: string;
+    idA?: string;
+    idB?: string;
     nick?: string;
     steamId?: string | null;
     theoryYmd?: string;
@@ -44,6 +46,51 @@ export async function POST(req: Request) {
     status?: KeechLessonStatus;
     comment?: string;
   } | null;
+
+  /** Обмен слотами: два человека меняются датой/часом теории. */
+  if (body?.action === "swap") {
+    const idA = String(body.idA || "").trim();
+    const idB = String(body.idB || "").trim();
+    if (!idA || !idB || idA === idB) {
+      return NextResponse.json({ error: "bad_payload" }, { status: 400 });
+    }
+    try {
+      const [lessonA, lessonB] = await prisma.$transaction(async (tx) => {
+        const a = await tx.keechLesson.findUnique({ where: { id: idA } });
+        const b = await tx.keechLesson.findUnique({ where: { id: idB } });
+        if (!a || !b) throw new Error("not_found");
+        if (a.theoryYmd === b.theoryYmd && a.theoryHour === b.theoryHour) {
+          return [a, b] as const;
+        }
+        const aYmd = a.theoryYmd;
+        const aHour = a.theoryHour;
+        const bYmd = b.theoryYmd;
+        const bHour = b.theoryHour;
+        // Уникальный ключ nick+ymd+hour — паркуем A на временный слот.
+        await tx.keechLesson.update({
+          where: { id: a.id },
+          data: { theoryYmd: "1970-01-01", theoryHour: -1 },
+        });
+        const updatedB = await tx.keechLesson.update({
+          where: { id: b.id },
+          data: { theoryYmd: aYmd, theoryHour: aHour },
+        });
+        const updatedA = await tx.keechLesson.update({
+          where: { id: a.id },
+          data: { theoryYmd: bYmd, theoryHour: bHour },
+        });
+        return [updatedA, updatedB] as const;
+      });
+      return NextResponse.json({
+        ok: true,
+        lessons: [toDto(lessonA), toDto(lessonB)],
+      });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "swap_failed";
+      const status = msg === "not_found" ? 404 : 400;
+      return NextResponse.json({ error: msg }, { status });
+    }
+  }
 
   // Seed from schedule file (once / upsert).
   if (body?.action === "seed") {

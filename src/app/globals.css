@@ -36438,3 +36438,63 @@ body:has(.faction-page--nora) .shell {
     font-size: 0.86rem;
   }
 }
+
+.lessons-swap-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 18px;
+  margin: 0 0 14px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  border: 1px solid rgba(250, 204, 21, 0.4);
+  background:
+    radial-gradient(ellipse 80% 70% at 0% 50%, rgba(250, 204, 21, 0.12), transparent 55%),
+    rgba(18, 12, 28, 0.88);
+}
+.lessons-swap-bar p {
+  margin: 0;
+  font-size: 0.92rem;
+  color: #f8fafc;
+  line-height: 1.4;
+}
+.lessons-swap-meta {
+  color: rgba(253, 230, 138, 0.75);
+  font-size: 0.85rem;
+}
+.lessons-swap-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.lessons-swap-hint {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px dashed rgba(250, 204, 21, 0.35);
+  background: rgba(18, 12, 28, 0.55);
+  color: rgba(226, 232, 240, 0.85);
+  font-size: 0.9rem;
+}
+.lessons-pick-col {
+  width: 3.2rem;
+}
+.lessons-pick {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.lessons-pick input {
+  width: 1.05rem;
+  height: 1.05rem;
+  accent-color: #eab308;
+  cursor: pointer;
+}
+.lessons-table tbody tr.is-swap-picked {
+  background: rgba(250, 204, 21, 0.1);
+}
+.lessons-table tbody tr.is-swap-picked:hover {
+  background: rgba(250, 204, 21, 0.14);
+}

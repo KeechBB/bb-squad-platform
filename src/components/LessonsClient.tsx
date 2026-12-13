@@ -31,6 +31,7 @@ export function LessonsClient({ initialLessons, canEdit }: Props) {
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
+  const [swapIds, setSwapIds] = useState<string[]>([]);
 
   useEffect(() => setMounted(true), []);
 
@@ -71,6 +72,14 @@ export function LessonsClient({ initialLessons, canEdit }: Props) {
     return sorted;
   }, [lessons, q, sortKey, sortDir]);
 
+  const swapPair = useMemo(() => {
+    if (swapIds.length !== 2) return null;
+    const a = lessons.find((l) => l.id === swapIds[0]);
+    const b = lessons.find((l) => l.id === swapIds[1]);
+    if (!a || !b) return null;
+    return { a, b };
+  }, [lessons, swapIds]);
+
   const toggleSort = (key: SortKey) => {
     if (sortKey === key) {
       setSortDir((d) => (d === "asc" ? "desc" : "asc"));
@@ -78,6 +87,14 @@ export function LessonsClient({ initialLessons, canEdit }: Props) {
       setSortKey(key);
       setSortDir("asc");
     }
+  };
+
+  const toggleSwapPick = (id: string) => {
+    setSwapIds((prev) => {
+      if (prev.includes(id)) return prev.filter((x) => x !== id);
+      if (prev.length >= 2) return [prev[1], id];
+      return [...prev, id];
+    });
   };
 
   const patchLesson = useCallback(
@@ -119,6 +136,35 @@ export function LessonsClient({ initialLessons, canEdit }: Props) {
     if (updated) setModalId(null);
   };
 
+  const doSwap = async () => {
+    if (!canEdit || swapIds.length !== 2) return;
+    setSaving(true);
+    setErr(null);
+    try {
+      const res = await fetch("/api/lessons", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "swap",
+          idA: swapIds[0],
+          idB: swapIds[1],
+        }),
+      });
+      if (!res.ok) {
+        const j = (await res.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(j?.error || `swap ${res.status}`);
+      }
+      const data = (await res.json()) as { lessons: KeechLessonDto[] };
+      const byId = new Map(data.lessons.map((l) => [l.id, l]));
+      setLessons((prev) => prev.map((l) => byId.get(l.id) || l));
+      setSwapIds([]);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "ошибка обмена");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const openComment = (row: KeechLessonDto) => {
     setDraftComment(row.comment || "");
     setModalId(row.id);
@@ -126,6 +172,8 @@ export function LessonsClient({ initialLessons, canEdit }: Props) {
 
   const sortMark = (key: SortKey) =>
     sortKey === key ? (sortDir === "asc" ? " ↑" : " ↓") : "";
+
+  const colSpan = canEdit ? 6 : 4;
 
   return (
     <div className="lessons-page">
@@ -135,6 +183,9 @@ export function LessonsClient({ initialLessons, canEdit }: Props) {
           <h1>График занятий с Кичом</h1>
           <p className="lessons-sub">
             Ник, дата теории, явка и комментарии. Фильтр по нику или Steam ID.
+            {canEdit
+              ? " Отметь двух человек галочками и нажми «Поменять местами» — они обменяются датой теории."
+              : ""}
           </p>
         </div>
         <div className="lessons-tools">
@@ -154,12 +205,51 @@ export function LessonsClient({ initialLessons, canEdit }: Props) {
         </div>
       </header>
 
+      {canEdit && swapPair ? (
+        <div className="lessons-swap-bar">
+          <p>
+            Обмен: <strong>{swapPair.a.nick}</strong>{" "}
+            <span className="lessons-swap-meta">({swapPair.a.theoryLabel})</span>
+            {" ↔ "}
+            <strong>{swapPair.b.nick}</strong>{" "}
+            <span className="lessons-swap-meta">({swapPair.b.theoryLabel})</span>
+          </p>
+          <div className="lessons-swap-actions">
+            <button
+              type="button"
+              className="lessons-btn-ghost"
+              disabled={saving}
+              onClick={() => setSwapIds([])}
+            >
+              Сбросить
+            </button>
+            <button
+              type="button"
+              className="lessons-btn-save"
+              disabled={saving}
+              onClick={() => void doSwap()}
+            >
+              {saving ? "Меняю…" : "Поменять местами"}
+            </button>
+          </div>
+        </div>
+      ) : canEdit && swapIds.length === 1 ? (
+        <p className="lessons-swap-hint">
+          Выбран{" "}
+          <strong>
+            {lessons.find((l) => l.id === swapIds[0])?.nick || "…"}
+          </strong>
+          — отметь второго для обмена слотами.
+        </p>
+      ) : null}
+
       {err ? <p className="lessons-err">{err}</p> : null}
 
       <div className="lessons-table-wrap">
         <table className="lessons-table">
           <thead>
             <tr>
+              {canEdit ? <th className="lessons-pick-col">обмен</th> : null}
               <th>
                 <button type="button" onClick={() => toggleSort("nick")}>
                   Ник{sortMark("nick")}
@@ -188,79 +278,100 @@ export function LessonsClient({ initialLessons, canEdit }: Props) {
           <tbody>
             {filtered.length === 0 ? (
               <tr>
-                <td colSpan={canEdit ? 5 : 4} className="lessons-empty">
+                <td colSpan={colSpan} className="lessons-empty">
                   Ничего не найдено
                 </td>
               </tr>
             ) : (
-              filtered.map((row) => (
-                <tr key={row.id}>
-                  <td>
-                    <span className="lessons-nick">{row.nick}</span>
-                    {row.faction ? (
-                      <span className="lessons-faction">{row.faction}</span>
-                    ) : null}
-                  </td>
-                  <td>
-                    <span className="lessons-date">{row.theoryLabel}</span>
-                  </td>
-                  <td>
+              filtered.map((row) => {
+                const picked = swapIds.includes(row.id);
+                return (
+                  <tr
+                    key={row.id}
+                    className={picked ? "is-swap-picked" : undefined}
+                  >
                     {canEdit ? (
-                      <div className="lessons-status-edit">
-                        <button
-                          type="button"
-                          className={`lessons-status-btn${
-                            row.status === "PRESENT" ? " is-on" : ""
-                          }`}
-                          disabled={saving}
-                          onClick={() => void setStatus(row.id, "PRESENT")}
+                      <td className="lessons-pick-col">
+                        <label className="lessons-pick">
+                          <input
+                            type="checkbox"
+                            checked={picked}
+                            disabled={saving}
+                            onChange={() => toggleSwapPick(row.id)}
+                            aria-label={`Выбрать ${row.nick} для обмена`}
+                          />
+                        </label>
+                      </td>
+                    ) : null}
+                    <td>
+                      <span className="lessons-nick">{row.nick}</span>
+                      {row.faction ? (
+                        <span className="lessons-faction">{row.faction}</span>
+                      ) : null}
+                    </td>
+                    <td>
+                      <span className="lessons-date">{row.theoryLabel}</span>
+                    </td>
+                    <td>
+                      {canEdit ? (
+                        <div className="lessons-status-edit">
+                          <button
+                            type="button"
+                            className={`lessons-status-btn${
+                              row.status === "PRESENT" ? " is-on" : ""
+                            }`}
+                            disabled={saving}
+                            onClick={() => void setStatus(row.id, "PRESENT")}
+                          >
+                            был
+                          </button>
+                          <button
+                            type="button"
+                            className={`lessons-status-btn is-absent-btn${
+                              row.status === "ABSENT" ? " is-on" : ""
+                            }`}
+                            disabled={saving}
+                            onClick={() => void setStatus(row.id, "ABSENT")}
+                          >
+                            не был
+                          </button>
+                          {row.status === "PENDING" ? (
+                            <span className="lessons-status is-pending">
+                              ожидает
+                            </span>
+                          ) : null}
+                        </div>
+                      ) : (
+                        <span
+                          className={`lessons-status ${statusClass(row.status)}`}
                         >
-                          был
-                        </button>
-                        <button
-                          type="button"
-                          className={`lessons-status-btn is-absent-btn${
-                            row.status === "ABSENT" ? " is-on" : ""
-                          }`}
-                          disabled={saving}
-                          onClick={() => void setStatus(row.id, "ABSENT")}
-                        >
-                          не был
-                        </button>
-                        {row.status === "PENDING" ? (
-                          <span className="lessons-status is-pending">ожидает</span>
-                        ) : null}
-                      </div>
-                    ) : (
-                      <span
-                        className={`lessons-status ${statusClass(row.status)}`}
+                          {row.statusLabel}
+                        </span>
+                      )}
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className={`lessons-comment-btn${
+                          row.comment ? " has-text" : ""
+                        }`}
+                        onClick={() => openComment(row)}
                       >
-                        {row.statusLabel}
-                      </span>
-                    )}
-                  </td>
-                  <td>
-                    <button
-                      type="button"
-                      className={`lessons-comment-btn${
-                        row.comment ? " has-text" : ""
-                      }`}
-                      onClick={() => openComment(row)}
-                    >
-                      {row.comment
-                        ? row.comment.length > 42
-                          ? `${row.comment.slice(0, 42)}…`
-                          : row.comment
-                        : canEdit
-                          ? "написать"
-                          : "открыть"}
-                    </button>
-                  </td>
-                  {canEdit ? (
-                    <td className="lessons-sid">{row.steamId || "—"}</td>
-                  ) : null}
-                </tr>
-              ))
+                        {row.comment
+                          ? row.comment.length > 42
+                            ? `${row.comment.slice(0, 42)}…`
+                            : row.comment
+                          : canEdit
+                            ? "написать"
+                            : "открыть"}
+                      </button>
+                    </td>
+                    {canEdit ? (
+                      <td className="lessons-sid">{row.steamId || "—"}</td>
+                    ) : null}
+                  </tr>
+                );
+              })
             )}
           </tbody>
         </table>
