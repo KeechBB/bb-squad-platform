@@ -1074,16 +1074,17 @@ class Collector:
             ended = ended.replace("+00:00", "Z")
             if ended.endswith(".000Z"):
                 ended = ended[:-5] + "Z"
-            keys.add(
-                "|".join(
-                    [
-                        ended[:19],  # YYYY-MM-DDTHH:MM:SS
-                        str(m.get("mapName") or ""),
-                        str(int(m.get("score1") or 0)),
-                        str(int(m.get("score2") or 0)),
-                    ]
-                )
-            )
+            server = str(m.get("serverKey") or "TPUB1")
+            base = [
+                ended[:19],  # YYYY-MM-DDTHH:MM:SS
+                str(m.get("mapName") or ""),
+                str(int(m.get("score1") or 0)),
+                str(int(m.get("score2") or 0)),
+            ]
+            # Always key by server — PB1/PB2 can share map/score/time.
+            keys.add("|".join([*base, server]))
+            # Legacy keys (no server) kept only for pre-TPUB2 history rows.
+            keys.add("|".join(base))
         return keys
 
     def _match_events_from_wonlost_text(
@@ -1222,21 +1223,22 @@ class Collector:
                 events = self._match_events_from_wonlost_text(text, server_key)
                 for ev in events:
                     ended = str(ev.get("at") or "").replace("+00:00", "Z")[:19]
+                    sk = str(ev.get("serverKey") or server_key)
                     k = "|".join(
                         [
                             ended,
                             str(ev.get("mapName") or ""),
                             str(int(ev.get("score1") or 0)),
                             str(int(ev.get("score2") or 0)),
-                            str(ev.get("serverKey") or server_key),
+                            sk,
                         ]
                     )
-                    # history cache keys are without server — keep both checks
-                    k_legacy = "|".join(k.split("|")[:4])
-                    if k_legacy in known or k in known:
+                    # Dedup only by server-aware key. Legacy no-server keys must
+                    # NOT hide TPUB2 matches that collide with TPUB1 on map/score.
+                    if k in known:
                         continue
                     missing.append(ev)
-                    known.add(k_legacy)
+                    known.add(k)
             if not missing:
                 return 0
             _safe_print(
