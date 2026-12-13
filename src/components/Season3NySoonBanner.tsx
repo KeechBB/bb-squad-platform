@@ -2,7 +2,8 @@
 
 import { BP_NY_SCHEDULE } from "@/lib/battlePassSchedule";
 
-const SNOWFLAKES = Array.from({ length: 18 }, (_, i) => i);
+const SNOWFLAKES = Array.from({ length: 22 }, (_, i) => i);
+const ORNAMENTS = ["🎁", "⭐", "🔔", "❄️", "🍬", "✨"];
 
 /** Праздничный тизер Season 3 · Happy New Year (BP / паблик / моя команда). */
 export function Season3NySoonBanner({
@@ -16,12 +17,24 @@ export function Season3NySoonBanner({
       aria-label="Анонс Season 3 Happy New Year"
     >
       <div className="bp-ny-soon-garland" aria-hidden>
-        {Array.from({ length: 14 }, (_, i) => (
+        {Array.from({ length: 18 }, (_, i) => (
           <span
             key={i}
             className={`bp-ny-soon-bulb is-c${(i % 5) + 1}`}
             style={{ animationDelay: `${(i % 7) * 0.18}s` }}
           />
+        ))}
+      </div>
+
+      <div className="bp-ny-soon-ornaments" aria-hidden>
+        {ORNAMENTS.map((glyph, i) => (
+          <span
+            key={`${glyph}-${i}`}
+            className={`bp-ny-soon-ornament is-o${i + 1}`}
+            style={{ animationDelay: `${i * 0.4}s` }}
+          >
+            {glyph}
+          </span>
         ))}
       </div>
 
@@ -54,7 +67,21 @@ export function Season3NySoonBanner({
             Новый год · Фруктовый Сад · {BP_NY_SCHEDULE.startLabel} —{" "}
             {BP_NY_SCHEDULE.endLabel}
           </p>
+          <p className="bp-ny-soon-start">
+            Battle Pass стартует с {BP_NY_SCHEDULE.startTimeLabel}{" "}
+            {BP_NY_SCHEDULE.startShort}
+          </p>
         </div>
+      </div>
+
+      <div className="bp-ny-soon-garland bp-ny-soon-garland-bottom" aria-hidden>
+        {Array.from({ length: 16 }, (_, i) => (
+          <span
+            key={`b-${i}`}
+            className={`bp-ny-soon-bulb is-c${((i + 2) % 5) + 1}`}
+            style={{ animationDelay: `${(i % 7) * 0.18}s` }}
+          />
+        ))}
       </div>
     </section>
   );

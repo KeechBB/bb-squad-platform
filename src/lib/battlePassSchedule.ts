@@ -47,17 +47,19 @@ export const BP_S2_END_MS = Date.parse("2026-12-01T00:00:00+03:00");
 export const BP_S2_S3_INTERMISSION = {
   startMs: BP_S2_END_MS,
   /** exclusive — плановый старт New Year BP (пока держим тизер и после) */
-  endMs: Date.parse("2026-12-14T00:00:00+03:00"),
+  endMs: Date.parse("2026-12-14T10:00:00+03:00"),
   title: "Battle Pass",
   eyebrow: "Сезон завершён",
   headline: "Halloween · итоги",
   body: "Подсчёт Season 2 остановлен. Ниже — финальный топ-10 и превью следующего сезона.",
   waitLabel: "Скоро · Season 3 · Новый год",
-  windowLabel: "01.12.2026 — 13.12.2026",
+  windowLabel: "01.12.2026 — 14.12.2026 10:00",
 } as const;
 
 export const BP_NY_SCHEDULE = {
   startLabel: "14.12.2026",
+  startShort: "14.12",
+  startTimeLabel: "10:00 МСК",
   endLabel: "10.01.2027",
   title: "Battle Pass Season 3",
   subtitle: "Новый год · Фруктовый Сад",
