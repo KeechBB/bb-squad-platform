@@ -1,52 +1,28 @@
 "use client";
 
-import Link from "next/link";
-import type { BpPlayerProgress } from "@/lib/battlePass";
 import { CanvasScaleStage } from "@/components/CanvasScaleStage";
 import { Season3NySoonBanner } from "@/components/Season3NySoonBanner";
 import {
   BP_NY_SCHEDULE,
   BP_S2_S3_INTERMISSION,
-  BP_S2_SCHEDULE,
 } from "@/lib/battlePassSchedule";
-import {
-  normalizeProfileNickStyle,
-  profileNickStyleCssClass,
-} from "@/lib/profileNickStyles";
 
 type Props = {
-  selfNick: string;
-  top10: BpPlayerProgress[];
+  selfNick?: string;
+  top10?: unknown;
   /** Пометка, что это скрытое превью «как в 00:00 01.12» */
   previewNote?: string;
 };
 
-function podiumClass(place: number) {
-  if (place === 1) return "is-podium is-gold";
-  if (place === 2) return "is-podium is-silver";
-  if (place === 3) return "is-podium is-bronze";
-  if (place >= 4 && place <= 10) return `is-place-${place}`;
-  return "";
-}
-
-/** Раскладка 01.12: финальный топ-10 Season 2 + тизер New Year BP. */
-export function BattlePassNyIntermission({
-  selfNick,
-  top10,
-  previewNote,
-}: Props) {
-  const slots: Array<BpPlayerProgress | null> = Array.from(
-    { length: 10 },
-    (_, i) => top10[i] || null
-  );
-
+/** Раскладка между сезонами: только арт Season 3 + нижний анонс (топ S2 скрыт). */
+export function BattlePassNyIntermission({ previewNote }: Props) {
   return (
     <CanvasScaleStage contentWidth="full" className="is-bp">
-      <main className="bp-page bp-ny-intermission">
+      <main className="bp-page bp-ny-intermission is-teaser-only">
         <header className="bp-ny-hero">
           <div className="bp-ny-hero-text">
             <p className="bp-ny-eyebrow">{BP_S2_S3_INTERMISSION.eyebrow}</p>
-            <h1 className="bp-ny-title">{BP_S2_SCHEDULE.title}</h1>
+            <h1 className="bp-ny-title">{BP_NY_SCHEDULE.title}</h1>
             <p className="bp-ny-headline">{BP_S2_S3_INTERMISSION.headline}</p>
             <p className="bp-ny-body">{BP_S2_S3_INTERMISSION.body}</p>
           </div>
@@ -54,7 +30,8 @@ export function BattlePassNyIntermission({
             <p className="bp-ny-frozen">Подсчёт остановлен</p>
             <p className="bp-ny-frozen-when">01.12.2026 · 00:00 МСК</p>
             <p className="bp-ny-s2-dates">
-              {BP_S2_SCHEDULE.startLabel} — {BP_S2_SCHEDULE.endLabel}
+              Season 3 · {BP_NY_SCHEDULE.startTimeLabel}{" "}
+              {BP_NY_SCHEDULE.startShort} — {BP_NY_SCHEDULE.endLabel}
             </p>
           </div>
         </header>
@@ -65,102 +42,7 @@ export function BattlePassNyIntermission({
           </p>
         ) : null}
 
-        <div className="bp-ny-stage">
-          <section className="bp-ny-board" aria-label="Финальный топ-10">
-            <h2>Топ-10 прохождения</h2>
-            <p className="bp-ny-board-sub">
-              Финальный рейтинг Season 2 · максимум 10 мест
-            </p>
-            <ol className="bp-board-list bp-ny-board-list">
-              {slots.map((row, i) => {
-                const place = i + 1;
-                if (!row) {
-                  return (
-                    <li
-                      key={`empty-${place}`}
-                      className="bp-board-row bp-ny-board-row is-empty-slot"
-                      aria-label={`Место ${place} — пусто`}
-                    >
-                      <span className="bp-board-rank" aria-hidden>
-                        {place <= 3 ? (
-                          <span
-                            className={`home-podium-medal place-${place} is-ghost`}
-                          />
-                        ) : (
-                          place
-                        )}
-                      </span>
-                      <span className="bp-board-nick is-empty">—</span>
-                      <span className="bp-board-lvl">
-                        Ур. <b className="bp-board-lvl-num">—</b>
-                      </span>
-                      <span className="bp-board-score">
-                        <b>—/—</b>
-                      </span>
-                    </li>
-                  );
-                }
-                const me =
-                  selfNick.trim().toLowerCase() ===
-                  String(row.nick || "").trim().toLowerCase();
-                const nickStyle = normalizeProfileNickStyle(row.nickStyle);
-                const nickStyleClass = profileNickStyleCssClass(nickStyle);
-                const hasCustomNickStyle = Boolean(nickStyleClass);
-                return (
-                  <li
-                    key={row.nick}
-                    className={[
-                      "bp-board-row",
-                      "bp-ny-board-row",
-                      podiumClass(place),
-                      me ? "is-me" : "",
-                    ]
-                      .filter(Boolean)
-                      .join(" ")}
-                  >
-                    <span
-                      className={`bp-board-rank${
-                        place <= 3 ? " is-medal" : ""
-                      }`}
-                      aria-label={`${place} место`}
-                    >
-                      {place <= 3 ? (
-                        <span className={`home-podium-medal place-${place}`} />
-                      ) : (
-                        place
-                      )}
-                    </span>
-                    <Link
-                      className={`bp-board-nick${
-                        hasCustomNickStyle ? " has-custom-nick-style" : ""
-                      }`}
-                      href={`/players/${encodeURIComponent(row.nick)}`}
-                      title={row.nick}
-                    >
-                      <span
-                        className={`bp-board-nick-label public-rating-nick-label${
-                          nickStyleClass ? ` ${nickStyleClass}` : ""
-                        }`}
-                        data-text={hasCustomNickStyle ? row.nick : undefined}
-                      >
-                        {row.nick}
-                      </span>
-                    </Link>
-                    <span className="bp-board-lvl">
-                      Ур.{" "}
-                      <b className="bp-board-lvl-num">{row.currentLevel}</b>
-                    </span>
-                    <span className="bp-board-score">
-                      <b>
-                        {row.current}/{row.target}
-                      </b>
-                    </span>
-                  </li>
-                );
-              })}
-            </ol>
-          </section>
-
+        <div className="bp-ny-stage is-teaser-only">
           <aside className="bp-ny-teaser" aria-label="Превью следующего сезона">
             <div className="bp-ny-teaser-frame">
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -177,7 +59,8 @@ export function BattlePassNyIntermission({
                 <h2 className="bp-ny-teaser-title">{BP_NY_SCHEDULE.title}</h2>
                 <p className="bp-ny-teaser-sub">{BP_NY_SCHEDULE.subtitle}</p>
                 <p className="bp-ny-teaser-dates">
-                  {BP_NY_SCHEDULE.startLabel} — {BP_NY_SCHEDULE.endLabel}
+                  Старт {BP_NY_SCHEDULE.startTimeLabel}{" "}
+                  {BP_NY_SCHEDULE.startShort} — {BP_NY_SCHEDULE.endLabel}
                 </p>
                 <p className="bp-ny-teaser-cta">
                   {BP_S2_S3_INTERMISSION.waitLabel}

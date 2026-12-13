@@ -51,7 +51,7 @@ export const BP_S2_S3_INTERMISSION = {
   title: "Battle Pass",
   eyebrow: "Сезон завершён",
   headline: "Halloween · итоги",
-  body: "Подсчёт Season 2 остановлен. Ниже — финальный топ-10 и превью следующего сезона.",
+  body: "Подсчёт Season 2 остановлен. Ниже — превью Season 3 и анонс старта.",
   waitLabel: "Скоро · Season 3 · Новый год",
   windowLabel: "01.12.2026 — 14.12.2026 10:00",
 } as const;

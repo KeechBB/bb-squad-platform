@@ -33792,6 +33792,18 @@ body:has(.faction-mgmt-denied-page) .site-footer {
   height: 100%;
 }
 
+.bp-ny-stage.is-teaser-only {
+  grid-template-columns: 1fr;
+}
+
+.bp-page.bp-ny-intermission.is-teaser-only .bp-ny-teaser {
+  min-height: min(58vh, 520px);
+}
+
+.bp-page.bp-ny-intermission.is-teaser-only .bp-ny-board {
+  display: none !important;
+}
+
 .bp-ny-board {
   display: flex;
   flex-direction: column;
