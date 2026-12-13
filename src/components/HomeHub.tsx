@@ -18,6 +18,8 @@ type Props = {
   eventDayLoggedIn: boolean;
 };
 
+const HUB_SNOW = Array.from({ length: 28 }, (_, i) => i);
+
 export function HomeHub({
   showCw,
   cwCards,
@@ -29,6 +31,23 @@ export function HomeHub({
 }: Props) {
   return (
     <div className="home-hub" aria-label="Разделы платформы">
+      <div className="home-hub-snow" aria-hidden="true">
+        {HUB_SNOW.map((i) => (
+          <span
+            key={i}
+            className="home-hub-flake"
+            style={{
+              left: `${2 + ((i * 17) % 96)}%`,
+              animationDelay: `${(i % 11) * 0.35}s`,
+              animationDuration: `${5.2 + (i % 6) * 0.85}s`,
+              fontSize: `${0.45 + (i % 4) * 0.18}rem`,
+              opacity: 0.35 + (i % 5) * 0.1,
+            }}
+          >
+            ❅
+          </span>
+        ))}
+      </div>
       <header className="mobile-hub-heading">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/blackberry.png" alt="" width={64} height={64} />

@@ -36498,3 +36498,30 @@ body:has(.faction-page--nora) .shell {
 .lessons-table tbody tr.is-swap-picked:hover {
   background: rgba(250, 204, 21, 0.14);
 }
+
+/* Full-hub winter snow overlay (pointer-events none — clicks stay on CW/tiles) */
+.home-hub-snow {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+  overflow: hidden;
+}
+.home-hub-flake {
+  position: absolute;
+  top: -12%;
+  color: rgba(240, 249, 255, 0.9);
+  text-shadow: 0 0 8px rgba(186, 230, 253, 0.55);
+  animation-name: home-hub-snow-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+@keyframes home-hub-snow-fall {
+  0% { transform: translate3d(0, -10%, 0) rotate(0deg); opacity: 0; }
+  10% { opacity: 0.85; }
+  100% { transform: translate3d(14px, 118vh, 0) rotate(200deg); opacity: 0.08; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-hub-flake { animation: none; opacity: 0.35; top: 8%; }
+}
