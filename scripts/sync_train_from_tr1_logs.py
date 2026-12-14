@@ -624,6 +624,8 @@ def agg_players(
     a, b = [], []
     unknown = 0
     for k, s in stats.items():
+        # Invariant: every kill was a knock (give-up / one-shot / missing Wound).
+        s["nok"] = max(int(s.get("nok") or 0), int(s.get("kills") or 0))
         s["dmg"] = int(round(s["dmg"]))
         team = s.pop("team", None)
         # Only known sides — never dump unknowns into A (that made Iran GFI
@@ -1411,8 +1413,12 @@ def rebuild_players_doc_from_log(
             str(row.get("factionB") or "B"): "2",
         }
     teams = R.teams_in_window(idx, start, end, faction_to_team)
-    dies, _ = R.dies_in_window(idx, start, end, steam, aliases)
-    wounds = R.wounds_in_window(idx, start, end, steam, aliases)
+    dies, die_noks = R.dies_in_window(idx, start, end, steam, aliases)
+    wounds = R.noks_covering_kills(
+        R.wounds_in_window(idx, start, end, steam, aliases),
+        dies,
+        die_noks,
+    )
     revives = R.revives_in_window(idx, start, end)
     disp = {R.canon_key(n, aliases): n for n in steam.values()}
     prepare_angel_split_roster(
@@ -2008,8 +2014,12 @@ def main() -> int:
         steam = dict(idx.get("steam_to_nick") or {})
         faction_to_team = m.get("factionToTeam") or {}
         teams = R.teams_in_window(idx, start, end, faction_to_team)
-        dies, _ = R.dies_in_window(idx, start, end, steam, aliases)
-        wounds = R.wounds_in_window(idx, start, end, steam, aliases)
+        dies, die_noks = R.dies_in_window(idx, start, end, steam, aliases)
+        wounds = R.noks_covering_kills(
+            R.wounds_in_window(idx, start, end, steam, aliases),
+            dies,
+            die_noks,
+        )
         revives = R.revives_in_window(idx, start, end)
         disp = {R.canon_key(n, aliases): n for n in steam.values()}
         prepare_angel_split_roster(
@@ -2267,6 +2277,13 @@ def main() -> int:
         publish_live_mirrors()
     if added or cw_new:
         _kick_growth_ladders()
+    # Battle Pass S3: TR1–TR5 в тот же зачёт, что PB1/PB2.
+    try:
+        import build_battle_pass as BP  # noqa: WPS433
+
+        BP.sync_cutover_only()
+    except Exception as e:
+        print(f"BP train feed skip: {e}", flush=True)
     return 0
 
 

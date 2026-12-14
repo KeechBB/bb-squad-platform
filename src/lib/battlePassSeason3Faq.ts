@@ -74,7 +74,7 @@ export function buildS3LevelFaq(
     `Прогресс: ${opts.progressCurrent}/${opts.progressTarget} ${level.unit}`,
     statusLine,
     rewardLine,
-    "Где играть: PB1 и PB2 (зачёт живой). TR1–TR5 — в продукте; feed в скорер подключаем отдельно. Матч ≥80%. SEED не считается.",
+    "Где играть: PB1, PB2 и TR1–TR5. Матч ≥80% времени в раунде. SEED / Jensen не считаются.",
   ];
 
   const how = [...howCounted(level), ...nuancesFor(level)];

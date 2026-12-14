@@ -58,7 +58,7 @@ export const HOME_HUB_TILES: HomeHubTile[] = [
     label: "BATTLE PASS",
     image: "/home-hub/battle-pass.png",
     href: "/battle-pass",
-    /** Season 3 live — PB1/PB2 в зачёте; TR1–TR5 feed подключаем отдельно. */
+    /** Season 3 live — PB1/PB2 + TR1–TR5 в зачёте. */
     stub: false,
   },
   {

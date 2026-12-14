@@ -39,27 +39,27 @@ export const BP_S2_SCHEDULE = {
 /**
  * S2 закрыт с 01.12.2026 00:00 MSK.
  * На /battle-pass — финальный топ-10 + тизер New Year BP.
- * New Year Season 3 старт: 14.12.2026 — 10.01.2027 (пока тизер).
+ * New Year Season 3 старт: 14.12.2026 16:00 — 10.01.2027.
  * Превью той же раскладки: /battle-pass/ny-preview (только Keech).
  */
 export const BP_S2_END_MS = Date.parse("2026-12-01T00:00:00+03:00");
 
 export const BP_S2_S3_INTERMISSION = {
   startMs: BP_S2_END_MS,
-  /** exclusive — плановый старт New Year BP (пока держим тизер и после) */
-  endMs: Date.parse("2026-12-14T10:00:00+03:00"),
+  /** exclusive — старт New Year BP */
+  endMs: Date.parse("2026-12-14T16:00:00+03:00"),
   title: "Battle Pass",
   eyebrow: "Сезон завершён",
   headline: "Halloween · итоги",
   body: "Подсчёт Season 2 остановлен. Ниже — превью Season 3 и анонс старта.",
   waitLabel: "Скоро · Season 3 · Новый год",
-  windowLabel: "01.12.2026 — 14.12.2026 10:00",
+  windowLabel: "01.12.2026 — 14.12.2026 16:00",
 } as const;
 
 export const BP_NY_SCHEDULE = {
   startLabel: "14.12.2026",
   startShort: "14.12",
-  startTimeLabel: "10:00 МСК",
+  startTimeLabel: "16:00 МСК",
   endLabel: "10.01.2027",
   title: "Battle Pass Season 3",
   subtitle: "Новый год · Фруктовый Сад",
@@ -89,7 +89,7 @@ export function isBattlePassNyLive(now: Date = new Date()): boolean {
   return now.getTime() >= BP_S2_S3_INTERMISSION.endMs;
 }
 
-/** Season 3 открыт для всех на /battle-pass (скоринг PB1/PB2). */
+/** Season 3 открыт для всех на /battle-pass (скоринг PB1/PB2 + TR1–TR5). */
 export function isBattlePassSeason3Open(now: Date = new Date()): boolean {
   return isBattlePassNyLive(now);
 }

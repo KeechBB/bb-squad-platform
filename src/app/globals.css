@@ -10260,6 +10260,191 @@ body:has(.home-page) {
 }
 
 /* Halloween BP teaser — home slot during S1→S2 intermission */
+.home-bp-ny {
+  flex: 0 0 auto;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(120px, 180px) minmax(0, 1fr);
+  gap: 12px 18px;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  margin-top: 10px;
+  padding: 18px 18px 16px 14px;
+  border-radius: 18px;
+  border: 1px solid rgba(253, 230, 138, 0.42);
+  background:
+    radial-gradient(ellipse 70% 80% at 8% 20%, rgba(254, 249, 195, 0.16), transparent 55%),
+    radial-gradient(ellipse 55% 70% at 95% 90%, rgba(56, 189, 248, 0.14), transparent 58%),
+    radial-gradient(ellipse 40% 50% at 55% 0%, rgba(34, 197, 94, 0.12), transparent 55%),
+    linear-gradient(155deg, rgba(10, 18, 28, 0.96) 0%, rgba(16, 32, 28, 0.92) 48%, rgba(8, 12, 18, 0.97) 100%);
+  box-shadow:
+    0 0 0 1px rgba(245, 197, 24, 0.12),
+    0 16px 40px rgba(0, 0, 0, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  text-decoration: none;
+  color: #f8fafc;
+  transition:
+    border-color 0.18s ease,
+    box-shadow 0.18s ease,
+    transform 0.18s ease;
+}
+.home-bp-ny:hover {
+  border-color: rgba(253, 224, 71, 0.72);
+  box-shadow:
+    0 0 0 1px rgba(250, 204, 21, 0.22),
+    0 20px 48px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transform: translateY(-1px);
+}
+.home-bp-ny:focus-visible {
+  outline: 2px solid #fde047;
+  outline-offset: 3px;
+}
+.home-bp-ny-garland {
+  position: absolute;
+  top: 8px;
+  left: 14px;
+  right: 14px;
+  z-index: 3;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 2px;
+  height: 10px;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      transparent 0 10px,
+      rgba(34, 197, 94, 0.45) 10px 12px
+    );
+  background-position: center 4px;
+  background-size: 100% 2px;
+  background-repeat: no-repeat;
+}
+.home-bp-ny-bulb {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  box-shadow: 0 0 8px currentColor;
+  animation: home-event-bulb-twinkle 1.4s ease-in-out infinite;
+}
+.home-bp-ny-bulb.is-c1 { color: #f87171; background: #f87171; }
+.home-bp-ny-bulb.is-c2 { color: #fbbf24; background: #fbbf24; }
+.home-bp-ny-bulb.is-c3 { color: #4ade80; background: #4ade80; }
+.home-bp-ny-bulb.is-c4 { color: #60a5fa; background: #60a5fa; }
+.home-bp-ny-bulb.is-c5 { color: #f472b6; background: #f472b6; }
+.home-bp-ny-snow {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  overflow: hidden;
+}
+.home-bp-ny-flake {
+  position: absolute;
+  top: -10%;
+  color: rgba(248, 250, 252, 0.72);
+  animation-name: home-event-flake-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+.home-bp-ny-art {
+  position: relative;
+  z-index: 1;
+  margin-top: 10px;
+  border-radius: 12px;
+  overflow: hidden;
+  aspect-ratio: 16 / 10;
+  background: #0a0e14;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+.home-bp-ny-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 35%;
+  display: block;
+  transform: scale(1.04);
+  transition: transform 0.35s ease;
+}
+.home-bp-ny:hover .home-bp-ny-img {
+  transform: scale(1.08);
+}
+.home-bp-ny-art-veil {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, transparent 40%, rgba(8, 12, 18, 0.35) 100%),
+    linear-gradient(180deg, transparent 55%, rgba(8, 12, 18, 0.55) 100%);
+  pointer-events: none;
+}
+.home-bp-ny-body {
+  position: relative;
+  z-index: 1;
+  margin-top: 8px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.home-bp-ny-eyebrow {
+  margin: 0;
+  font-size: 0.72rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #86efac;
+  font-weight: 700;
+}
+.home-bp-ny-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(1.35rem, 2.4vw, 1.85rem);
+  letter-spacing: 0.02em;
+  color: #fffbeb;
+  text-shadow: 0 0 18px rgba(253, 224, 71, 0.25);
+  line-height: 1.15;
+}
+.home-bp-ny-meta {
+  margin: 2px 0 0;
+  font-size: 0.92rem;
+  line-height: 1.4;
+  color: #cbd5e1;
+}
+.home-bp-ny-meta strong {
+  color: #fde047;
+  font-weight: 750;
+}
+.home-bp-ny-cta {
+  margin: 8px 0 0;
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  letter-spacing: 0.06em;
+  color: #bbf7d0;
+  font-weight: 700;
+  transition: color 0.15s ease, letter-spacing 0.15s ease;
+}
+.home-bp-ny:hover .home-bp-ny-cta {
+  color: #fde047;
+  letter-spacing: 0.08em;
+}
+@media (max-width: 720px) {
+  .home-bp-ny {
+    grid-template-columns: 1fr;
+    padding: 16px 14px 14px;
+  }
+  .home-bp-ny-art {
+    max-height: 140px;
+  }
+  .home-bp-ny-title {
+    font-size: 1.35rem;
+  }
+}
+
 .home-bp-teaser {
   flex: 0 0 auto;
   display: grid;
@@ -24037,14 +24222,25 @@ body:has(.replay-page-stage) {
 }
 .bp-s2-board .bp-board-row {
   gap: 12px;
-  padding: 10px 12px;
+  padding: 0 12px;
   display: grid;
   grid-template-columns: 1.85rem minmax(0, 1fr) auto;
   align-items: center;
+  height: 48px;
+  min-height: 48px;
+  max-height: 48px;
+  box-sizing: border-box;
+  overflow: hidden;
 }
 .bp-page.bp-s2.is-ny3 .bp-s2-board .bp-board-row {
-  /* 1 место · 2 ник+шеврон · 3 ур. BP */
+  /* 1 место · 2 ник+нашивка · 3 ур. BP */
   grid-template-columns: 2rem minmax(0, 1fr) 4.2rem;
+}
+.bp-s2-board .bp-board-row.is-podium {
+  height: 48px;
+  min-height: 48px;
+  max-height: 48px;
+  padding: 0 12px;
 }
 .bp-s2-board .bp-board-row.is-empty-slot {
   opacity: 0.42;
@@ -24067,6 +24263,33 @@ body:has(.replay-page-stage) {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  height: 100%;
+  overflow: hidden;
+}
+.bp-s2-board-player .bp-board-nick {
+  flex: 1 1 auto;
+  min-width: 0;
+  order: 0;
+}
+.bp-s2-board-player .nick-patch-mark,
+.bp-s2-board-player .bp-s2-board-patch-mark {
+  flex: 0 0 auto;
+  order: 1;
+  width: 72px;
+  height: 22px;
+  max-height: 22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: hidden;
+}
+.bp-s2-board-player .nick-patch-mark .nick-patch-mark-art,
+.bp-s2-board-player .bp-s2-board-patch-mark .nick-patch-mark-art {
+  width: 72px;
+  height: 22px;
+  background-size: contain;
+  background-repeat: no-repeat;
+  background-position: left center;
 }
 .bp-s2-board .bp-board-nick {
   flex: 1 1 auto;

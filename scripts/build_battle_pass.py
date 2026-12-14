@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """
-Battle Pass Season 3 · New Year — прогресс по матчам паблика (PB1/TPUB1 + PB2/TPUB2).
+Battle Pass Season 3 · New Year — прогресс по PB1/TPUB1 + PB2/TPUB2 + TR1–TR5.
 
 Считает только матчи ПОСЛЕ cutoverAfterMatchId (со следующей карты после включения).
 Участники: User с profileComplete=true.
 «Сыграть матч»: ≥80% длительности в игре. SEED / Jensen — не в зачёт.
+TR: data/kv-cache/data/training/_auto_matches.json → те же BP-блоки, что паблик.
 S1 архив: data/public/battle-pass-s1.json
 S2 архив: data/public/battle-pass-s2.json
 
@@ -28,12 +29,12 @@ from pathlib import Path
 
 # S1 ends 31.10.2026 23:59:59 Moscow — archive only.
 # S2 Halloween: 04.11.2026 — 30.11.2026 (archived).
-# S3 New Year: 14.12.2026 10:00 — 10.01.2027.
+# S3 New Year: 14.12.2026 16:00 — 10.01.2027.
 MSK = timezone(timedelta(hours=3))
 S1_END = datetime(2026, 10, 31, 23, 59, 59, tzinfo=MSK)
 S2_START = datetime(2026, 11, 4, 0, 0, 0, tzinfo=MSK)
 S2_END = datetime(2026, 11, 30, 23, 59, 59, tzinfo=MSK)
-S3_START = datetime(2026, 12, 14, 10, 0, 0, tzinfo=MSK)
+S3_START = datetime(2026, 12, 14, 16, 0, 0, tzinfo=MSK)
 S3_END = datetime(2027, 1, 10, 23, 59, 59, tzinfo=MSK)
 
 HERE = Path(__file__).resolve().parent
@@ -50,6 +51,13 @@ OUT = Path(
 LEDGER = Path(
     os.environ.get("PUBLIC_RP_LEDGER")
     or (ROOT / "data" / "public" / "rp-ledger.json")
+)
+TRAIN_AUTO = Path(
+    os.environ.get("BP_TRAIN_AUTO")
+    or (ROOT / "data" / "kv-cache" / "data" / "training" / "_auto_matches.json")
+)
+TR_LOG_CACHE = Path(
+    os.environ.get("TR1_LOG_CACHE") or (HERE / "_tmp_tr1_logs_cache")
 )
 
 TIERS = Path(
@@ -366,7 +374,7 @@ def _match_id_dt(mid: str) -> datetime | None:
 
 
 def cutover_before_s3(ledger: dict) -> str:
-    """Last ledger match strictly before Season 3 start (14.12.2026 10:00 MSK).
+    """Last ledger match strictly before Season 3 start (14.12.2026 16:00 MSK).
 
     NEVER use ledger tip — that zeroes progress for already-played S3 matches.
     """
@@ -478,13 +486,18 @@ def ensure_cutover(state: dict, ledger: dict) -> dict:
         }
     want = cutover_before_s3(ledger)
     cur = str(state.get("cutoverAfterMatchId") or "").strip()
-    # Missing / stub → pin to S3 boundary. Allow force wipe for intentional reset.
+    # Missing / stub → pin to S3 boundary. BP_FORCE_WIPE always re-pins cutover.
     force = (os.environ.get("BP_FORCE_WIPE") or "").strip() in ("1", "true", "yes")
-    if (
+    if force:
+        state["cutoverAfterMatchId"] = want
+        print(
+            f"BP: FORCE cutoverAfterMatchId={want!r} (S3 starts {S3_START.isoformat()})",
+            flush=True,
+        )
+    elif (
         not cur
         or cur == "0"
         or (want and cur > want and not (state.get("scoredMatchIds") or []))
-        or (force and sid.startswith("ny3") and not (state.get("scoredMatchIds") or []))
     ):
         state["cutoverAfterMatchId"] = want
         print(
@@ -964,6 +977,15 @@ def apply_match_to_players(
     if not match_after_cutover(mid, cut):
         return 0
     played_at = _match_id_dt(mid)
+    if played_at is None:
+        raw_pa = block.get("playedAt") or block.get("start")
+        if raw_pa:
+            try:
+                played_at = datetime.fromisoformat(str(raw_pa).replace("Z", "+00:00"))
+                if played_at.tzinfo is None:
+                    played_at = played_at.replace(tzinfo=timezone.utc)
+            except Exception:
+                played_at = None
     if played_at is not None and played_at < S3_START:
         return 0
     if played_at is not None and played_at > S3_END:
@@ -1529,14 +1551,173 @@ def sync_cutover_only() -> dict:
         ledger = json.loads(LEDGER.read_text(encoding="utf-8"))
     state = ensure_cutover(load_state(), ledger)
     registered = load_registered()
+    aliases = load_alias_keys()
+    try:
+        apply_train_blocks(state, registered, aliases)
+    except Exception as e:
+        print(f"BP: train feed skipped: {type(e).__name__}: {e}", flush=True)
     state = finalize(state, registered)
     save_state(state)
     persist_season_rewards(state)
     return state
 
 
+def _parse_iso_dt(raw: object) -> datetime | None:
+    if raw is None:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+    except Exception:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def _train_bp_match_id(row: dict) -> str:
+    """Stable BP id for a TR auto-match (sortable, unique vs public)."""
+    start = _parse_iso_dt(row.get("start"))
+    sk = str(row.get("serverKey") or "TR1").strip().upper() or "TR1"
+    slug = re.sub(r"[^a-z0-9]+", "-", str(row.get("id") or "match").lower()).strip("-")
+    if start is None:
+        return f"tr-{sk.lower()}-{slug}"[:80]
+    local = start.astimezone(MSK)
+    return f"{local.strftime('%Y%m%d-%H%M')}-{slug}-{sk.lower()}"[:80]
+
+
+def _resolve_train_log(row: dict) -> Path | None:
+    raw = str(row.get("logPath") or "").strip()
+    if raw:
+        p = Path(raw)
+        if p.is_file():
+            return p
+    name = str(row.get("log") or "").strip()
+    if not name:
+        return None
+    for base in (
+        TR_LOG_CACHE,
+        HERE / "_tmp_tr1_logs_cache",
+        HERE / "_tmp_tr2_logs_cache",
+        HERE / "_tmp_tr3_logs_cache",
+        HERE / "_tmp_tr4_logs_cache",
+        HERE / "_tmp_tr5_logs_cache",
+        ROOT / "data" / "kv-cache" / "data" / "training" / "logs",
+    ):
+        cand = base / name
+        if cand.is_file():
+            return cand
+    # fleet cache: TR*-dated files live together
+    if TR_LOG_CACHE.is_dir():
+        hits = list(TR_LOG_CACHE.glob(name))
+        if hits:
+            return hits[0]
+    return None
+
+
+def collect_train_bp_blocks(
+    aliases: dict | None = None,
+    *,
+    scored: set[str] | None = None,
+) -> list[dict]:
+    """Build BP match blocks from TR1–TR5 auto-matches inside the S3 window."""
+    aliases = aliases if aliases is not None else load_alias_keys()
+    if not TRAIN_AUTO.is_file():
+        print(f"BP: no train auto at {TRAIN_AUTO}", flush=True)
+        return []
+    try:
+        rows = json.loads(TRAIN_AUTO.read_text(encoding="utf-8"))
+    except Exception as e:
+        print(f"BP: train auto read failed: {e}", flush=True)
+        return []
+    if not isinstance(rows, list):
+        return []
+
+    import build_public_rp_ledger as PUB  # noqa: WPS433
+
+    steam_to_nick: dict[str, str] = {}
+    rp: dict[str, float] = {}
+    disp: dict[str, str] = {}
+    log_index_cache: dict[str, dict] = {}
+    out: list[dict] = []
+    scored = scored or set()
+
+    for row in rows:
+        if not isinstance(row, dict) or row.get("skip"):
+            continue
+        start = _parse_iso_dt(row.get("start"))
+        end = _parse_iso_dt(row.get("end"))
+        if start is None or end is None:
+            continue
+        if start < S3_START or start > S3_END:
+            continue
+        layer = str(row.get("map") or row.get("layer") or "")
+        if R.is_seed_layer(layer, ""):
+            continue
+        mid = _train_bp_match_id(row)
+        if mid in scored:
+            continue
+        log_path = _resolve_train_log(row)
+        if log_path is None:
+            print(f"BP: train skip {mid} — log missing ({row.get('log')})", flush=True)
+            continue
+        sk = str(row.get("serverKey") or "TR1").strip().upper() or "TR1"
+        m = {
+            "id": mid,
+            "map": layer,
+            "date": (start.astimezone(MSK)).strftime("%Y-%m-%d"),
+            "start": start.replace(tzinfo=None) if start.tzinfo else start,
+            "end": end.replace(tzinfo=None) if end.tzinfo else end,
+            "log": log_path.name,
+            "logPath": log_path,
+            "serverKey": sk,
+            "score1": row.get("score1"),
+            "score2": row.get("score2"),
+            "winnerTeam": row.get("winnerTeam"),
+            "factionToTeam": row.get("factionToTeam") or {},
+        }
+        try:
+            block = PUB.process_match(
+                m, steam_to_nick, aliases, rp, disp, log_index_cache
+            )
+        except Exception as e:
+            print(f"BP: train parse fail {mid}: {type(e).__name__}: {e}", flush=True)
+            continue
+        if not block:
+            continue
+        # Don't let process_match relabel TR as PB1/PB2.
+        block["id"] = mid
+        block["serverKey"] = sk
+        block["server"] = sk
+        block["playedAt"] = start.isoformat()
+        block["start"] = start.isoformat()
+        out.append(block)
+
+    out.sort(key=lambda b: str(b.get("id") or ""))
+    print(f"BP: train blocks ready={len(out)}", flush=True)
+    return out
+
+
+def apply_train_blocks(
+    state: dict,
+    registered: dict[str, dict],
+    aliases: dict,
+) -> int:
+    """Append unscored TR matches into an existing BP state."""
+    scored = set(str(x) for x in (state.get("scoredMatchIds") or []))
+    blocks = collect_train_bp_blocks(aliases, scored=scored)
+    advanced = 0
+    for b in blocks:
+        advanced += apply_match_to_players(state, b, registered, aliases)
+    if blocks:
+        print(
+            f"BP: train applied blocks={len(blocks)} advanced={advanced}",
+            flush=True,
+        )
+    return advanced
+
+
 def rebuild_from_ledger() -> dict:
-    """Full BP replay from public rp-ledger after cutover.
+    """Full BP replay from public rp-ledger + TR auto-matches after cutover.
 
     Use after nick-key matching fixes so already-scored matches are re-applied
     without double-counting (progress is reset first).
@@ -1570,6 +1751,7 @@ def rebuild_from_ledger() -> dict:
     total_adv = 0
     for b in blocks:
         total_adv += apply_match_to_players(state, b, registered, aliases)
+    total_adv += apply_train_blocks(state, registered, aliases)
     state = finalize(state, registered)
     save_state(state)
     persist_season_rewards(state)

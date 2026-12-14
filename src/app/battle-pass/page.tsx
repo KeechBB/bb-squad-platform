@@ -15,8 +15,7 @@ import {
 export const dynamic = "force-dynamic";
 
 /**
- * Season 3 live: PB1/PB2 скоринг из public rp-ledger.
- * TR1–TR5 — в продукте заявлены; feed в скорер подключаем отдельно.
+ * Season 3 live: скоринг PB1/PB2 (public rp-ledger) + TR1–TR5 (train auto matches).
  */
 export default async function BattlePassPage() {
   const session = await getSession();

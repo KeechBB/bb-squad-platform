@@ -399,7 +399,6 @@ export function Season2BattlePass({
                       )}
                     </span>
                     <span className="bp-s2-board-player">
-                      <NickPatchMark patchId={row.nickPatch} />
                       <Link
                         className={`bp-board-nick${
                           hasCustomNickStyle ? ` has-custom-nick-style` : ""
@@ -418,6 +417,10 @@ export function Season2BattlePass({
                           {row.nick}
                         </span>
                       </Link>
+                      <NickPatchMark
+                        patchId={row.nickPatch}
+                        className="bp-s2-board-patch-mark"
+                      />
                     </span>
                     <span className="bp-board-lvl">
                       Ур.{" "}
