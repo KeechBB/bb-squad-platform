@@ -23818,9 +23818,11 @@ body:has(.replay-page-stage) {
   padding: 16px;
 }
 .bp-page.bp-s2 .bp-s2-board-player {
-  display: inline-flex;
+  display: flex;
+  flex-direction: row;
   align-items: center;
-  gap: 6px;
+  justify-content: flex-start;
+  gap: 8px;
   min-width: 0;
 }
 
@@ -24260,39 +24262,43 @@ body:has(.replay-page-stage) {
 }
 .bp-s2-board-player {
   min-width: 0;
-  display: inline-flex;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
   align-items: center;
+  justify-content: flex-start;
   gap: 8px;
   height: 100%;
   overflow: hidden;
 }
-.bp-s2-board-player .bp-board-nick {
-  flex: 1 1 auto;
+/* Канон как в рейтинге паблика: НИК, сразу за ним нашивка (не у правого края). */
+.bp-s2-board-player > .bp-board-nick {
+  flex: 0 1 auto;
   min-width: 0;
-  order: 0;
+  max-width: calc(100% - 80px);
+  order: 0 !important;
 }
-.bp-s2-board-player .nick-patch-mark,
-.bp-s2-board-player .bp-s2-board-patch-mark {
-  flex: 0 0 auto;
-  order: 1;
-  width: 72px;
-  height: 22px;
-  max-height: 22px;
-  padding: 0;
-  border: 0;
-  background: transparent;
+.bp-s2-board-player > .nick-patch-mark {
+  flex: 0 0 72px;
+  order: 1 !important;
+  width: 72px !important;
+  height: 22px !important;
+  max-width: 72px !important;
+  max-height: 22px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
   overflow: hidden;
 }
-.bp-s2-board-player .nick-patch-mark .nick-patch-mark-art,
-.bp-s2-board-player .bp-s2-board-patch-mark .nick-patch-mark-art {
-  width: 72px;
-  height: 22px;
-  background-size: contain;
-  background-repeat: no-repeat;
-  background-position: left center;
+.bp-s2-board-player > .nick-patch-mark .nick-patch-mark-art {
+  width: 72px !important;
+  height: 22px !important;
+  object-fit: contain !important;
+  object-position: left center !important;
 }
 .bp-s2-board .bp-board-nick {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   font-size: 1.08rem;
   font-weight: 700;
@@ -24325,26 +24331,26 @@ body:has(.replay-page-stage) {
 }
 .bp-s2-board-patch {
   flex: 0 0 auto;
-  width: 88px;
-  height: 28px;
+  width: 72px;
+  height: 22px;
   border-radius: 4px;
   display: inline-flex;
   align-items: center;
   justify-content: flex-start;
 }
-.bp-s2-board-patch-mark.nick-patch-mark {
-  width: 88px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  background: transparent;
+.bp-page.bp-s2 .bp-s2-board-player > .bp-s2-board-patch-mark.nick-patch-mark {
+  width: 72px !important;
+  height: 22px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
 }
-.bp-s2-board-patch-mark .nick-patch-mark-art {
-  width: 88px;
-  height: 28px;
-  background-size: contain;
-  background-repeat: no-repeat;
-  background-position: left center;
+.bp-page.bp-s2 .bp-s2-board-player > .bp-s2-board-patch-mark .nick-patch-mark-art {
+  width: 72px !important;
+  height: 22px !important;
+  object-fit: contain !important;
+  object-position: left center !important;
 }
 .bp-s2-board .bp-board-lvl {
   font-size: 0.88rem;
