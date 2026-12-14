@@ -21868,11 +21868,17 @@ body:has(.replay-page-stage) {
 }
 .kf-killer {
   text-align: right;
-  color: #fca5a5;
+  color: rgba(226, 232, 240, 0.92);
   font-weight: 700;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.kf-killer.is-t1 {
+  color: #fca5a5;
+}
+.kf-killer.is-t2 {
+  color: #93c5fd;
 }
 .kf-state {
   display: inline-flex;
@@ -21887,11 +21893,17 @@ body:has(.replay-page-stage) {
 }
 .kf-victim {
   text-align: left;
-  color: #93c5fd;
+  color: rgba(226, 232, 240, 0.92);
   font-weight: 700;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.kf-victim.is-t1 {
+  color: #fca5a5;
+}
+.kf-victim.is-t2 {
+  color: #93c5fd;
 }
 .replay-rail-title {
   margin: 0;

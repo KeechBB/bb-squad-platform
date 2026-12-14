@@ -465,36 +465,60 @@ function statusAt(
   t: number,
   hp: number | null
 ): ReplayStatus {
-  const st = valueAt(p?.status, t)?.status;
+  const stRow = valueAt(p?.status, t);
+  const st = stRow?.status;
   let base: ReplayStatus = "alive";
   if (st === "nok" || st === "wounded") base = "nok";
   else if (st === "dead") base = "dead";
   else if (st === "alive") base = "alive";
 
-  // Harden false "alive" only with a fresh HP sample (see healthAt).
-  // Do NOT promote nok→dead from bleed HP alone (that painted NOK as X).
+  const hpRow = valueAt(p?.health, t);
   const hpVal = hp ?? healthAt(p, t);
+
+  // Harden false "alive" with a fresh HP sample (see healthAt).
+  // Do NOT promote nok→dead from bleed HP alone (that painted NOK as X).
   if (base === "alive" && hpVal != null) {
     if (hpVal <= -250) return "dead";
     if (hpVal <= 0) return "nok";
+  }
+
+  // Revive landed in HP before status timeline caught up → treat as alive.
+  if (
+    (base === "nok" || base === "dead") &&
+    hpVal != null &&
+    hpVal > 0 &&
+    hpRow &&
+    stRow &&
+    hpRow.t >= stRow.t
+  ) {
+    return "alive";
   }
   return base;
 }
 
 /** Start of current nok/dead streak — only Живой moves on the map. */
 function freezeSinceMs(p: ReplayPlayer | undefined, t: number): number | null {
-  const st = statusAt(p, t, null);
+  // Must use the same status as the badge (incl. HP harden), or NOK runs.
+  const hp = healthAt(p, t);
+  const st = statusAt(p, t, hp);
   if (st !== "dead" && st !== "nok") return null;
+
   const arr = p?.status;
-  if (!arr?.length) return null;
   let start: number | null = null;
-  for (const s of arr) {
-    if (s.t > t) break;
-    if (s.status === "dead" || s.status === "nok" || s.status === "wounded") {
-      if (start == null) start = s.t;
-    } else {
-      start = null;
+  if (arr?.length) {
+    for (const s of arr) {
+      if (s.t > t) break;
+      if (s.status === "dead" || s.status === "nok" || s.status === "wounded") {
+        if (start == null) start = s.t;
+      } else {
+        start = null;
+      }
     }
+  }
+  // Status timeline lag: HP already says down, but no nok/dead event yet.
+  if (start == null && hp != null && hp <= 0) {
+    const hpRow = valueAt(p?.health, t);
+    start = hpRow?.t ?? t;
   }
   return start;
 }
@@ -1510,6 +1534,11 @@ export function ReplayViewer({ data }: Props) {
             .map((h) => ({ t: h.t, name: h.killer as string }));
       for (const sh of waveSrc) {
         if (sh.t > t || t - sh.t > SHOT_WAVE_MS) continue;
+        const shooter = playerByName.get(sh.name);
+        const shHp = healthAt(shooter, sh.t);
+        const shSt = statusAt(shooter, sh.t, shHp);
+        // No fire from downed / dead icons (status lag used to let NOK spray).
+        if (shSt === "nok" || shSt === "dead") continue;
         const from = trackPos.get(sh.name);
         if (!from) continue;
         const a = worldToMapPixel(from.x, from.y, map, mw, mh);
@@ -1547,6 +1576,10 @@ export function ReplayViewer({ data }: Props) {
       for (const hit of hits) {
         if (hit.t > t || t - hit.t > TRACER_MS) continue;
         if (!hit.killer) continue;
+        const killerPl = playerByName.get(hit.killer);
+        const kHp = healthAt(killerPl, hit.t);
+        const kSt = statusAt(killerPl, hit.t, kHp);
+        if (kSt === "nok" || kSt === "dead") continue;
         const from = trackPos.get(hit.killer);
         const to = trackPos.get(hit.victim);
         if (!from || !to) continue;
@@ -2766,20 +2799,50 @@ export function ReplayViewer({ data }: Props) {
             </span>
           </div>
           <div className="replay-killfeed">
-            {feedPage.map((e, i) => (
+            {feedPage.map((e, i) => {
+              const killerPl = e.killer
+                ? playerByName.get(e.killer)
+                : undefined;
+              const victimPl = e.victim
+                ? playerByName.get(e.victim)
+                : undefined;
+              const killerTeam = resolvePlayerTeamId(killerPl);
+              const victimTeam = resolvePlayerTeamId(victimPl);
+              return (
               <div
                 key={`${e.t}-${e.killer}-${e.victim}-${i}`}
                 className="replay-killfeed-row is-nok"
                 title="Нок"
               >
                 <span className="kf-time">{formatDuration(e.t)}</span>
-                <span className="kf-killer">{e.killer || "—"}</span>
+                <span
+                  className={
+                    killerTeam === 1
+                      ? "kf-killer is-t1"
+                      : killerTeam === 2
+                        ? "kf-killer is-t2"
+                        : "kf-killer"
+                  }
+                >
+                  {e.killer || "—"}
+                </span>
                 <span className="kf-state" aria-label="нок">
                   <KfPulseIcon />
                 </span>
-                <span className="kf-victim">{e.victim || "—"}</span>
+                <span
+                  className={
+                    victimTeam === 1
+                      ? "kf-victim is-t1"
+                      : victimTeam === 2
+                        ? "kf-victim is-t2"
+                        : "kf-victim"
+                  }
+                >
+                  {e.victim || "—"}
+                </span>
               </div>
-            ))}
+              );
+            })}
             {!feedPage.length && (
               <p className="replay-muted replay-rail-hint">Пока пусто…</p>
             )}
