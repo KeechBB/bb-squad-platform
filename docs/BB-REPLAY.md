@@ -2,7 +2,7 @@
 
 ## Пайплайн
 
-1. **Capture:** TR1 `/opt/bb-demo/` — `AdminDemoRec` после travel → `Saved/Demos/*.replay`
+1. **Capture:** TR1 `scripts/bb_demorec.py` на игровом хосте. Сторож шлёт `AdminDemoRec` / `AdminDemoStop`. Файл: `Saved/Demos/bb_YYYYMMDD_HHMMSS_<layer>.replay`. **Никогда** не пишем Jensen / `*_Seed_*` / ModLoader / lobby — на таких слоях каждый тик `AdminDemoStop` (гасит и чужой `?DemoRec` от `RecordDemos=true`). Plaza cron `/etc/cron.d/bb-demorec` каждые 2 мин. Индекс: `/home/squad/bb-demorec-index.jsonl`.
 2. **Parse:** plaza `/opt/bb-replay/` — `squadreplay` → archive + `viewer.json`
 3. **UI:** `/replays` — canvas + реестр карт
 

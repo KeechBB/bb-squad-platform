@@ -260,9 +260,22 @@ button.training-cal-cell-attend { font: inherit; color: inherit; text-align: inh
   .panelka-layout, .panelka-grid { grid-template-columns: minmax(0, 1fr) !important; }
   .reaction-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); flex: 1 1 100%; }
   .reaction-stage { width: 100%; min-width: 0; min-height: 260px; max-height: 60dvh; }
-  .replay-viewer { display: grid; grid-template-columns: minmax(0, 1fr); }
-  .replay-canvas-wrap { width: 100%; min-width: 0; height: min(65dvh, 480px); }
-  .replay-sidebar { width: 100%; max-height: 300px; overflow: auto; }
+  .shell:has(.replay-page-stage) { height: auto; overflow: auto; }
+  html:has(.replay-page-stage),
+  body:has(.replay-page-stage) { height: auto; overflow: auto; }
+  .replay-page-stage { height: auto; }
+  .replay-stage {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(55dvh, 1fr) auto;
+    height: auto;
+    min-height: 70dvh;
+  }
+  .replay-rail {
+    border-left: 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    overflow: visible;
+  }
   .replay-transport { flex-wrap: wrap; gap: 10px; }
   .replay-scrub { min-width: 160px; flex: 1 1 60%; }
   .clan-map-bar { position: relative; flex-wrap: wrap; padding: 12px; }

@@ -1,9 +1,8 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { isBuiltinSuperAdmin } from "@/lib/admin";
 import { ReplayViewer } from "@/components/ReplayViewer";
-import { formatDuration, getReplay } from "@/lib/replays";
+import { getReplay } from "@/lib/replays";
 
 export const dynamic = "force-dynamic";
 
@@ -19,17 +18,7 @@ export default async function ReplayDetailPage({ params }: Props) {
   if (!data) notFound();
 
   return (
-    <main className="replay-page">
-      <header className="replay-page-head">
-        <Link href="/replays" className="replay-back">
-          ← Реплеи
-        </Link>
-        <h1>{data.title || data.layer}</h1>
-        <p>
-          {data.server || "TR1"} · {data.layer} · {formatDuration(data.duration_ms)}
-          {data.recordedAt ? ` · ${data.recordedAt}` : ""}
-        </p>
-      </header>
+    <main className="replay-page replay-page-stage">
       <ReplayViewer data={data} />
     </main>
   );

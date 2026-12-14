@@ -1,26 +1,230 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ReplayPayload } from "@/lib/replayTypes";
+import Link from "next/link";
+import type {
+  ReplayPayload,
+  ReplayPlayer,
+  ReplayStatus,
+  ReplayVehicle,
+  ReplayWorldObj,
+} from "@/lib/replayTypes";
 import { formatDuration } from "@/lib/replayFormat";
 import { resolveReplayMap, worldToMapPixel } from "@/lib/replayMaps";
-import { resolveReplayCapzones } from "@/lib/replayCapzones";
-
-const COLORS = [
-  "#34d399",
-  "#60a5fa",
-  "#f472b6",
-  "#fbbf24",
-  "#a78bfa",
-  "#fb7185",
-  "#2dd4bf",
-  "#f97316",
-];
+import {
+  resolveReplayCapzones,
+  type ReplayCapGeom,
+  type ReplayCapzone,
+} from "@/lib/replayCapzones";
+import {
+  pickCapAt,
+  simulateCapTimeline,
+  type CapLiveState,
+} from "@/lib/replayCapSim";
+import {
+  drawMapMarkerPin,
+  drawPlayerBadge,
+  drawVehicleBadge,
+  drawWorldBadge,
+  kitShortLabel,
+  teamBadgeStyle,
+  worldShortLabel,
+} from "@/lib/replayMapIcons";
 
 type Props = { data: ReplayPayload };
 
-/** Demo position updates are sparse; don't invent a straight line across holes. */
 const GAP_MS = 3000;
+/** Squad rally spawn wave interval after place. */
+const RALLY_WAVE_MS = 60_000;
+/** HAB ActivatedTimeStamp window ≈ 30s until spawn ready. */
+const HAB_UNLOCK_MS = 30_000;
+/** Slow support-fab style shot ripples. */
+const SHOT_WAVE_MS = 2200;
+
+function rallyNextWaveMs(t0: number, t: number): number {
+  const age = Math.max(0, t - (t0 || 0));
+  const mod = age % RALLY_WAVE_MS;
+  // exactly on a wave boundary → next wave in 60s
+  return mod === 0 && age > 0 ? RALLY_WAVE_MS : RALLY_WAVE_MS - mod;
+}
+
+/** Team 1 red / Team 2 blue. Infer from role prefix when engine team_id is wrong. */
+function resolvePlayerTeamId(pl?: ReplayPlayer | null): number | null {
+  if (!pl) return null;
+  const role = (pl.role || "").trim();
+  const pref = role.split("_")[0]?.toUpperCase() || "";
+  // This Narva train: RGF = team 1, BAF = team 2 (teams meta id 0/1 flipped in raw)
+  if (pref === "RGF" || pref === "RUS" || pref === "VDV" || pref === "MEA") return 1;
+  if (pref === "BAF" || pref === "USA" || pref === "USMC" || pref === "ADF" || pref === "CAF")
+    return 2;
+  if (pl.team_id === 1 || pl.team_id === 2) return pl.team_id;
+  if (pl.team_id === 0) return 1;
+  return pl.team_id ?? null;
+}
+
+function resolveWorldTeamId(
+  team: number | null | undefined,
+  className?: string | null
+): number | null {
+  const cls = (className || "").toUpperCase();
+  if (cls.includes("_RGF") || cls.includes("RGF_")) return 1;
+  if (cls.includes("_BAF") || cls.includes("BAF_") || cls.includes("WOODLAND"))
+    return 2;
+  if (team === 1 || team === 2) return team;
+  if (team === 0) return 1;
+  return null;
+}
+
+function worldFactionHint(className?: string | null): string | null {
+  const cls = (className || "").toUpperCase();
+  if (cls.includes("RGF") || cls.includes("RUS") || cls.includes("VDV")) return "RGF";
+  if (cls.includes("BAF")) return "BAF";
+  if (cls.includes("USMC")) return "USMC";
+  if (cls.includes("USA") || cls.includes("US_")) return "USA";
+  if (cls.includes("CAF")) return "CAF";
+  if (cls.includes("ADF")) return "ADF";
+  if (cls.includes("MEA")) return "MEA";
+  return null;
+}
+
+function worldTeamLabel(
+  team: number | null | undefined,
+  className?: string | null,
+  factionByTeam?: Map<number, string>
+): string {
+  const tid = resolveWorldTeamId(team, className);
+  const fac =
+    worldFactionHint(className) ||
+    (tid != null ? factionByTeam?.get(tid) : undefined) ||
+    null;
+  if (tid == null) return fac || "—";
+  return fac ? `Team ${tid} · ${fac}` : `Team ${tid}`;
+}
+
+/** Rally was mis-tagged as radio; FOBRadio was mis-tagged as hab. */
+function resolveWorldKind(
+  kind: string,
+  className?: string | null
+): string {
+  const cls = (className || "").toLowerCase();
+  if (cls.includes("rally")) return "rally";
+  if (cls.includes("radio")) return "radio";
+  if (
+    cls.includes("hab") ||
+    cls.includes("bunker") ||
+    cls.includes("hescobunker") ||
+    cls.includes("forwardbase")
+  )
+    return "hab";
+  if (cls.includes("ammo")) return "ammo";
+  if (cls.includes("repair")) return "repair";
+  return kind;
+}
+
+function drawCapGeometry(
+  ctx: CanvasRenderingContext2D,
+  cap: ReplayCapzone,
+  geom: ReplayCapGeom,
+  map: NonNullable<ReturnType<typeof resolveReplayMap>>,
+  mw: number,
+  mh: number,
+  inv: number,
+  isMain: boolean,
+  owner?: 0 | 1 | 2 | null,
+  selected?: boolean
+) {
+  const cx = cap.x + (geom.dx || 0);
+  const cy = cap.y + (geom.dy || 0);
+  const { mx, my } = worldToMapPixel(cx, cy, map, mw, mh);
+  let fill = isMain
+    ? "rgba(251, 191, 36, 0.10)"
+    : "rgba(148, 163, 184, 0.10)";
+  let stroke = isMain
+    ? "rgba(251, 191, 36, 0.85)"
+    : "rgba(226, 232, 240, 0.78)";
+  if (!isMain && owner === 1) {
+    fill = selected ? "rgba(198, 72, 72, 0.22)" : "rgba(198, 72, 72, 0.12)";
+    stroke = "rgba(248, 113, 113, 0.92)";
+  } else if (!isMain && owner === 2) {
+    fill = selected ? "rgba(62, 118, 196, 0.22)" : "rgba(62, 118, 196, 0.12)";
+    stroke = "rgba(125, 180, 255, 0.92)";
+  } else if (!isMain && owner === 0) {
+    fill = selected ? "rgba(226, 232, 240, 0.16)" : "rgba(226, 232, 240, 0.08)";
+    stroke = "rgba(248, 250, 252, 0.88)";
+  }
+  if (selected) stroke = "rgba(250, 204, 21, 0.95)";
+  ctx.save();
+  ctx.fillStyle = fill;
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = Math.max(selected ? 2.4 : 1.5, (selected ? 3.2 : 2.2) * inv);
+  ctx.setLineDash(isMain ? [] : [Math.max(4, 6 * inv), Math.max(3, 4 * inv)]);
+
+  if (geom.type === "sphere") {
+    const edge = worldToMapPixel(cx + geom.radius, cy, map, mw, mh);
+    const pr = Math.max(4, Math.abs(edge.mx - mx));
+    ctx.beginPath();
+    ctx.arc(mx, my, pr, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (geom.type === "box") {
+    const ex = worldToMapPixel(cx + geom.extX, cy, map, mw, mh);
+    const ey = worldToMapPixel(cx, cy + geom.extY, map, mw, mh);
+    const hx = Math.max(3, Math.abs(ex.mx - mx));
+    const hy = Math.max(3, Math.abs(ey.my - my));
+    ctx.translate(mx, my);
+    ctx.rotate(((geom.rot || 0) * Math.PI) / 180);
+    ctx.beginPath();
+    ctx.rect(-hx, -hy, hx * 2, hy * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (geom.type === "capsule") {
+    const er = worldToMapPixel(cx + geom.radius, cy, map, mw, mh);
+    const el = worldToMapPixel(cx + (geom.length || 0) / 2, cy, map, mw, mh);
+    const rr = Math.max(3, Math.abs(er.mx - mx));
+    const half = Math.max(0, Math.abs(el.mx - mx));
+    ctx.translate(mx, my);
+    ctx.rotate(((geom.rot || 0) * Math.PI) / 180);
+    const left = -half;
+    const right = half;
+    ctx.beginPath();
+    ctx.moveTo(left, -rr);
+    ctx.lineTo(right, -rr);
+    ctx.arc(right, 0, rr, -Math.PI / 2, Math.PI / 2);
+    ctx.lineTo(left, rr);
+    ctx.arc(left, 0, rr, Math.PI / 2, -Math.PI / 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function vehiclePosAt(
+  vt: ReplayVehicle,
+  t: number
+): { x: number; y: number } | null {
+  const samples = vt.samples || [];
+  if (!samples.length) return null;
+  const t0 = vt.t0 ?? samples[0].t;
+  if (t < t0) return null;
+  if (vt.t1 != null && t >= vt.t1) return null;
+  // Hold last known position while alive (empty main vehicles stay put).
+  let best = samples[0];
+  for (const s of samples) {
+    if (s.t > t) break;
+    best = s;
+  }
+  if (best.t > t) return null;
+  return { x: best.x, y: best.y };
+}
+
+function seatOccAt(
+  seat: { occ: Array<{ t: number; name: string | null }> },
+  t: number
+): string | null {
+  const row = valueAt(seat.occ, t);
+  return row?.name ?? null;
+}
 
 function sampleAt(
   samples: { t: number; x: number; y: number }[],
@@ -29,7 +233,6 @@ function sampleAt(
   if (!samples.length) return null;
   const first = samples[0];
   const last = samples[samples.length - 1];
-  // Outside recorded window → no marker (was freezing on last point forever).
   if (t < first.t || t > last.t) return null;
   if (t === first.t) return { x: first.x, y: first.y };
   if (t === last.t) return { x: last.x, y: last.y };
@@ -42,12 +245,207 @@ function sampleAt(
   }
   const a = samples[lo];
   const b = samples[hi];
-  if (b.t - a.t > GAP_MS) {
-    // Inside a demo hole: stay on last known sample, no A→B lerp.
-    return { x: a.x, y: a.y };
-  }
+  if (b.t - a.t > GAP_MS) return { x: a.x, y: a.y };
   const u = (t - a.t) / Math.max(1, b.t - a.t);
   return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u };
+}
+
+function valueAt<T extends { t: number }>(
+  arr: T[] | undefined,
+  t: number
+): T | null {
+  if (!arr?.length) return null;
+  let best: T | null = null;
+  for (const s of arr) {
+    if (s.t > t) break;
+    best = s;
+  }
+  return best;
+}
+
+/** Interpolated yaw (deg) with wrap — smooth realtime look direction. */
+function yawAt(
+  arr: Array<{ t: number; yaw: number }> | undefined,
+  t: number
+): number | null {
+  if (!arr?.length) return null;
+  if (t <= arr[0].t) return arr[0].yaw;
+  const last = arr[arr.length - 1];
+  if (t >= last.t) return last.yaw;
+  let lo = 0;
+  let hi = arr.length - 1;
+  while (lo < hi - 1) {
+    const mid = (lo + hi) >> 1;
+    if (arr[mid].t <= t) lo = mid;
+    else hi = mid;
+  }
+  const a = arr[lo];
+  const b = arr[hi];
+  if (b.t - a.t > GAP_MS) return a.yaw;
+  const u = (t - a.t) / Math.max(1, b.t - a.t);
+  const d = ((b.yaw - a.yaw + 540) % 360) - 180;
+  return (a.yaw + d * u + 360) % 360;
+}
+
+/** Health for UI: ignore corpse/bleed samples left over from a previous life. */
+function healthAt(p: ReplayPlayer | undefined, t: number): number | null {
+  const row = valueAt(p?.health, t);
+  if (!row) return null;
+  const arr = p?.status;
+  if (!arr?.length) return row.hp;
+  let cur: string | null = null;
+  let aliveSince: number | null = null;
+  for (const s of arr) {
+    if (s.t > t) break;
+    if (s.status === "alive") {
+      if (cur !== "alive") aliveSince = s.t;
+      cur = "alive";
+    } else {
+      cur = String(s.status);
+      aliveSince = null;
+    }
+  }
+  // Fresh alive but HP sample is older than this life → unknown (not "0")
+  if (cur === "alive" && aliveSince != null && row.t < aliveSince) return null;
+  if (cur === "alive" && row.hp <= 0) return null;
+  return row.hp;
+}
+
+function statusAt(
+  p: ReplayPlayer | undefined,
+  t: number,
+  hp: number | null
+): ReplayStatus {
+  const st = valueAt(p?.status, t)?.status;
+  let base: ReplayStatus = "alive";
+  if (st === "nok" || st === "wounded") base = "nok";
+  else if (st === "dead") base = "dead";
+  else if (st === "alive") base = "alive";
+
+  // Harden false "alive" only with a fresh HP sample (see healthAt).
+  // Do NOT promote nok→dead from bleed HP alone (that painted NOK as X).
+  const hpVal = hp ?? healthAt(p, t);
+  if (base === "alive" && hpVal != null) {
+    if (hpVal <= -250) return "dead";
+    if (hpVal <= 0) return "nok";
+  }
+  return base;
+}
+
+/** Start of current nok/dead streak — only Живой moves on the map. */
+function freezeSinceMs(p: ReplayPlayer | undefined, t: number): number | null {
+  const st = statusAt(p, t, null);
+  if (st !== "dead" && st !== "nok") return null;
+  const arr = p?.status;
+  if (!arr?.length) return null;
+  let start: number | null = null;
+  for (const s of arr) {
+    if (s.t > t) break;
+    if (s.status === "dead" || s.status === "nok" || s.status === "wounded") {
+      if (start == null) start = s.t;
+    } else {
+      start = null;
+    }
+  }
+  return start;
+}
+
+function samplePlayerPos(
+  samples: { t: number; x: number; y: number }[],
+  pl: ReplayPlayer | undefined,
+  t: number
+): { x: number; y: number } | null {
+  const freezeT = freezeSinceMs(pl, t);
+  return sampleAt(samples, freezeT != null ? freezeT : t);
+}
+
+function displayHp(hp: number | null, status: ReplayStatus): string {
+  if (status === "dead" || status === "nok") return "0";
+  if (hp == null || hp <= 0) return "—";
+  return String(Math.max(0, Math.round(hp)));
+}
+
+function isBleedingAt(p: ReplayPlayer | undefined, t: number): boolean {
+  const v = valueAt(p?.bleeding, t)?.v;
+  return v === true;
+}
+
+type HabVisual = {
+  blocked: boolean;
+  unlocking: boolean;
+  unlockProgress: number | null;
+};
+
+function habVisualAt(obj: ReplayWorldObj, t: number): HabVisual {
+  const sieged = valueAt(obj.sieged, t)?.v === true;
+  const enabled = valueAt(obj.spawn_enabled, t)?.v;
+  const unlockOn = valueAt(obj.unlocking, t)?.v === true;
+
+  let unlockProgress: number | null = null;
+  if (unlockOn) {
+    // Find start of current unlocking streak
+    let start = t;
+    const arr = obj.unlocking || [];
+    for (let i = arr.length - 1; i >= 0; i--) {
+      if (arr[i].t > t) continue;
+      if (arr[i].v) start = arr[i].t;
+      else break;
+    }
+    // Prefer real end (next v=false), else HAB_UNLOCK_MS
+    let end = start + HAB_UNLOCK_MS;
+    for (const s of arr) {
+      if (s.t <= start) continue;
+      if (!s.v) {
+        end = s.t;
+        break;
+      }
+    }
+    const dur = Math.max(1, end - start);
+    unlockProgress = Math.max(0, Math.min(0.999, (t - start) / dur));
+  }
+
+  const unlocking =
+    unlockOn && unlockProgress != null && unlockProgress < 1;
+  const blocked = !unlocking && (sieged || enabled === false);
+  return { blocked, unlocking, unlockProgress };
+}
+
+function KfPulseIcon() {
+  return (
+    <svg
+      className="kf-icon kf-pulse"
+      viewBox="0 0 22 14"
+      width="16"
+      height="12"
+      aria-hidden
+    >
+      <polyline
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinejoin="round"
+        strokeLinecap="round"
+        points="1,7 5,7 7,2.5 9.5,11.5 12,4.5 14,7 21,7"
+      />
+    </svg>
+  );
+}
+
+function KfSkullIcon() {
+  return (
+    <svg
+      className="kf-icon kf-skull"
+      viewBox="0 0 16 16"
+      width="14"
+      height="14"
+      aria-hidden
+    >
+      <path
+        fill="currentColor"
+        d="M8 1.1C4.7 1.1 2.3 3.4 2.3 6.4c0 1.9.9 3.3 2.1 4.2v1.4c0 .7.5 1.2 1.2 1.2h.6v1.1c0 .4.3.7.7.7h2.2c.4 0 .7-.3.7-.7v-1.1h.6c.7 0 1.2-.5 1.2-1.2V10.6c1.2-.9 2.1-2.3 2.1-4.2C13.7 3.4 11.3 1.1 8 1.1zm-2.2 5.4a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5zm4.4 0a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5zM6.5 11.3h3v.85h-3v-.85z"
+      />
+    </svg>
+  );
 }
 
 export function ReplayViewer({ data }: Props) {
@@ -60,32 +458,316 @@ export function ReplayViewer({ data }: Props) {
   const [t, setT] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(4);
-  const [showTrails, setShowTrails] = useState(true);
+  const [showTrails, setShowTrails] = useState(false);
   const [showCaps, setShowCaps] = useState(true);
+  const [showNames, setShowNames] = useState(true);
+  const [showVehicles, setShowVehicles] = useState(true);
+  const [showWorld, setShowWorld] = useState(true);
+  const [showMarkers, setShowMarkers] = useState(true);
+  const [showFx, setShowFx] = useState(true);
   const [hidden, setHidden] = useState<Record<string, boolean>>({});
   const [mapImg, setMapImg] = useState<HTMLImageElement | null>(null);
-  /** Zoom: screen pixels per map pixel. */
   const [zoom, setZoom] = useState(0.2);
-  /** Pan: where map (0,0) lands on canvas (CSS px). */
   const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [hover, setHover] = useState<{
+    kind: "player" | "world" | "vehicle";
+    id: string;
+    sx: number;
+    sy: number;
+  } | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [selectedCap, setSelectedCap] = useState<string | null>(null);
+  const [showDead, setShowDead] = useState(true);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [kfPage, setKfPage] = useState(0);
   const dragRef = useRef<{
     active: boolean;
     sx: number;
     sy: number;
     px: number;
     py: number;
+    moved: boolean;
   } | null>(null);
   const viewRef = useRef({ zoom, pan });
   viewRef.current = { zoom, pan };
   const fittedRef = useRef(false);
+  const markersRef = useRef<
+    Array<{
+      kind: "player" | "world" | "vehicle";
+      id: string;
+      mx: number;
+      my: number;
+      r: number;
+    }>
+  >([]);
   const duration = data.duration_ms || 1;
 
   const tracks = useMemo(() => data.tracks?.players || [], [data.tracks?.players]);
+  const vehicles = useMemo(
+    () => data.tracks?.vehicles || [],
+    [data.tracks?.vehicles]
+  );
+  const world = useMemo(() => data.world || [], [data.world]);
+  const projectiles = useMemo(
+    () => data.fx?.projectiles || [],
+    [data.fx?.projectiles]
+  );
+  const hits = useMemo(() => data.fx?.hits || [], [data.fx?.hits]);
+  const shots = useMemo(() => data.fx?.shots || [], [data.fx?.shots]);
+  // Killfeed: only NOK lines (killer · pulse · victim). Drop paired giveup duplicates.
+  const feed = useMemo(() => {
+    const raw = data.events?.feed || [];
+    const noks = raw.filter((e) => e.incap !== false);
+    // Prefer explicit incap=true; if flag missing, keep row
+    const onlyNok = raw.some((e) => e.incap === true)
+      ? raw.filter((e) => e.incap === true)
+      : noks;
+    const slim: typeof onlyNok = [];
+    for (const e of onlyNok) {
+      const prev = slim[slim.length - 1];
+      if (
+        prev &&
+        prev.t === e.t &&
+        prev.victim === e.victim &&
+        (prev.killer || "") === (e.killer || "")
+      ) {
+        continue;
+      }
+      slim.push(e);
+    }
+    return slim;
+  }, [data.events?.feed]);
+  const [animTick, setAnimTick] = useState(0);
+  useEffect(() => {
+    // ~8 fps overlay breath — smooth enough, not epileptic
+    const id = window.setInterval(() => setAnimTick((n) => n + 1), 320);
+    return () => window.clearInterval(id);
+  }, []);
   const caps = useMemo(
     () => resolveReplayCapzones(data.layer),
     [data.layer]
   );
+  const playerByName = useMemo(() => {
+    const m = new Map<string, ReplayPlayer>();
+    for (const p of data.players || []) {
+      if (p.name) m.set(p.name, p);
+    }
+    return m;
+  }, [data.players]);
+  const factionByTeam = useMemo(() => {
+    const m = new Map<number, string>();
+    for (const p of data.players || []) {
+      const tid = resolvePlayerTeamId(p);
+      if (tid !== 1 && tid !== 2) continue;
+      if (m.has(tid)) continue;
+      const fac =
+        (p.faction || "").trim() ||
+        ((p.role || "").split("_")[0] || "").toUpperCase();
+      if (fac) m.set(tid, fac);
+    }
+    // teams meta fallback
+    for (const tm of data.teams || []) {
+      const fac = (tm.faction || "").trim().toUpperCase();
+      if (!fac) continue;
+      let tid: number | null = null;
+      if (fac === "RGF" || fac === "RUS" || fac === "VDV" || fac === "MEA") tid = 1;
+      else if (
+        fac === "BAF" ||
+        fac === "USA" ||
+        fac === "USMC" ||
+        fac === "ADF" ||
+        fac === "CAF"
+      )
+        tid = 2;
+      if (tid && !m.has(tid)) m.set(tid, fac);
+    }
+    return m;
+  }, [data.players, data.teams]);
 
+  const ticketsLive = useMemo(() => {
+    const at = (tid: 1 | 2): number | null => {
+      const series = data.tickets?.[String(tid) as "1" | "2"];
+      if (!series?.length) return null;
+      let best: number | null = null;
+      for (const row of series) {
+        if (row.t > t) break;
+        best = row.v;
+      }
+      // hold first known before first sample
+      if (best == null && series[0] && t < series[0].t) return null;
+      return best;
+    };
+    return { t1: at(1), t2: at(2) };
+  }, [data.tickets, t]);
+
+  const KF_PAGE = 50;
+  const feedUntilT = useMemo(() => {
+    const out: typeof feed = [];
+    for (const e of feed) {
+      if (e.t > t) break;
+      out.push(e);
+    }
+    return out;
+  }, [feed, t]);
+  const kfPages = Math.max(1, Math.ceil(feedUntilT.length / KF_PAGE) || 1);
+  const kfPageSafe = Math.min(kfPage, kfPages - 1);
+  const feedPage = useMemo(() => {
+    // newest first within the page window
+    const reversed = feedUntilT.slice().reverse();
+    const start = kfPageSafe * KF_PAGE;
+    return reversed.slice(start, start + KF_PAGE);
+  }, [feedUntilT, kfPageSafe]);
+
+  const selectedPlayerCard = useMemo(() => {
+    if (!selected) return null;
+    const pl = playerByName.get(selected);
+    const hp = healthAt(pl, t);
+    const status = statusAt(pl, t, hp);
+    const bleeding = isBleedingAt(pl, t);
+    const mags = valueAt(pl?.mags, t)?.mags ?? null;
+    const teamId = resolvePlayerTeamId(pl);
+    const fac =
+      (pl?.faction || "").trim() ||
+      ((pl?.role || "").split("_")[0] || "").toUpperCase() ||
+      (teamId != null ? factionByTeam.get(teamId) : null) ||
+      "—";
+    let nokGiven = 0;
+    let nokTaken = 0;
+    let lastWeapon: string | null = null;
+    for (const e of feed) {
+      if (e.t > t) break;
+      if (e.killer === selected) {
+        nokGiven += 1;
+        if (e.weapon) lastWeapon = e.weapon;
+      }
+      if (e.victim === selected) nokTaken += 1;
+    }
+    const kills = pl?.kills ?? nokGiven;
+    const deaths = pl?.deaths ?? nokTaken;
+    const noks = pl?.noks ?? nokGiven;
+    const kd =
+      deaths > 0 ? (kills / deaths).toFixed(2) : kills > 0 ? String(kills) : "—";
+    const roleShort = (pl?.role || "").replace(/_/g, " ") || "—";
+    const kit = pl?.kit ? kitShortLabel(String(pl.kit)) : "—";
+    return {
+      name: selected,
+      teamId,
+      fac,
+      status,
+      hp,
+      bleeding,
+      mags,
+      squadId: pl?.squad_id ?? null,
+      isSl: !!pl?.is_sl,
+      isCmd: !!pl?.is_cmd,
+      slName: pl?.squad_leader_name || null,
+      roleShort,
+      kit,
+      nokGiven,
+      nokTaken,
+      kills,
+      deaths,
+      noks,
+      kd,
+      lastWeapon,
+    };
+  }, [selected, playerByName, t, feed, factionByTeam]);
+
+  const squadRoster = useMemo(() => {
+    if (!selected) return [] as Array<{
+      name: string;
+      kit: string;
+      status: ReplayStatus;
+      isSl: boolean;
+      isCmd: boolean;
+      onMap: boolean;
+    }>;
+    const sel = playerByName.get(selected);
+    const sq = sel?.squad_id;
+    if (sq == null) return [];
+    const teamId = resolvePlayerTeamId(sel);
+    const rows: Array<{
+      name: string;
+      kit: string;
+      status: ReplayStatus;
+      isSl: boolean;
+      isCmd: boolean;
+      onMap: boolean;
+      rank: number;
+    }> = [];
+    for (const p of data.players || []) {
+      const name = (p.name || "").trim();
+      if (!name) continue;
+      if (p.squad_id !== sq) continue;
+      if (teamId != null && resolvePlayerTeamId(p) !== teamId) continue;
+      const hp = healthAt(p, t);
+      const status = statusAt(p, t, hp);
+      const track = tracks.find((tr) => tr.key === name);
+      const pos = track ? samplePlayerPos(track.samples, p, t) : null;
+      rows.push({
+        name,
+        kit: p.is_cmd
+          ? "CMD"
+          : p.is_sl
+            ? "SL"
+            : p.kit
+              ? kitShortLabel(String(p.kit))
+              : "—",
+        status,
+        isSl: !!p.is_sl,
+        isCmd: !!p.is_cmd,
+        onMap: !!pos,
+        rank: p.is_cmd ? 0 : p.is_sl ? 1 : 2,
+      });
+    }
+    rows.sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name));
+    return rows.map(({ rank: _r, ...rest }) => rest);
+  }, [selected, playerByName, data.players, tracks, t]);
+
+  /** Precompute capture ownership every 1s for the whole match (O(T)). */
+  const capTimeline = useMemo(() => {
+    if (!caps.length || !tracks.length) return [] as CapLiveState[][];
+    const duration = Math.max(0, data.duration_ms || 0);
+    const playersAt = (tt: number) => {
+      const out: Array<{
+        name: string;
+        teamId: number | null;
+        x: number;
+        y: number;
+        alive: boolean;
+      }> = [];
+      for (const tr of tracks) {
+        const pl = playerByName.get(tr.key);
+        const st = statusAt(pl, tt, null);
+        if (st === "dead") continue;
+        const pos = samplePlayerPos(tr.samples, pl, tt);
+        if (!pos) continue;
+        out.push({
+          name: tr.key,
+          teamId: resolvePlayerTeamId(pl),
+          x: pos.x,
+          y: pos.y,
+          alive: st === "alive",
+        });
+      }
+      return out;
+    };
+    return simulateCapTimeline(caps, duration, playersAt, 1000);
+  }, [caps, tracks, playerByName, data.duration_ms]);
+
+  const capsLive = useMemo(() => {
+    if (!capTimeline.length) return [] as CapLiveState[];
+    const idx = Math.min(
+      capTimeline.length - 1,
+      Math.max(0, Math.floor(t / 1000))
+    );
+    return capTimeline[idx] || [];
+  }, [capTimeline, t]);
+
+  const selectedCapLive = useMemo(
+    () => capsLive.find((c) => c.name === selectedCap) || null,
+    [capsLive, selectedCap]
+  );
   useEffect(() => {
     if (!map) return;
     fittedRef.current = false;
@@ -97,9 +779,10 @@ export function ReplayViewer({ data }: Props) {
   const viewportSize = useCallback(() => {
     const wrap = wrapRef.current;
     if (!wrap) return { vw: 960, vh: 640 };
-    const vw = Math.max(wrap.clientWidth, 320);
-    const vh = Math.max(wrap.clientHeight || Math.round(vw * 0.72), 480);
-    return { vw, vh };
+    return {
+      vw: Math.max(wrap.clientWidth, 320),
+      vh: Math.max(wrap.clientHeight, 320),
+    };
   }, []);
 
   const fitMap = useCallback(() => {
@@ -116,7 +799,6 @@ export function ReplayViewer({ data }: Props) {
 
   useEffect(() => {
     if (mapImg && !fittedRef.current) {
-      // wait a frame so CSS height on wrap is applied
       requestAnimationFrame(() => fitMap());
     }
   }, [mapImg, fitMap]);
@@ -129,6 +811,42 @@ export function ReplayViewer({ data }: Props) {
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, [fitMap]);
+
+  const zoomBy = useCallback(
+    (factor: number, cx?: number, cy?: number) => {
+      const { vw, vh } = viewportSize();
+      const { zoom: z0, pan: p0 } = viewRef.current;
+      const x = cx ?? vw / 2;
+      const y = cy ?? vh / 2;
+      const z1 = Math.min(8, Math.max(0.05, z0 * factor));
+      const mx = (x - p0.x) / z0;
+      const my = (y - p0.y) / z0;
+      setZoom(z1);
+      setPan({ x: x - mx * z1, y: y - my * z1 });
+    },
+    [viewportSize]
+  );
+
+  /** Select peh + center map so he is visible (yellow radius drawn in paint). */
+  const focusPlayer = useCallback(
+    (name: string) => {
+      setSelected(name);
+      setSelectedCap(null);
+      if (!map) return;
+      const pl = playerByName.get(name);
+      const track = tracks.find((tr) => tr.key === name);
+      if (!track) return;
+      const pos = samplePlayerPos(track.samples, pl, t);
+      if (!pos) return;
+      const mw = mapImg?.naturalWidth || 1;
+      const mh = mapImg?.naturalHeight || 1;
+      const { mx, my } = worldToMapPixel(pos.x, pos.y, map, mw, mh);
+      const { vw, vh } = viewportSize();
+      const z = viewRef.current.zoom;
+      setPan({ x: vw / 2 - mx * z, y: vh / 2 - my * z });
+    },
+    [map, mapImg, playerByName, tracks, t, viewportSize]
+  );
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current;
@@ -160,46 +878,332 @@ export function ReplayViewer({ data }: Props) {
       ctx.fillStyle = "#12101c";
       ctx.fillRect(0, 0, mw, mh);
     }
-
     const inv = 1 / z;
 
     if (showCaps && caps.length) {
+      const liveByName = new Map(capsLive.map((c) => [c.name, c]));
       for (const cap of caps) {
+        const isMain =
+          /^main$/i.test(cap.name) ||
+          cap.cluster === "00" ||
+          cap.cluster === "Z";
+        const live = liveByName.get(cap.name);
+        const owner = (live?.owner ?? 0) as 0 | 1 | 2;
+        const isSel = selectedCap === cap.name;
         const { mx, my } = worldToMapPixel(cap.x, cap.y, map, mw, mh);
-        const isMain = /^main$/i.test(cap.name) || cap.cluster === "00" || cap.cluster === "Z";
-        const r = Math.max(isMain ? 10 : 7, (isMain ? 14 : 9) * inv);
+        const geoms = cap.geometry?.length
+          ? cap.geometry
+          : ([
+              {
+                type: "sphere",
+                dx: 0,
+                dy: 0,
+                radius: isMain ? 9000 : 5000,
+              },
+            ] as ReplayCapGeom[]);
+
+        for (const g of geoms) {
+          drawCapGeometry(
+            ctx,
+            cap,
+            g,
+            map,
+            mw,
+            mh,
+            inv,
+            isMain,
+            owner,
+            isSel
+          );
+        }
+
+        // Anchor badge — team color when owned
+        const r = Math.max(isMain ? 9 : 6, (isMain ? 12 : 8) * inv);
         ctx.beginPath();
-        ctx.fillStyle = isMain ? "rgba(251, 191, 36, 0.85)" : "rgba(148, 163, 184, 0.75)";
-        ctx.strokeStyle = isMain ? "rgba(255, 255, 255, 0.95)" : "rgba(226, 232, 240, 0.8)";
-        ctx.lineWidth = Math.max(1.5, 2 * inv);
+        ctx.fillStyle = isMain
+          ? "rgba(251, 191, 36, 0.9)"
+          : owner === 1
+            ? "rgba(198, 72, 72, 0.92)"
+            : owner === 2
+              ? "rgba(62, 118, 196, 0.92)"
+              : "rgba(226, 232, 240, 0.88)";
+        ctx.strokeStyle = isSel
+          ? "rgba(250, 204, 21, 0.98)"
+          : "rgba(255,255,255,0.95)";
+        ctx.lineWidth = Math.max(isSel ? 2.2 : 1.4, (isSel ? 2.6 : 1.8) * inv);
         if (isMain) {
           ctx.rect(mx - r, my - r, r * 2, r * 2);
-          ctx.fill();
-          ctx.stroke();
         } else {
           ctx.arc(mx, my, r, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
         }
-        const label = isMain
-          ? `MAIN ${cap.cluster}`
-          : `${cap.cluster}-${cap.name}`;
-        const fontPx = Math.max(10, 12 * inv);
-        ctx.font = `600 ${fontPx}px Manrope, sans-serif`;
-        ctx.fillStyle = "#f8fafc";
-        ctx.strokeStyle = "rgba(0,0,0,0.75)";
-        ctx.lineWidth = Math.max(2, 3 * inv);
-        ctx.strokeText(label, mx + r + 3, my + fontPx * 0.35);
-        ctx.fillText(label, mx + r + 3, my + fontPx * 0.35);
+        ctx.fill();
+        ctx.stroke();
+
+        // % inside badge for mid flags
+        if (!isMain && live && live.pct > 0) {
+          const fontPx = Math.max(9, 10 * inv);
+          ctx.font = `800 ${fontPx}px Manrope, sans-serif`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillStyle =
+            owner === 0 ? "rgba(30,30,36,0.95)" : "rgba(255,255,255,0.96)";
+          ctx.fillText(`${Math.round(live.pct)}`, mx, my + 0.5);
+          ctx.textBaseline = "alphabetic";
+          ctx.textAlign = "start";
+        }
+
+        // Trigger / flag name
+        const label = (cap.name || "").trim();
+        if (label) {
+          const fontPx = Math.max(11, 13 * inv);
+          ctx.font = `700 ${fontPx}px Manrope, sans-serif`;
+          ctx.textAlign = "center";
+          ctx.lineWidth = Math.max(2.5, 3.2 * inv);
+          ctx.strokeStyle = "rgba(0,0,0,0.78)";
+          ctx.fillStyle = isMain
+            ? "rgba(255, 230, 150, 0.96)"
+            : isSel
+              ? "rgba(250, 204, 21, 0.98)"
+              : "rgba(248, 250, 252, 0.96)";
+          const ty = my - r - Math.max(4, 5 * inv);
+          ctx.strokeText(label, mx, ty);
+          ctx.fillText(label, mx, ty);
+          ctx.textAlign = "start";
+        }
       }
     }
 
-    tracks.forEach((track, i) => {
+    const markers: Array<{
+      kind: "player" | "world";
+      id: string;
+      mx: number;
+      my: number;
+      r: number;
+    }> = [];
+
+    if (showWorld) {
+      for (let wi = 0; wi < world.length; wi++) {
+        const obj = world[wi];
+        // Only living deployables: hide the instant they are destroyed (t >= t1)
+        if ((obj.t0 || 0) > t) continue;
+        if (obj.t1 != null && t >= obj.t1) continue;
+        const kind = resolveWorldKind(obj.kind, obj.class_name);
+        if (kind !== "hab" && kind !== "radio" && kind !== "rally" && kind !== "ammo" && kind !== "repair")
+          continue;
+        const teamId = resolveWorldTeamId(obj.team, obj.class_name);
+        const { mx, my } = worldToMapPixel(obj.x, obj.y, map, mw, mh);
+        const radiusM =
+          kind === "radio"
+            ? obj.radius_m || 150
+            : kind === "rally"
+              ? obj.radius_m || 30
+              : kind === "hab"
+                ? 0
+                : 0;
+        const radiusUu = radiusM * 100;
+        const { mx: mx2 } =
+          radiusM > 0
+            ? worldToMapPixel(obj.x + radiusUu, obj.y, map, mw, mh)
+            : { mx };
+        const pr = radiusM > 0 ? Math.max(6, Math.abs(mx2 - mx)) : 0;
+        const badgeR = Math.max(
+          kind === "rally" ? 8 : 9,
+          (kind === "rally" ? 11 : 12) * inv
+        );
+        const habVis = kind === "hab" ? habVisualAt(obj, t) : null;
+        drawWorldBadge(ctx, mx, my, badgeR, {
+          kind,
+          teamId,
+          squadId: obj.squad_id ?? null,
+          radiusPx: pr,
+          habBlocked: habVis?.blocked && !habVis.unlocking,
+          habUnlockProgress: habVis?.unlocking
+            ? habVis.unlockProgress
+            : null,
+        });
+        if (kind === "hab" || kind === "radio" || kind === "rally") {
+          markers.push({
+            kind: "world",
+            id: `w:${wi}`,
+            mx,
+            my,
+            r: badgeR,
+          });
+        }
+      }
+    }
+
+    if (showMarkers) {
+      const pulse = (animTick % 10) / 10;
+      for (let wi = 0; wi < world.length; wi++) {
+        const obj = world[wi];
+        if ((obj.kind || "") !== "marker") continue;
+        if ((obj.t0 || 0) > t) continue;
+        if (obj.t1 != null && t >= obj.t1) continue;
+        const teamId =
+          obj.team === 1 || obj.team === 2
+            ? obj.team
+            : resolveWorldTeamId(obj.team, obj.class_name);
+        const { mx, my } = worldToMapPixel(obj.x, obj.y, map, mw, mh);
+        const badgeR = Math.max(10, 13 * inv);
+        drawMapMarkerPin(ctx, mx, my, badgeR, { teamId, pulse });
+        markers.push({
+          kind: "world",
+          id: `w:${wi}`,
+          mx,
+          my,
+          r: badgeR,
+        });
+      }
+    }
+
+    if (showVehicles) {
+      for (const vt of vehicles) {
+        const pos = vehiclePosAt(vt, t);
+        if (!pos) continue;
+        const { mx, my } = worldToMapPixel(pos.x, pos.y, map, mw, mh);
+        const badgeR = Math.max(10, 13 * inv);
+        drawVehicleBadge(ctx, mx, my, badgeR, {
+          teamId: vt.team_id ?? null,
+          className: vt.class_name,
+        });
+        markers.push({
+          kind: "vehicle",
+          id: vt.key,
+          mx,
+          my,
+          r: badgeR,
+        });
+      }
+    }
+
+    if (showFx) {
+      for (const fx of projectiles) {
+        if (fx.t > t || t - fx.t > 2500) continue;
+        const age = (t - fx.t) / 2500;
+        const { mx, my } = worldToMapPixel(fx.x, fx.y, map, mw, mh);
+        const alpha = 1 - age;
+        ctx.beginPath();
+        if (fx.kind === "smoke") {
+          ctx.fillStyle = `rgba(226,232,240,${0.35 * alpha})`;
+          ctx.arc(mx, my, Math.max(8, 18 * inv) * (0.6 + age), 0, Math.PI * 2);
+          ctx.fill();
+        } else if (fx.kind === "mortar" || fx.kind === "grenade") {
+          ctx.fillStyle = `rgba(251,146,60,${0.85 * alpha})`;
+          ctx.arc(mx, my, Math.max(4, 7 * inv) * (1 + age * 1.8), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = `rgba(255,255,255,${0.7 * alpha})`;
+          ctx.lineWidth = Math.max(1, 1.5 * inv);
+          ctx.stroke();
+        } else {
+          ctx.strokeStyle = `rgba(250,204,21,${0.9 * alpha})`;
+          ctx.lineWidth = Math.max(2, 3 * inv);
+          ctx.beginPath();
+          ctx.moveTo(mx - 6 * inv, my);
+          ctx.lineTo(mx + 10 * inv, my);
+          ctx.stroke();
+        }
+      }
+
+      const trackPos = new Map<string, { x: number; y: number }>();
+      for (const tr of tracks) {
+        const plTr = playerByName.get(tr.key);
+        const p = samplePlayerPos(tr.samples, plTr, t);
+        if (p) trackPos.set(tr.key, p);
+      }
+
+      // Slow yellow support-fab style waves from shooters
+      const waveSrc = shots.length
+        ? shots
+        : hits
+            .filter((h) => h.killer)
+            .map((h) => ({ t: h.t, name: h.killer as string }));
+      for (const sh of waveSrc) {
+        if (sh.t > t || t - sh.t > SHOT_WAVE_MS) continue;
+        const from = trackPos.get(sh.name);
+        if (!from) continue;
+        const a = worldToMapPixel(from.x, from.y, map, mw, mh);
+        const age = (t - sh.t) / SHOT_WAVE_MS;
+        const baseR = Math.max(10, 14 * inv);
+        // 3 staggered rings like support-fab-ripple
+        for (let i = 0; i < 3; i++) {
+          const local = age - i * 0.22;
+          if (local < 0 || local > 1) continue;
+          const ease = 1 - Math.pow(1 - local, 2);
+          const rr = baseR * (0.92 + ease * 2.2);
+          const alpha = 0.7 * (1 - local) * (1 - local * 0.35);
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, alpha);
+          const grad = ctx.createRadialGradient(a.mx, a.my, rr * 0.15, a.mx, a.my, rr);
+          grad.addColorStop(0, "rgba(255, 230, 140, 0.55)");
+          grad.addColorStop(0.45, "rgba(250, 204, 70, 0.28)");
+          grad.addColorStop(0.75, "rgba(234, 179, 8, 0.12)");
+          grad.addColorStop(1, "rgba(234, 179, 8, 0)");
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(a.mx, a.my, rr, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.strokeStyle = `rgba(253, 224, 120, ${0.65 * (1 - local)})`;
+          ctx.lineWidth = Math.max(1.4, 2 * inv);
+          ctx.arc(a.mx, a.my, rr, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // Fast dashed tracers killer → target (hits only) — bright
+      const TRACER_MS = 420;
+      for (const hit of hits) {
+        if (hit.t > t || t - hit.t > TRACER_MS) continue;
+        if (!hit.killer) continue;
+        const from = trackPos.get(hit.killer);
+        const to = trackPos.get(hit.victim);
+        if (!from || !to) continue;
+        const a = worldToMapPixel(from.x, from.y, map, mw, mh);
+        const b = worldToMapPixel(to.x, to.y, map, mw, mh);
+        const u = Math.min(1, (t - hit.t) / TRACER_MS);
+        const hx = a.mx + (b.mx - a.mx) * u;
+        const hy = a.my + (b.my - a.my) * u;
+        const fade = 1 - u * 0.25;
+        ctx.save();
+        ctx.lineCap = "round";
+        ctx.setLineDash([Math.max(5, 7 * inv), Math.max(3, 4.5 * inv)]);
+        // outer glow
+        ctx.globalAlpha = 0.55 * fade;
+        ctx.strokeStyle = "rgba(255, 200, 40, 1)";
+        ctx.lineWidth = Math.max(4.5, 7 * inv);
+        ctx.beginPath();
+        ctx.moveTo(a.mx, a.my);
+        ctx.lineTo(hx, hy);
+        ctx.stroke();
+        // bright core
+        ctx.globalAlpha = 0.98 * fade;
+        ctx.strokeStyle = "rgba(255, 255, 210, 1)";
+        ctx.lineWidth = Math.max(2.2, 3.4 * inv);
+        ctx.beginPath();
+        ctx.moveTo(a.mx, a.my);
+        ctx.lineTo(hx, hy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+    }
+
+    tracks.forEach((track) => {
       if (hidden[track.key]) return;
-      const color = COLORS[i % COLORS.length];
+      const pl = playerByName.get(track.key);
       const samples = track.samples;
-      if (showTrails && samples.length > 1) {
-        ctx.strokeStyle = color;
+      const teamId = resolvePlayerTeamId(pl);
+      const teamStyle = teamBadgeStyle(teamId);
+      const pos = samplePlayerPos(samples, pl, t);
+      if (!pos) return;
+      const hp = healthAt(pl, t);
+      const status = statusAt(pl, t, hp);
+      if (status === "dead" && !showDead) return;
+
+      if (showTrails && samples.length > 1 && status === "alive") {
+        ctx.strokeStyle = teamStyle.fill.replace(/[\d.]+\)$/, "0.45)");
         ctx.globalAlpha = 0.55;
         ctx.lineWidth = Math.max(1.5, 2 * inv);
         ctx.beginPath();
@@ -207,37 +1211,157 @@ export function ReplayViewer({ data }: Props) {
         for (const s of samples) {
           if (s.t > t) break;
           const { mx, my } = worldToMapPixel(s.x, s.y, map, mw, mh);
-          if (!prev || s.t - prev.t > GAP_MS) {
-            ctx.moveTo(mx, my);
-          } else {
-            ctx.lineTo(mx, my);
-          }
+          if (!prev || s.t - prev.t > GAP_MS) ctx.moveTo(mx, my);
+          else ctx.lineTo(mx, my);
           prev = s;
         }
         ctx.stroke();
         ctx.globalAlpha = 1;
       }
-      const pos = sampleAt(samples, t);
-      if (!pos) return;
       const { mx, my } = worldToMapPixel(pos.x, pos.y, map, mw, mh);
-      const r = Math.max(4, 7 * inv);
-      ctx.beginPath();
-      ctx.fillStyle = color;
-      ctx.arc(mx, my, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = "rgba(255,255,255,0.9)";
-      ctx.lineWidth = Math.max(1, 1.5 * inv);
-      ctx.stroke();
-      const fontPx = Math.max(11, 13 * inv);
-      ctx.font = `600 ${fontPx}px Manrope, sans-serif`;
-      ctx.fillStyle = "#f2eefc";
-      ctx.strokeStyle = "rgba(0,0,0,0.7)";
-      ctx.lineWidth = Math.max(2, 3 * inv);
-      ctx.strokeText(track.key, mx + r + 4, my - r);
-      ctx.fillText(track.key, mx + r + 4, my - r);
+      const r =
+        Math.max(4.5, 6.5 * inv) * (pl?.is_cmd || pl?.is_sl ? 1.12 : 1);
+      const isSelected = selected === track.key;
+
+      // Soft yellow select radius (semi-transparent, bright edge)
+      if (isSelected) {
+        const glowR = Math.max(26, 42 * inv);
+        ctx.save();
+        const grad = ctx.createRadialGradient(
+          mx,
+          my,
+          Math.max(2, r * 0.35),
+          mx,
+          my,
+          glowR
+        );
+        grad.addColorStop(0, "rgba(255, 236, 90, 0.42)");
+        grad.addColorStop(0.5, "rgba(250, 204, 21, 0.2)");
+        grad.addColorStop(1, "rgba(250, 204, 21, 0)");
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(mx, my, glowR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.strokeStyle = "rgba(253, 224, 71, 0.78)";
+        ctx.lineWidth = Math.max(1.5, 2.1 * inv);
+        ctx.arc(mx, my, glowR * 0.7, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Look yaw: UE/world 0°=+X/east, +90°=+Y/south (=screen down with flipY=false).
+      // Canvas +angles are clockwise from +X → rad = yaw (matches movement atan2).
+      const yaw = yawAt(pl?.facing, t);
+      if (isSelected && yaw != null) {
+        const rad = (yaw * Math.PI) / 180;
+        const len = Math.max(48, 110 * inv);
+        const spread = (32 * Math.PI) / 180;
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(mx, my);
+        ctx.arc(mx, my, len, rad - spread, rad + spread);
+        ctx.closePath();
+        ctx.fillStyle = "rgba(250, 220, 100, 0.22)";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(250, 220, 100, 0.7)";
+        ctx.lineWidth = Math.max(1.4, 1.8 * inv);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(mx, my);
+        ctx.lineTo(mx + Math.cos(rad) * len, my + Math.sin(rad) * len);
+        ctx.strokeStyle = "rgba(255, 240, 160, 0.9)";
+        ctx.lineWidth = Math.max(1.2, 1.5 * inv);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      const bleeding =
+        status === "alive" && isBleedingAt(pl, t);
+      // ~2.4s full breath cycle via wall clock (smooth sine, not hard blink)
+      const bleedPulse = bleeding
+        ? 0.5 +
+          0.5 *
+            Math.sin((performance.now() / 1000) * ((2 * Math.PI) / 2.4))
+        : 0;
+      drawPlayerBadge(ctx, mx, my, r, {
+        teamId,
+        kit: pl?.is_cmd ? "cmd" : pl?.is_sl ? "sl" : pl?.kit,
+        status,
+        bleeding,
+        bleedPulse,
+        yawDeg: yaw,
+      });
+
+      if (isSelected) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.strokeStyle = "rgba(255, 240, 120, 0.95)";
+        ctx.lineWidth = Math.max(2.2, 3 * inv);
+        ctx.arc(mx, my, r + Math.max(2.5, 3.5 * inv), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Squad number above the badge
+      if (pl?.squad_id != null) {
+        const sqFont = Math.max(11, 13 * inv);
+        ctx.font = `800 ${sqFont}px Manrope, sans-serif`;
+        const sq = String(pl.squad_id);
+        ctx.textAlign = "center";
+        ctx.fillStyle = teamStyle.fill.replace(/[\d.]+\)$/, "1)");
+        ctx.strokeStyle = "rgba(0,0,0,0.82)";
+        ctx.lineWidth = Math.max(2.5, 3.2 * inv);
+        ctx.strokeText(sq, mx, my - r - Math.max(3, 4 * inv));
+        ctx.fillText(sq, mx, my - r - Math.max(3, 4 * inv));
+        ctx.textAlign = "start";
+      }
+
+      if (showNames) {
+        const label = track.key;
+        const fontPx = Math.max(11, 13 * inv);
+        ctx.font = `700 ${fontPx}px Manrope, sans-serif`;
+        ctx.fillStyle = "rgba(248,250,252,0.95)";
+        ctx.strokeStyle = "rgba(0,0,0,0.75)";
+        ctx.lineWidth = Math.max(2.5, 3.5 * inv);
+        ctx.strokeText(label, mx + r + 5, my + fontPx * 0.35);
+        ctx.fillText(label, mx + r + 5, my + fontPx * 0.35);
+      }
+
+      markers.push({ kind: "player", id: track.key, mx, my, r });
     });
+
+    markersRef.current = markers;
     ctx.restore();
-  }, [map, mapImg, tracks, caps, t, showTrails, showCaps, hidden, zoom, pan]);
+  }, [
+    map,
+    mapImg,
+    tracks,
+    vehicles,
+    world,
+    projectiles,
+    caps,
+    t,
+    showTrails,
+    showCaps,
+    showNames,
+    showVehicles,
+    showWorld,
+    showMarkers,
+    showFx,
+    showDead,
+    selected,
+    selectedCap,
+    capsLive,
+    hits,
+    shots,
+    animTick,
+    hidden,
+    zoom,
+    pan,
+    playerByName,
+    viewportSize,
+  ]);
 
   useEffect(() => {
     draw();
@@ -269,16 +1393,39 @@ export function ReplayViewer({ data }: Props) {
     const canvas = canvasRef.current;
     if (!canvas || !mapImg) return;
     const rect = canvas.getBoundingClientRect();
-    const cx = e.clientX - rect.left;
-    const cy = e.clientY - rect.top;
-    const { zoom: z0, pan: p0 } = viewRef.current;
-    const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
-    const z1 = Math.min(8, Math.max(0.05, z0 * factor));
-    // zoom toward cursor: map point under cursor stays fixed
-    const mx = (cx - p0.x) / z0;
-    const my = (cy - p0.y) / z0;
-    setZoom(z1);
-    setPan({ x: cx - mx * z1, y: cy - my * z1 });
+    zoomBy(
+      e.deltaY < 0 ? 1.15 : 1 / 1.15,
+      e.clientX - rect.left,
+      e.clientY - rect.top
+    );
+  };
+
+  const pickHover = (clientX: number, clientY: number) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const sx = clientX - rect.left;
+    const sy = clientY - rect.top;
+    const { zoom: z, pan: p } = viewRef.current;
+    let best: {
+      kind: "player" | "world" | "vehicle";
+      id: string;
+      d: number;
+      sx: number;
+      sy: number;
+    } | null = null;
+    for (const m of markersRef.current) {
+      const x = m.mx * z + p.x;
+      const y = m.my * z + p.y;
+      const d = Math.hypot(x - sx, y - sy);
+      const hit = Math.max(14, m.r * z + 10);
+      if (d <= hit && (!best || d < best.d)) {
+        best = { kind: m.kind, id: m.id, d, sx: x, sy: y };
+      }
+    }
+    setHover(
+      best ? { kind: best.kind, id: best.id, sx: best.sx, sy: best.sy } : null
+    );
   };
 
   const onPointerDown = (e: React.PointerEvent) => {
@@ -289,19 +1436,104 @@ export function ReplayViewer({ data }: Props) {
       sy: e.clientY,
       px: viewRef.current.pan.x,
       py: viewRef.current.pan.y,
+      moved: false,
     };
   };
   const onPointerMove = (e: React.PointerEvent) => {
     const d = dragRef.current;
-    if (!d?.active) return;
-    setPan({
-      x: d.px + (e.clientX - d.sx),
-      y: d.py + (e.clientY - d.sy),
-    });
+    if (d?.active) {
+      if (Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 3) d.moved = true;
+      setPan({
+        x: d.px + (e.clientX - d.sx),
+        y: d.py + (e.clientY - d.sy),
+      });
+      return;
+    }
+    pickHover(e.clientX, e.clientY);
   };
-  const onPointerUp = () => {
-    if (dragRef.current) dragRef.current.active = false;
+  const onPointerUp = (e: React.PointerEvent) => {
+    const d = dragRef.current;
+    if (d) {
+      d.active = false;
+      if (!d.moved) {
+        // click → player (FOV) first, else cap trigger under cursor
+        const canvas = canvasRef.current;
+        const mapDef = map;
+        const img = mapImg;
+        if (canvas && mapDef) {
+          const rect = canvas.getBoundingClientRect();
+          const sx = e.clientX - rect.left;
+          const sy = e.clientY - rect.top;
+          const { zoom: z, pan: p } = viewRef.current;
+          let best: { id: string; dist: number } | null = null;
+          for (const m of markersRef.current) {
+            if (m.kind !== "player") continue;
+            const x = m.mx * z + p.x;
+            const y = m.my * z + p.y;
+            const dist = Math.hypot(x - sx, y - sy);
+            const hit = Math.max(14, m.r * z + 10);
+            if (dist <= hit && (!best || dist < best.dist)) {
+              best = { id: m.id, dist };
+            }
+          }
+          if (best) {
+            setSelected((prev) => (prev === best!.id ? null : best!.id));
+            setSelectedCap(null);
+          } else if (showCaps && caps.length && img) {
+            // screen → world
+            const mx = (sx - p.x) / z;
+            const my = (sy - p.y) / z;
+            const mw = img.naturalWidth || 1;
+            const mh = img.naturalHeight || 1;
+            const u = mx / mw;
+            const vRaw = my / mh;
+            const v = mapDef.flipY === false ? vRaw : 1 - vRaw;
+            const wx = mapDef.minX + u * (mapDef.maxX - mapDef.minX);
+            const wy = mapDef.minY + v * (mapDef.maxY - mapDef.minY);
+            const hit = pickCapAt(caps, wx, wy);
+            setSelected(null);
+            setSelectedCap((prev) =>
+              hit ? (prev === hit.name ? null : hit.name) : null
+            );
+          } else {
+            setSelected(null);
+            setSelectedCap(null);
+          }
+        }
+      }
+    }
   };
+
+  const hoverPlayer =
+    hover?.kind === "player" ? playerByName.get(hover.id) : null;
+  const hoverVehicle: ReplayVehicle | null =
+    hover?.kind === "vehicle"
+      ? vehicles.find((v) => v.key === hover.id) || null
+      : null;
+  const hoverWorld: ReplayWorldObj | null =
+    hover?.kind === "world"
+      ? (() => {
+          const idx = Number(hover.id.replace(/^w:/, ""));
+          return Number.isFinite(idx) ? world[idx] || null : null;
+        })()
+      : null;
+  const hoverWorldKind = hoverWorld
+    ? resolveWorldKind(hoverWorld.kind, hoverWorld.class_name)
+    : null;
+  const hoverHp = hoverPlayer ? healthAt(hoverPlayer, t) : null;
+  const hoverMags = hoverPlayer ? valueAt(hoverPlayer.mags, t)?.mags : null;
+  const hoverStatus = hoverPlayer
+    ? statusAt(hoverPlayer, t, hoverHp ?? null)
+    : "alive";
+  const hoverFobHp = hoverWorld
+    ? valueAt(hoverWorld.health, t)?.hp ?? null
+    : null;
+  const hoverWorldAmmo = hoverWorld
+    ? valueAt(hoverWorld.ammo, t)?.ammo ?? null
+    : null;
+  const hoverVehHp = hoverVehicle
+    ? valueAt(hoverVehicle.health, t)?.hp ?? null
+    : null;
 
   if (!map) {
     return (
@@ -312,8 +1544,8 @@ export function ReplayViewer({ data }: Props) {
   }
 
   return (
-    <div className="replay-viewer">
-      <div className="replay-viewer-main">
+    <div className="replay-stage">
+      <div className="replay-stage-map">
         <div className="replay-canvas-wrap" ref={wrapRef}>
           <canvas
             ref={canvasRef}
@@ -323,7 +1555,307 @@ export function ReplayViewer({ data }: Props) {
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
             onPointerCancel={onPointerUp}
+            onPointerLeave={() => setHover(null)}
           />
+          {hover && hoverPlayer && (
+            <div
+              className="replay-tooltip"
+              style={{
+                left: Math.min(
+                  (wrapRef.current?.clientWidth || 400) - 220,
+                  Math.max(8, hover.sx + 14)
+                ),
+                top: Math.max(8, hover.sy - 10),
+              }}
+            >
+              <div className="replay-tooltip-title">
+                {hoverPlayer.is_cmd
+                  ? "CMD · "
+                  : hoverPlayer.is_sl
+                    ? "SL · "
+                    : ""}
+                {hover.id}
+              </div>
+              <div className="replay-tooltip-line">
+                {kitShortLabel(hoverPlayer.kit)}
+                {hoverPlayer.squad_id != null
+                  ? ` · SQ${hoverPlayer.squad_id}`
+                  : ""}
+              </div>
+              <div className="replay-tooltip-line">
+                HP: {displayHp(hoverHp ?? null, hoverStatus)}
+                {" · "}
+                Маг: {hoverMags != null ? hoverMags : "—"}
+              </div>
+              <div className="replay-tooltip-line">
+                K/D/Nok: {hoverPlayer.kills ?? 0}/{hoverPlayer.deaths ?? 0}/
+                {hoverPlayer.noks ?? 0}
+              </div>
+              <div className="replay-tooltip-line">
+                Статус:{" "}
+                {hoverStatus === "alive"
+                  ? isBleedingAt(hoverPlayer, t)
+                    ? "живой · истекает кровью"
+                    : "живой"
+                  : hoverStatus === "dead"
+                    ? "мёртвый (ожидает деплой)"
+                    : "ранен (нок)"}
+              </div>
+            </div>
+          )}
+          {hover && hoverWorld && hoverWorldKind && (
+            <div
+              className="replay-tooltip"
+              style={{
+                left: Math.min(
+                  (wrapRef.current?.clientWidth || 400) - 220,
+                  Math.max(8, hover.sx + 14)
+                ),
+                top: Math.max(8, hover.sy - 10),
+              }}
+            >
+              <div className="replay-tooltip-title">
+                {worldShortLabel(hoverWorldKind)}
+              </div>
+              {hoverWorldKind === "radio" && (
+                <div className="replay-tooltip-line">
+                  HP:{" "}
+                  {hoverFobHp != null ? Math.round(hoverFobHp) : "—"}
+                </div>
+              )}
+              {hoverWorldKind === "hab" && (
+                <>
+                  <div className="replay-tooltip-line">
+                    Патроны:{" "}
+                    {hoverWorldAmmo != null
+                      ? Math.round(hoverWorldAmmo)
+                      : "—"}
+                  </div>
+                  <div className="replay-tooltip-line">
+                    Стройка:{" "}
+                    {valueAt(hoverWorld.construction, t)?.cp != null
+                      ? Math.round(valueAt(hoverWorld.construction, t)!.cp)
+                      : "—"}
+                  </div>
+                  <div className="replay-tooltip-line">
+                    Поставил: {hoverWorld.placed_by || "—"}
+                  </div>
+                  <div className="replay-tooltip-line">
+                    Статус:{" "}
+                    {(() => {
+                      const hv = habVisualAt(hoverWorld, t);
+                      if (hv.unlocking && hv.unlockProgress != null)
+                        return `разблок ${(hv.unlockProgress * 100).toFixed(0)}%`;
+                      if (hv.blocked) return "заблокирован";
+                      return "активен";
+                    })()}
+                  </div>
+                </>
+              )}
+              {hoverWorldKind === "rally" && (
+                <>
+                  <div className="replay-tooltip-line">
+                    Команда:{" "}
+                    {worldTeamLabel(
+                      hoverWorld.team,
+                      hoverWorld.class_name,
+                      factionByTeam
+                    )}
+                  </div>
+                  <div className="replay-tooltip-line">
+                    Отряд:{" "}
+                    {hoverWorld.squad_id != null
+                      ? `SQ${hoverWorld.squad_id}`
+                      : "—"}
+                  </div>
+                  <div className="replay-tooltip-line">
+                    Живёт:{" "}
+                    {formatDuration(
+                      Math.max(0, t - (hoverWorld.t0 || 0))
+                    )}
+                  </div>
+                  <div className="replay-tooltip-line">
+                    До волны:{" "}
+                    {formatDuration(
+                      rallyNextWaveMs(hoverWorld.t0 || 0, t)
+                    )}
+                  </div>
+                  <div className="replay-tooltip-line">
+                    Сгорание: {hoverWorld.radius_m || 30} м
+                  </div>
+                </>
+              )}
+              {hoverWorldKind === "marker" && (
+                <>
+                  <div className="replay-tooltip-line">
+                    Команда:{" "}
+                    {worldTeamLabel(
+                      hoverWorld.team,
+                      hoverWorld.class_name,
+                      factionByTeam
+                    )}
+                  </div>
+                  <div className="replay-tooltip-line">
+                    Поставил: {hoverWorld.placed_by || "—"}
+                  </div>
+                  <div className="replay-tooltip-line">
+                    Отряд:{" "}
+                    {hoverWorld.squad_id != null
+                      ? `SQ${hoverWorld.squad_id}`
+                      : "—"}
+                  </div>
+                  <div className="replay-tooltip-line">
+                    На карте:{" "}
+                    {formatDuration(
+                      Math.max(0, t - (hoverWorld.t0 || 0))
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+          {selectedCapLive && (
+            <div className="replay-cap-panel" role="dialog" aria-label="Флаг">
+              <div className="replay-cap-panel-head">
+                <strong>{selectedCapLive.name}</strong>
+                <button
+                  type="button"
+                  className="replay-cap-panel-close"
+                  onClick={() => setSelectedCap(null)}
+                >
+                  ×
+                </button>
+              </div>
+              <div className="replay-cap-panel-row">
+                <span>Флаг</span>
+                <span>
+                  {selectedCapLive.status === "main"
+                    ? "Main / база"
+                    : selectedCapLive.owner === 1
+                      ? `Team 1${
+                          factionByTeam.get(1)
+                            ? ` · ${factionByTeam.get(1)}`
+                            : ""
+                        }`
+                      : selectedCapLive.owner === 2
+                        ? `Team 2${
+                            factionByTeam.get(2)
+                              ? ` · ${factionByTeam.get(2)}`
+                              : ""
+                          }`
+                        : "Нейтрал (белый)"}
+                </span>
+              </div>
+              <div className="replay-cap-panel-row">
+                <span>Статус</span>
+                <span>
+                  {selectedCapLive.status === "held"
+                    ? "удержан"
+                    : selectedCapLive.status === "capturing"
+                      ? "захват"
+                      : selectedCapLive.status === "neutralizing"
+                        ? "забел"
+                        : selectedCapLive.status === "contested"
+                          ? "контест"
+                          : selectedCapLive.status === "empty"
+                            ? "пусто"
+                            : selectedCapLive.status === "main"
+                              ? "main"
+                              : selectedCapLive.status}
+                </span>
+              </div>
+              <div className="replay-cap-panel-row">
+                <span>%</span>
+                <span>{selectedCapLive.pct.toFixed(0)}%</span>
+              </div>
+              <div className="replay-cap-panel-bar">
+                <div
+                  className="replay-cap-panel-bar-fill"
+                  style={{
+                    width: `${Math.max(0, Math.min(100, selectedCapLive.pct))}%`,
+                    background:
+                      selectedCapLive.owner === 1
+                        ? "rgba(198, 72, 72, 0.95)"
+                        : selectedCapLive.owner === 2
+                          ? "rgba(62, 118, 196, 0.95)"
+                          : "rgba(226, 232, 240, 0.85)",
+                  }}
+                />
+              </div>
+              <div className="replay-cap-panel-row">
+                <span>В триггере</span>
+                <span>
+                  <span style={{ color: "rgba(248,113,113,0.95)" }}>
+                    T1 {selectedCapLive.team1}
+                  </span>
+                  {" · "}
+                  <span style={{ color: "rgba(125,180,255,0.95)" }}>
+                    T2 {selectedCapLive.team2}
+                  </span>
+                </span>
+              </div>
+              <div className="replay-cap-panel-row">
+                <span>До забела</span>
+                <span>
+                  {selectedCapLive.secToWhite != null
+                    ? `${Math.ceil(selectedCapLive.secToWhite)} с`
+                    : "—"}
+                </span>
+              </div>
+              <div className="replay-cap-panel-row">
+                <span>До захвата</span>
+                <span>
+                  {selectedCapLive.secToCapture != null
+                    ? `${Math.ceil(selectedCapLive.secToCapture)} с`
+                    : "—"}
+                </span>
+              </div>
+              {selectedCapLive.pushing !== 0 && (
+                <div className="replay-cap-panel-row">
+                  <span>Тянут</span>
+                  <span>Team {selectedCapLive.pushing}</span>
+                </div>
+              )}
+            </div>
+          )}
+          {hover && hoverVehicle && (
+            <div
+              className="replay-tooltip"
+              style={{
+                left: Math.min(
+                  (wrapRef.current?.clientWidth || 400) - 240,
+                  Math.max(8, hover.sx + 14)
+                ),
+                top: Math.max(8, hover.sy - 10),
+              }}
+            >
+              <div className="replay-tooltip-title">
+                {hoverVehicle.label ||
+                  hoverVehicle.class_name ||
+                  "Техника"}
+              </div>
+              <div className="replay-tooltip-line">
+                HP:{" "}
+                {hoverVehHp != null
+                  ? Math.max(0, Math.round(hoverVehHp))
+                  : "—"}
+              </div>
+              {(hoverVehicle.seats || []).map((seat) => {
+                const who = seatOccAt(seat, t);
+                return (
+                  <div
+                    key={seat.id}
+                    className="replay-tooltip-line"
+                  >
+                    {seat.label}: {who || "—"}
+                  </div>
+                );
+              })}
+              {!(hoverVehicle.seats || []).length && (
+                <div className="replay-tooltip-line">Слоты: —</div>
+              )}
+            </div>
+          )}
         </div>
         <div className="replay-transport">
           <button
@@ -331,7 +1863,7 @@ export function ReplayViewer({ data }: Props) {
             className="replay-btn"
             onClick={() => setPlaying((p) => !p)}
           >
-            {playing ? "Pause" : "Play"}
+            {playing ? "Пауза" : "Плей"}
           </button>
           <input
             className="replay-scrub"
@@ -361,85 +1893,365 @@ export function ReplayViewer({ data }: Props) {
               ))}
             </select>
           </label>
-          <label className="replay-check">
-            <input
-              type="checkbox"
-              checked={showTrails}
-              onChange={(e) => setShowTrails(e.target.checked)}
-            />
-            Trails
-          </label>
-          <label className="replay-check">
-            <input
-              type="checkbox"
-              checked={showCaps}
-              onChange={(e) => setShowCaps(e.target.checked)}
-            />
-            Caps / Main
-          </label>
-          <button type="button" className="replay-btn" onClick={fitMap}>
-            Fit
-          </button>
-          <button
-            type="button"
-            className="replay-btn"
-            onClick={() => {
-              const { vw, vh } = viewportSize();
-              const { zoom: z0, pan: p0 } = viewRef.current;
-              const cx = vw / 2;
-              const cy = vh / 2;
-              const z1 = Math.min(8, z0 * 1.35);
-              const mx = (cx - p0.x) / z0;
-              const my = (cy - p0.y) / z0;
-              setZoom(z1);
-              setPan({ x: cx - mx * z1, y: cy - my * z1 });
-            }}
-          >
-            Zoom+
-          </button>
-          <span className="replay-muted">
-            {mapImg ? `${mapImg.naturalWidth}×${mapImg.naturalHeight}` : "…"} ·
-            колесо = зум · drag = пан · {Math.round(zoom * 100) / 100}×
-          </span>
         </div>
       </div>
-      <aside className="replay-sidebar">
-        <h2>Игроки</h2>
-        <ul className="replay-player-list">
-          {tracks.map((track, i) => (
-            <li key={track.key}>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={!hidden[track.key]}
-                  onChange={(e) =>
-                    setHidden((h) => ({
-                      ...h,
-                      [track.key]: !e.target.checked,
-                    }))
-                  }
-                />
-                <span
-                  className="replay-dot"
-                  style={{ background: COLORS[i % COLORS.length] }}
-                />
-                {track.key}
-                <span className="replay-muted">
-                  {track.samples.length} pts
-                  {track.samples.length
-                    ? ` · ${formatDuration(track.samples[0].t)}–${formatDuration(
-                        track.samples[track.samples.length - 1].t
-                      )}`
-                    : ""}
-                </span>
-              </label>
-            </li>
-          ))}
-        </ul>
-        <p className="replay-meta-note">
-          {map.label}: UU → Vanilla minimap (без flipY; Y на юг). Caps/Main —
-          статика слоя. Колесо = зум, drag = пан.
+
+      <aside className="replay-rail">
+        <Link href="/replays" className="replay-back">
+          ← Реплеи
+        </Link>
+        <h1 className="replay-rail-title">{data.title || data.layer}</h1>
+        <p className="replay-rail-meta">
+          {data.server || "TR1"} · {data.layer}
+          {data.recordedAt ? ` · ${data.recordedAt}` : ""}
         </p>
+
+        <div className="replay-scoreboard" aria-label="Счёт матча">
+          <div className="replay-score-side is-t1">
+            <span className="replay-score-flag" aria-hidden>
+              <span className="replay-score-flag-bar" />
+              <span className="replay-score-flag-bar" />
+              <span className="replay-score-flag-bar" />
+            </span>
+            <span className="replay-score-fac">
+              {factionByTeam.get(1) || "Team 1"}
+            </span>
+            <span className="replay-score-tik">
+              {ticketsLive.t1 != null ? ticketsLive.t1 : "—"}
+            </span>
+          </div>
+          <span className="replay-score-vs">VS</span>
+          <div className="replay-score-side is-t2">
+            <span className="replay-score-tik">
+              {ticketsLive.t2 != null ? ticketsLive.t2 : "—"}
+            </span>
+            <span className="replay-score-fac">
+              {factionByTeam.get(2) || "Team 2"}
+            </span>
+            <span className="replay-score-flag" aria-hidden>
+              <span className="replay-score-flag-bar" />
+              <span className="replay-score-flag-bar" />
+              <span className="replay-score-flag-bar" />
+            </span>
+          </div>
+        </div>
+
+        <div
+          className={`replay-player-card${selectedPlayerCard ? " is-filled" : ""}`}
+        >
+          {!selectedPlayerCard ? (
+            <p className="replay-player-card-empty">
+              Кликни пеха на карте — карточка игрока
+            </p>
+          ) : (
+            <>
+              <div className="replay-player-card-head">
+                <span
+                  className={`replay-player-card-dot team-${selectedPlayerCard.teamId === 2 ? "2" : selectedPlayerCard.teamId === 1 ? "1" : "0"}`}
+                />
+                <strong className="replay-player-card-name">
+                  {selectedPlayerCard.name}
+                </strong>
+                <button
+                  type="button"
+                  className="replay-player-card-close"
+                  onClick={() => setSelected(null)}
+                  aria-label="Закрыть"
+                >
+                  ×
+                </button>
+              </div>
+              <div className="replay-player-card-meta">
+                <span>{selectedPlayerCard.fac}</span>
+                <span>·</span>
+                <span>{selectedPlayerCard.kit}</span>
+                {selectedPlayerCard.squadId != null && (
+                  <>
+                    <span>·</span>
+                    <span>
+                      Sq {selectedPlayerCard.squadId}
+                      {selectedPlayerCard.isSl
+                        ? " · SL"
+                        : selectedPlayerCard.isCmd
+                          ? " · CMD"
+                          : ""}
+                    </span>
+                  </>
+                )}
+              </div>
+              <div className="replay-player-card-grid">
+                <div>
+                  <span className="lbl">Статус</span>
+                  <strong>
+                    {selectedPlayerCard.status === "dead"
+                      ? "Мёртв"
+                      : selectedPlayerCard.status === "nok"
+                        ? "Нок"
+                        : selectedPlayerCard.bleeding
+                          ? "Жив · bleed"
+                          : "Жив"}
+                  </strong>
+                </div>
+                <div>
+                  <span className="lbl">HP</span>
+                  <strong>
+                    {displayHp(selectedPlayerCard.hp, selectedPlayerCard.status)}
+                  </strong>
+                </div>
+                <div>
+                  <span className="lbl">NOK сейчас</span>
+                  <strong>
+                    {selectedPlayerCard.nokGiven}/
+                    {selectedPlayerCard.nokTaken}
+                  </strong>
+                </div>
+                <div>
+                  <span className="lbl">K / D</span>
+                  <strong>
+                    {selectedPlayerCard.kills}/{selectedPlayerCard.deaths}
+                  </strong>
+                </div>
+                <div>
+                  <span className="lbl">K/D</span>
+                  <strong>{selectedPlayerCard.kd}</strong>
+                </div>
+                <div>
+                  <span className="lbl">Магазины</span>
+                  <strong>
+                    {selectedPlayerCard.mags != null
+                      ? selectedPlayerCard.mags
+                      : "—"}
+                  </strong>
+                </div>
+              </div>
+              <div className="replay-player-card-foot">
+                <span title={selectedPlayerCard.roleShort}>
+                  {selectedPlayerCard.roleShort}
+                </span>
+                {selectedPlayerCard.lastWeapon ? (
+                  <span title="Последнее оружие нока">
+                    {selectedPlayerCard.lastWeapon}
+                  </span>
+                ) : null}
+              </div>
+            </>
+          )}
+        </div>
+
+        <div className="replay-squad-roster" aria-label="Состав отряда">
+          <div className="replay-rail-head">
+            <strong>
+              Отряд
+              {selectedPlayerCard?.squadId != null
+                ? ` ${selectedPlayerCard.squadId}`
+                : ""}
+            </strong>
+            <span className="replay-muted">
+              {selected ? squadRoster.length : "—"}
+            </span>
+          </div>
+          <div className="replay-squad-list">
+            {!selected ? (
+              <p className="replay-muted replay-rail-hint">
+                Выбери пеха — покажем сквад
+              </p>
+            ) : !squadRoster.length ? (
+              <p className="replay-muted replay-rail-hint">Нет данных отряда</p>
+            ) : (
+              squadRoster.map((m) => (
+                <button
+                  key={m.name}
+                  type="button"
+                  className={`replay-squad-row${
+                    m.name === selected ? " is-active" : ""
+                  }${m.status !== "alive" ? " is-down" : ""}${
+                    !m.onMap ? " is-offmap" : ""
+                  }`}
+                  onClick={() => focusPlayer(m.name)}
+                  title={
+                    m.onMap
+                      ? "Показать на карте"
+                      : "Нет позиции в этот момент"
+                  }
+                >
+                  <span
+                    className={`replay-squad-st st-${m.status === "dead" ? "dead" : m.status === "nok" ? "nok" : "alive"}`}
+                  />
+                  <span className="replay-squad-name">{m.name}</span>
+                  <span className="replay-squad-kit">{m.kit}</span>
+                </button>
+              ))
+            )}
+          </div>
+        </div>
+
+        <div className="replay-settings">
+          <button
+            type="button"
+            className={`replay-settings-toggle${settingsOpen ? " is-open" : ""}`}
+            onClick={() => setSettingsOpen((v) => !v)}
+            aria-expanded={settingsOpen}
+          >
+            <span>Настройки</span>
+            <span className="replay-settings-chevron" aria-hidden>
+              {settingsOpen ? "▴" : "▾"}
+            </span>
+          </button>
+          {settingsOpen && (
+            <div className="replay-settings-body">
+              <div className="replay-rail-row">
+                <button type="button" className="replay-btn" onClick={fitMap}>
+                  Вписать
+                </button>
+                <button
+                  type="button"
+                  className="replay-btn"
+                  onClick={() => zoomBy(1.35)}
+                >
+                  Zoom+
+                </button>
+                <button
+                  type="button"
+                  className="replay-btn"
+                  onClick={() => zoomBy(1 / 1.35)}
+                >
+                  Zoom−
+                </button>
+              </div>
+              <p className="replay-muted replay-rail-hint">
+                клик по игроку = взгляд · клик в триггер = флаг · колесо = зум ·
+                drag = пан
+                {selected
+                  ? ` · взгляд: ${selected}${
+                      yawAt(playerByName.get(selected)?.facing, t) == null
+                        ? " (нет данных)"
+                        : ""
+                    }`
+                  : selectedCap
+                    ? ` · флаг: ${selectedCap}`
+                    : ""}
+              </p>
+              <div className="replay-rail-toggles">
+                <label className="replay-check">
+                  <input
+                    type="checkbox"
+                    checked={showNames}
+                    onChange={(e) => setShowNames(e.target.checked)}
+                  />
+                  Ники
+                </label>
+                <label className="replay-check">
+                  <input
+                    type="checkbox"
+                    checked={showWorld}
+                    onChange={(e) => setShowWorld(e.target.checked)}
+                  />
+                  HAB/FOB/RP
+                </label>
+                <label className="replay-check">
+                  <input
+                    type="checkbox"
+                    checked={showMarkers}
+                    onChange={(e) => setShowMarkers(e.target.checked)}
+                  />
+                  Метки
+                </label>
+                <label className="replay-check">
+                  <input
+                    type="checkbox"
+                    checked={showFx}
+                    onChange={(e) => setShowFx(e.target.checked)}
+                  />
+                  FX/трассеры
+                </label>
+                <label className="replay-check">
+                  <input
+                    type="checkbox"
+                    checked={showVehicles}
+                    onChange={(e) => setShowVehicles(e.target.checked)}
+                  />
+                  Техника
+                </label>
+                <label className="replay-check">
+                  <input
+                    type="checkbox"
+                    checked={showCaps}
+                    onChange={(e) => setShowCaps(e.target.checked)}
+                  />
+                  Caps
+                </label>
+                <label className="replay-check">
+                  <input
+                    type="checkbox"
+                    checked={showTrails}
+                    onChange={(e) => setShowTrails(e.target.checked)}
+                  />
+                  Следы
+                </label>
+                <label className="replay-check">
+                  <input
+                    type="checkbox"
+                    checked={showDead}
+                    onChange={(e) => setShowDead(e.target.checked)}
+                  />
+                  Мёртвые
+                </label>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="replay-rail-block replay-killfeed-wrap">
+          <div className="replay-rail-head">
+            <strong>Killfeed</strong>
+            <span className="replay-muted">
+              {formatDuration(t)} · {feedUntilT.length}
+            </span>
+          </div>
+          <div className="replay-killfeed">
+            {feedPage.map((e, i) => (
+              <div
+                key={`${e.t}-${e.killer}-${e.victim}-${i}`}
+                className="replay-killfeed-row is-nok"
+                title="Нок"
+              >
+                <span className="kf-time">{formatDuration(e.t)}</span>
+                <span className="kf-killer">{e.killer || "—"}</span>
+                <span className="kf-state" aria-label="нок">
+                  <KfPulseIcon />
+                </span>
+                <span className="kf-victim">{e.victim || "—"}</span>
+              </div>
+            ))}
+            {!feedPage.length && (
+              <p className="replay-muted replay-rail-hint">Пока пусто…</p>
+            )}
+          </div>
+          <div className="replay-killfeed-pager">
+            <button
+              type="button"
+              className="replay-btn"
+              disabled={kfPageSafe <= 0}
+              onClick={() => setKfPage((p) => Math.max(0, p - 1))}
+            >
+              ←
+            </button>
+            <span className="replay-muted">
+              {kfPageSafe + 1}/{kfPages}
+              <span className="replay-killfeed-pager-note"> · по 50</span>
+            </span>
+            <button
+              type="button"
+              className="replay-btn"
+              disabled={kfPageSafe >= kfPages - 1}
+              onClick={() =>
+                setKfPage((p) => Math.min(kfPages - 1, p + 1))
+              }
+            >
+              →
+            </button>
+          </div>
+        </div>
       </aside>
     </div>
   );
