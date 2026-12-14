@@ -2439,6 +2439,17 @@ def _event_at(ev: dict) -> datetime | None:
         return None
 
 
+def _combat_pair_keys(ev: dict) -> tuple[str, str]:
+    """Stable killer/victim identity for cover checks (prefer Steam, else key)."""
+    ks = str(ev.get("killerSteam") or ev.get("steam") or "").strip()
+    vs = str(ev.get("victimSteam") or "").strip()
+    kk = str(ev.get("killerKey") or "").strip()
+    vk = str(ev.get("victimKey") or "").strip()
+    killer = f"s#{ks}" if ks.startswith("7656") else kk
+    victim = f"s#{vs}" if vs.startswith("7656") else vk
+    return killer, victim
+
+
 def noks_covering_kills(
     wounds: list[dict],
     dies: list[dict],
@@ -2449,22 +2460,26 @@ def noks_covering_kills(
 ) -> list[dict]:
     """Wound noks + Die-without-Inactive + orphan give-up/one-shot Dies as noks.
 
-    Table rule: knocks >= kills. Squad often credits Die (give-up / vehicle /
-    reattribute) without a Wound line for the same killer→victim; those kills
-    must still count as a knock.
+    Table rule: knocks >= kills. Every Wound() counts (including downs that are
+    later revived). Squad often credits Die (give-up / vehicle / reattribute)
+    without a Wound line for the same killer→victim; those kills must still
+    count as a knock. Do not drop orphans on KillingDamage<=0 — give-up Dies
+    still imply a knock.
     """
     out: list[dict] = list(wounds)
     for d in die_noks or []:
         dt = _event_at(d)
         skip = False
-        if dt is not None:
+        dk, dv = _combat_pair_keys(d)
+        if dt is not None and dk and dv:
             for w in wounds:
                 wdt = _event_at(w)
                 if wdt is None:
                     continue
+                wk, wv = _combat_pair_keys(w)
                 if (
-                    w.get("killerKey") == d.get("killerKey")
-                    and w.get("victimKey") == d.get("victimKey")
+                    wk == dk
+                    and wv == dv
                     and abs((wdt - dt).total_seconds()) <= die_nok_dedupe_sec
                 ):
                     skip = True
@@ -2473,21 +2488,19 @@ def noks_covering_kills(
             out.append(d)
 
     for d in dies:
-        try:
-            dmg = float(d.get("dmg") or 0)
-        except (TypeError, ValueError):
-            dmg = 0.0
-        if dmg <= 0:
-            continue
         kk = d.get("killerKey")
         vk = d.get("victimKey")
         if not kk or not vk or kk == vk:
+            continue
+        dk, dv = _combat_pair_keys(d)
+        if not dk or not dv or dk == dv:
             continue
         dt = _event_at(d)
         covered = False
         if dt is not None:
             for w in out:
-                if w.get("killerKey") != kk or w.get("victimKey") != vk:
+                wk, wv = _combat_pair_keys(w)
+                if wk != dk or wv != dv:
                     continue
                 wdt = _event_at(w)
                 if wdt is None:

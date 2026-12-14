@@ -108,7 +108,7 @@ export async function listSriFactions() {
 }
 
 /** Ручной шлак Alex (липа TG и т.п.) + авто без нормального username. */
-export const SRI_SLAG_NICKS = new Set(["maskey", "alafolix", "ready"]);
+export const SRI_SLAG_NICKS = new Set(["maskey", "alafolix"]);
 
 function isSlagNick(nick: string | null | undefined): boolean {
   const n = (nick || "")

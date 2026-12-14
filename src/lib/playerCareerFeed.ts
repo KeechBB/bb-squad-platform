@@ -608,7 +608,7 @@ export async function buildPlayerCareerFeed(nick: string): Promise<PlayerCareerF
           kills: countStat(m.kills),
           deaths: countStat(m.deaths),
           res: countStat(m.revives),
-          nok: countStat(m.noks),
+          nok: Math.max(countStat(m.noks), countStat(m.kills)),
           dmg: Math.round(Number(m.dmg) || 0),
           won: m.won ?? null,
           net: Number(m.net) || 0,
@@ -758,7 +758,7 @@ export async function buildPlayerCareerFeed(nick: string): Promise<PlayerCareerF
         byMatch.get(m.id)!.rows.push({
           nick: n,
           res: countStat(m.revives),
-          nok: countStat(m.noks),
+          nok: Math.max(countStat(m.noks), countStat(m.kills)),
           kills: countStat(m.kills),
           deaths: countStat(m.deaths),
           dmg: Math.round(Number(m.dmg) || 0),

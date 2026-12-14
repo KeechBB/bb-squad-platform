@@ -285,7 +285,11 @@ export async function buildPlayerPublicMatchHistory(
         hasNet: m.net != null && Number.isFinite(Number(m.net)),
         won: m.won === true ? true : m.won === false ? false : null,
         res: slimCombatCount(m, "revives", "res"),
-        nok: slimCombatCount(m, "noks", "nok"),
+        // Ноки ≥ килы: Wound (в т.ч. подняли) + orphan give-up без Wound.
+        nok: Math.max(
+          slimCombatCount(m, "noks", "nok"),
+          slimCombatCount(m, "kills")
+        ),
         kills: slimCombatCount(m, "kills"),
         deaths: slimCombatCount(m, "deaths"),
         server: publicServerLabel(String(metaServer)),
@@ -437,11 +441,8 @@ export async function buildPlayerPublicMatchHistory(
         : undefined,
       server: serverLabel,
       playersUrl: "", // паблик: разбор через RP ledger, не KV players
-      // Результат в профиле = знак ΔRP (канон для игрока), не сырой team-won из лога.
-      won:
-        rpDelta != null && Math.abs(rpDelta) >= 1
-          ? rpDelta > 0
-          : m.won,
+      // Результат = победа/поражение команды. ΔRP может быть минусом при победе.
+      won: m.won === true ? true : m.won === false ? false : null,
       res: m.res,
       nok: m.nok,
       kills: m.kills,

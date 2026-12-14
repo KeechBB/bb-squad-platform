@@ -255,7 +255,9 @@ async function loadPublicMatchBundlesFromLedger(): Promise<PublicBundle[]> {
       prev.kills = (prev.kills || 0) + countStat(m.kills);
       prev.deaths = (prev.deaths || 0) + countStat(m.deaths);
       prev.res = (prev.res || 0) + countStat(m.revives);
-      prev.nok = (prev.nok || 0) + countStat(m.noks);
+      // Knocks >= kills per match (revived downs still count as nok).
+      prev.nok =
+        (prev.nok || 0) + Math.max(countStat(m.noks), countStat(m.kills));
       prev.vehicleKills =
         (prev.vehicleKills || 0) + Math.max(0, Math.floor(Number(m.vehicleKills) || 0));
       prev.dmg = Math.round((prev.dmg || 0) + (Number(m.dmg) || 0));
@@ -881,20 +883,15 @@ export async function buildPlayerPublicCombatStats(
       kills += countStat(m.kills);
       deaths += countStat(m.deaths);
       res += countStat(m.revives);
-      nok += countStat(m.noks);
+      nok += Math.max(countStat(m.noks), countStat(m.kills));
       dmg += Number(m.dmg) || 0;
       vehicleKills += Math.max(0, Math.floor(Number(m.vehicleKills) || 0));
-      // W–L как в истории: знак net/ΔRP, иначе team-won.
+      // W–L = победа команды, не знак личного ΔRP.
       if (m.net != null && Number.isFinite(Number(m.net))) {
-        const net = Number(m.net);
-        netSum += net;
+        netSum += Number(m.net);
         netHits += 1;
-        if (Math.abs(net) >= 0.5) {
-          if (net > 0) wins += 1;
-          else losses += 1;
-        } else if (m.won === true) wins += 1;
-        else if (m.won === false) losses += 1;
-      } else if (m.won === true) wins += 1;
+      }
+      if (m.won === true) wins += 1;
       else if (m.won === false) losses += 1;
     }
     const games = matches.length;

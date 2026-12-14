@@ -996,6 +996,39 @@ def _match_hist_row(
         if e.get("kind") in ("vehicle_loss", "vehicle_loss_driver")
         and _side(e, "victim")
     ]
+    # Ноки = все Wound() (в т.ч. потом подняли) + orphan give-up без Wound.
+    noks = [
+        e for e in mb["events"] if e.get("kind") == "nok" and _side(e, "killer")
+    ]
+    # Инвариант как на TR: каждый килл был ноком. Добиваем синтетикой, если
+    # Wound() не попал в лог / атрибуция Die≠Wound, чтобы UI не врал.
+    if len(noks) < len(kills):
+        covered_victims: set[tuple[str, str]] = set()
+        for e in noks:
+            covered_victims.add(
+                (str(e.get("victim") or ""), str(e.get("time") or ""))
+            )
+        for e in kills:
+            key = (str(e.get("victim") or ""), str(e.get("time") or ""))
+            if key in covered_victims:
+                continue
+            syn = {
+                "kind": "nok",
+                "time": e.get("time"),
+                "killer": e.get("killer"),
+                "victim": e.get("victim"),
+                "killerKey": e.get("killerKey"),
+                "victimKey": e.get("victimKey"),
+                "delta": 0,
+                "teamkill": False,
+                "formula": e.get("formula") or "v2",
+                "source": "kill_floor",
+                "weapon": e.get("weapon") or "",
+            }
+            noks.append(syn)
+            covered_victims.add(key)
+            if len(noks) >= len(kills):
+                break
     server = str(mb.get("server") or "").strip().upper()
     if server not in ("PB1", "PB2"):
         sk = _norm_pub_server(mb.get("serverKey"))
@@ -1022,9 +1055,7 @@ def _match_hist_row(
             for e in mb["events"]
             if e.get("kind") in ("die", "tk") and _side(e, "victim")
         ],
-        "noks": [
-            e for e in mb["events"] if e.get("kind") == "nok" and _side(e, "killer")
-        ],
+        "noks": noks,
         "gotNoks": [
             e for e in mb["events"] if e.get("kind") == "nok" and _side(e, "victim")
         ],
@@ -1577,6 +1608,8 @@ def main() -> None:
                 nok_n = sum(1 for e in nok_ev if e.get("kind") == "nok")
             else:
                 nok_n = len(nok_ev)
+            # Knocks >= kills (revived Wound + orphan give-up / missing Wound).
+            nok_n = max(int(nok_n), int(kill_n))
             slim_ms.append(
                 {
                     "id": m.get("id"),

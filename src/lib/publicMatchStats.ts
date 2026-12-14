@@ -283,7 +283,7 @@ export async function buildPublicMatchStats(
         : Math.max(0, rawKills - vehicleKills);
       const deaths = countStat(hit.deaths);
       const res = countStat(hit.revives);
-      const nok = countStat(hit.noks);
+      const nok = Math.max(countStat(hit.noks), kills);
       const dmg = Math.round(Number(hit.dmg) || 0);
       const net = Math.round((Number((hit as { net?: number }).net) || 0) * 10) / 10;
       const stat: PublicMatchStatRow = {
