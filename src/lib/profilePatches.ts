@@ -239,6 +239,35 @@ export const PROFILE_PATCH_OPTIONS = [
     tip: "AT4 «Гирлянда» · Common · Новогодний кейс / площадка",
     gate: "creator" as const,
   },
+  // NY BP S3 Immortal — только инвентарь (площадка после ОКра Alex)
+  {
+    id: "bp-ny3-immortal-m4-mandarin-watch",
+    file: "bp-ny3-immortal-m4-mandarin-watch-v1.png",
+    label: "M4 «Мандариновый караул»",
+    tip: "M4 «Мандариновый караул» · Immortal · NY Battle Pass S3 · превью",
+    gate: "bp-ny3" as const,
+  },
+  {
+    id: "bp-ny3-immortal-ak74-orchard-lights",
+    file: "bp-ny3-immortal-ak74-orchard-lights-v1.png",
+    label: "АК-74М «Гирлянда двора»",
+    tip: "АК-74М «Гирлянда двора» · Immortal · NY Battle Pass S3 · превью",
+    gate: "bp-ny3" as const,
+  },
+  {
+    id: "bp-ny3-immortal-m9-midnight-toast",
+    file: "bp-ny3-immortal-m9-midnight-toast-v1.png",
+    label: "M9 «Тост полночи»",
+    tip: "M9 «Тост полночи» · Immortal · NY Battle Pass S3 · превью",
+    gate: "bp-ny3" as const,
+  },
+  {
+    id: "bp-ny3-immortal-knife-north-fang",
+    file: "bp-ny3-immortal-knife-north-fang-v1.png",
+    label: "Нож «Северный клык»",
+    tip: "Карамбит «Северный клык» · Immortal · NY Battle Pass S3 · превью",
+    gate: "bp-ny3" as const,
+  },
 ] as const;
 
 export type ProfilePatchId = (typeof PROFILE_PATCH_OPTIONS)[number]["id"];
@@ -259,6 +288,7 @@ type PatchGate =
   | "bp-l15"
   | "creator"
   | "bp-hw2"
+  | "bp-ny3"
   | "event-day-kills"
   | "event-day-res";
 
@@ -333,6 +363,10 @@ export function profilePatchChoicesFor(opts: {
       );
     }
     if (gate === "bp-hw2") {
+      return unlocks.has(opt.id) || opts.steamId === SITE_CREATOR_STEAM_ID;
+    }
+    if (gate === "bp-ny3") {
+      // Пока не на площадке: только unlock (инвентарь) или Keech для QA.
       return unlocks.has(opt.id) || opts.steamId === SITE_CREATOR_STEAM_ID;
     }
     if (gate === "event-day-kills" || gate === "event-day-res") {
