@@ -63,27 +63,27 @@ def viewer_team_from_raw(raw) -> int | None:
 
 
 def team_from_class(cls: str | None, team) -> int | None:
-    """Faction hint from blueprint name only. Never invent Team1 for unknown."""
+    """Faction hint from blueprint name. Never invent Team1 for unknown."""
     c = (cls or "").upper()
-    if "_RGF" in c or "RGF_" in c or "_RUS" in c or "RUS_" in c or "VDV" in c:
+    # Match sides on this layer family: RGF/RUS → 1, PLA → 2 (same as fix_teams).
+    if (
+        c.startswith("RGF")
+        or "_RGF" in c
+        or "RGF_" in c
+        or "_RUS" in c
+        or "RUS_" in c
+        or "VDV" in c
+    ):
         return 1
     if (
-        "_BAF" in c
-        or "BAF_" in c
+        c.startswith("PLA")
         or "_PLA" in c
         or "PLA_" in c
         or "PLAN" in c
-        or "_US_" in c
-        or "USMC" in c
-        or "_CAF" in c
-        or "ADF_" in c
+        or "FOBRADIO_PLA" in c
+        or "EQUIPPABLERALLYPOINT_PLA" in c
     ):
-        # Side-agnostic faction skins still need squad/raw — only trust when
-        # the class is clearly one side's equippable AND team already 1/2.
-        if "_PLA" in c or "PLA_" in c or "PLAN" in c:
-            return 2 if team not in (1, 2) else int(team)
-        if "_RGF" in c or "RGF_" in c:
-            return 1
+        return 2
     if team in (1, 2):
         return int(team)
     return None
@@ -350,11 +350,20 @@ def main() -> None:
                     squad_team = tid
         if squad_id is not None:
             row["squad_id"] = squad_id
-        # Rally/HAB/radio: SquadState team wins (generic BP_SquadRallyPoint has no faction).
-        if squad_team in (1, 2) and (
-            meta["kind"] in ("rally", "hab", "radio") or row.get("team") not in (1, 2)
-        ):
+        # Rally: generic BP_SquadRallyPoint has no faction — SquadState is truth.
+        # HAB/radio: trust blueprint faction (RGF_/PLA_) over a sticky SquadState.
+        if meta["kind"] == "rally" and squad_team in (1, 2):
             row["team"] = squad_team
+        elif meta["kind"] in ("hab", "radio"):
+            cls_team = team_from_class(meta["class_name"], None)
+            if cls_team in (1, 2):
+                row["team"] = cls_team
+            elif row.get("team") not in (1, 2) and squad_team in (1, 2):
+                row["team"] = squad_team
+            elif row.get("team") not in (1, 2):
+                tid = by_name_team.get(placer) if placer else None
+                if tid in (1, 2):
+                    row["team"] = tid
         elif row.get("team") not in (1, 2) and squad_team in (1, 2):
             row["team"] = squad_team
 
