@@ -125,8 +125,8 @@ export function Season2BattlePass({
     Math.round((progressCurrent / Math.max(1, progressTarget)) * 100)
   );
 
-  const faqBlocks = useMemo(() => {
-    if (!isNy3) return [];
+  const faq = useMemo(() => {
+    if (!isNy3) return null;
     const status =
       selected === cur ? "current" : selected < cur ? "done" : "locked";
     return buildS3LevelFaq(level, selectedReward, {
@@ -143,6 +143,24 @@ export function Season2BattlePass({
     progressCurrent,
     progressTarget,
   ]);
+
+  function faqHi(text: string) {
+    // Числа, ≥80%, BBC/B$, PB/TR, «не нок» и т.п. — жёлтым.
+    const parts = text.split(
+      /(\d[\d\s ]*|\d+\/\d+|≥\s*\d+%|PB\d|TR\d–TR\d|TR\d|BBC|B\$|SEED|не нок|финальный килл|накопительно|≥80%)/gi
+    );
+    return parts.map((p, i) =>
+      /^(?:\d[\d\s ]*|\d+\/\d+|≥\s*\d+%|PB\d|TR\d–TR\d|TR\d|BBC|B\$|SEED|не нок|финальный килл|накопительно|≥80%)$/i.test(
+        p
+      ) ? (
+        <em key={i} className="bp-s2-faq-hi">
+          {p}
+        </em>
+      ) : (
+        <span key={i}>{p}</span>
+      )
+    );
+  }
 
   /** Доля заполненной полоски трека: закрытые уровни + доля текущего. */
   const trackFillPct = useMemo(() => {
@@ -435,58 +453,22 @@ export function Season2BattlePass({
 
         {/* 5+6 — низ: FAQ (S3) / 5 кругов (S2) | превью награды */}
         <div className="bp-s2-bottom">
-          {isNy3 ? (
+          {isNy3 && faq ? (
             <section className="bp-s2-faq" aria-label="FAQ уровня">
-              <header className="bp-s2-faq-head">
-                <p className="bp-s2-faq-eyebrow">FAQ уровня</p>
-                <h3>
-                  Ур. {level.level} · {level.title}
-                </h3>
-                <p className="bp-s2-faq-task">{level.task}</p>
-                <div className="bp-s2-faq-progress">
-                  <span>
-                    {selected === cur
-                      ? "Текущее задание"
-                      : selected < cur
-                        ? "Выполнено"
-                        : "Ещё не открыто"}
-                  </span>
-                  <span>
-                    {progressCurrent}/{progressTarget} {level.unit}
-                  </span>
-                  <div
-                    className="bp-s2-task-bar"
-                    role="progressbar"
-                    aria-valuenow={progressCurrent}
-                    aria-valuemin={0}
-                    aria-valuemax={progressTarget}
-                  >
-                    <i style={{ width: `${pct}%` }} />
-                  </div>
-                </div>
-              </header>
-              <div className="bp-s2-faq-body">
-                {faqBlocks.map((block) => (
-                  <article key={block.title} className="bp-s2-faq-card is-solo">
-                    <h4>{block.title}</h4>
-                    <ul>
-                      {block.lines.map((line, i) => (
-                        <li key={`${block.title}-${i}`}>
-                          {line.parts.map((p, j) =>
-                            p.hl ? (
-                              <em key={j} className="bp-s2-faq-hl">
-                                {p.t}
-                              </em>
-                            ) : (
-                              <span key={j}>{p.t}</span>
-                            )
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  </article>
-                ))}
-              </div>
+              <article className="bp-s2-faq-sheet">
+                <h3 className="bp-s2-faq-title">{faq.title}</h3>
+                <ul className="bp-s2-faq-list">
+                  {faq.bullets.map((b, i) => (
+                    <li key={`lead-${i}`}>{faqHi(b)}</li>
+                  ))}
+                </ul>
+                <h4 className="bp-s2-faq-how-title">{faq.howTitle}</h4>
+                <ul className="bp-s2-faq-list">
+                  {faq.how.map((b, i) => (
+                    <li key={`how-${i}`}>{faqHi(b)}</li>
+                  ))}
+                </ul>
+              </article>
             </section>
           ) : (
             <section className="bp-s2-milestones" aria-label="Награды сезона">
