@@ -177,7 +177,7 @@ export function Season2BattlePass({
   function pickLevel(lv: number) {
     setSelected(lv);
     const hit = rewards.find((r) => r.level === lv);
-    if (hit) setPreviewId(hit.id);
+    setPreviewId(hit?.id ?? null);
   }
 
   return (
@@ -433,7 +433,7 @@ export function Season2BattlePass({
           </aside>
         </div>
 
-        {/* 5+6 — S3: FAQ · S2: 5 кругов + превью */}
+        {/* 5+6 — низ: FAQ (S3) / 5 кругов (S2) | превью награды */}
         <div className="bp-s2-bottom">
           {isNy3 ? (
             <section className="bp-s2-faq" aria-label="FAQ уровня">
@@ -476,116 +476,107 @@ export function Season2BattlePass({
                     </ul>
                   </article>
                 ))}
-                {selectedReward?.image ? (
-                  <aside className="bp-s2-faq-reward-art">
-                    <p>Награда</p>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={fullImage(selectedReward)}
-                      alt={selectedReward.name}
-                    />
-                  </aside>
-                ) : null}
               </div>
             </section>
           ) : (
-            <>
-              <section className="bp-s2-milestones" aria-label="Награды сезона">
-                {milestoneRewards.map((r) => {
-                  const isBg = r.kind === "bg";
-                  const iconSrc = mileImage(r);
-                  return (
-                    <button
-                      key={r.id}
-                      type="button"
-                      className={[
-                        "bp-s2-mile",
-                        isBg ? "is-bg" : "is-clean",
-                        r.id === "hw2-trophy" ? "is-relic" : "",
-                        r.id === "hw2-nick" ? "is-nick" : "",
-                        r.id === "hw2-knife" || r.id === "hw2-gun"
-                          ? "is-blood-knife"
-                          : "",
-                        previewId === r.id ? "is-on" : "",
-                        hoverId === r.id ? "is-hover" : "",
-                      ]
-                        .filter(Boolean)
-                        .join(" ")}
-                      onClick={() => openReward(r)}
-                      onMouseEnter={() => setHoverId(r.id)}
-                      onMouseLeave={() => setHoverId(null)}
-                      onFocus={() => setHoverId(r.id)}
-                      onBlur={() => setHoverId(null)}
-                      title={`Уровень ${r.level} · ${r.name}`}
+            <section className="bp-s2-milestones" aria-label="Награды сезона">
+              {milestoneRewards.map((r) => {
+                const isBg = r.kind === "bg";
+                const iconSrc = mileImage(r);
+                return (
+                  <button
+                    key={r.id}
+                    type="button"
+                    className={[
+                      "bp-s2-mile",
+                      isBg ? "is-bg" : "is-clean",
+                      r.id === "hw2-trophy" ? "is-relic" : "",
+                      r.id === "hw2-nick" ? "is-nick" : "",
+                      r.id === "hw2-knife" || r.id === "hw2-gun"
+                        ? "is-blood-knife"
+                        : "",
+                      previewId === r.id ? "is-on" : "",
+                      hoverId === r.id ? "is-hover" : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                    onClick={() => openReward(r)}
+                    onMouseEnter={() => setHoverId(r.id)}
+                    onMouseLeave={() => setHoverId(null)}
+                    onFocus={() => setHoverId(r.id)}
+                    onBlur={() => setHoverId(null)}
+                    title={`Уровень ${r.level} · ${r.name}`}
+                  >
+                    <span
+                      className="bp-s2-mile-lvl"
+                      data-text={`Уровень ${r.level}`}
                     >
-                      <span
-                        className="bp-s2-mile-lvl"
-                        data-text={`Уровень ${r.level}`}
-                      >
-                        Уровень {r.level}
-                      </span>
-                      <span className="bp-s2-mile-ring">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={iconSrc} alt="" />
-                      </span>
-                    </button>
-                  );
-                })}
-              </section>
-
-              <aside
-                className={`bp-s2-side-art${sideReward ? " has-preview" : ""}${
-                  hoverReward ? " is-hovering" : ""
-                }`}
-                aria-label="Превью награды"
-              >
-                {sideReward ? (
-                  <div className="bp-s2-side-preview">
-                    {previewReward && !hoverReward ? (
-                      <button
-                        type="button"
-                        className="bp-s2-preview-close"
-                        aria-label="Закрыть"
-                        onClick={() => setPreviewId(null)}
-                      >
-                        ×
-                      </button>
-                    ) : null}
-                    <p className="bp-s2-side-preview-lvl">
-                      Уровень {sideReward.level} · {sideReward.short}
-                    </p>
-                    <strong className="bp-s2-side-preview-name">
-                      {sideReward.name}
-                    </strong>
-                    <p className="bp-s2-side-preview-desc">
-                      <span className="bp-s2-side-preview-desc-label">
-                        За что награда
-                      </span>
-                      {sideReward.preview || sideReward.hover}
-                    </p>
-                    <div
-                      className={`bp-s2-side-preview-art${
-                        sideReward.kind === "bg" ? " is-bg" : ""
-                      }${
-                        sideReward.id === "hw2-trophy" ? " is-relic" : ""
-                      }${
-                        sideReward.id === "hw2-knife" ||
-                        sideReward.id === "hw2-gun"
-                          ? " is-blood-knife"
-                          : ""
-                      }`}
-                    >
+                      Уровень {r.level}
+                    </span>
+                    <span className="bp-s2-mile-ring">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={fullImage(sideReward)} alt="" />
-                    </div>
-                  </div>
-                ) : (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img className="bp-s2-side-idle" src={idleArt} alt="" />
-                )}
-              </aside>
-            </>
+                      <img src={iconSrc} alt="" />
+                    </span>
+                  </button>
+                );
+              })}
+            </section>
           )}
+
+          <aside
+            className={`bp-s2-side-art${sideReward ? " has-preview" : ""}${
+              hoverReward ? " is-hovering" : ""
+            }`}
+            aria-label="Превью награды"
+          >
+            {sideReward ? (
+              <div className="bp-s2-side-preview">
+                {previewReward && !hoverReward ? (
+                  <button
+                    type="button"
+                    className="bp-s2-preview-close"
+                    aria-label="Закрыть"
+                    onClick={() => setPreviewId(null)}
+                  >
+                    ×
+                  </button>
+                ) : null}
+                <p className="bp-s2-side-preview-lvl">
+                  Уровень {sideReward.level} · {sideReward.short}
+                </p>
+                <strong className="bp-s2-side-preview-name">
+                  {sideReward.name}
+                </strong>
+                <p className="bp-s2-side-preview-desc">
+                  <span className="bp-s2-side-preview-desc-label">
+                    За что награда
+                  </span>
+                  {sideReward.preview || sideReward.hover}
+                </p>
+                <div
+                  className={`bp-s2-side-preview-art${
+                    sideReward.kind === "bg" ? " is-bg" : ""
+                  }${
+                    sideReward.id === "hw2-trophy" ||
+                    sideReward.id === "ny3-trophy-tree"
+                      ? " is-relic"
+                      : ""
+                  }${
+                    sideReward.id === "hw2-knife" ||
+                    sideReward.id === "hw2-gun"
+                      ? " is-blood-knife"
+                      : ""
+                  }`}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={fullImage(sideReward)} alt="" />
+                </div>
+              </div>
+            ) : (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img className="bp-s2-side-idle" src={idleArt} alt="" />
+            )}
+          </aside>
         </div>
       </main>
     </CanvasScaleStage>

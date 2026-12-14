@@ -23461,14 +23461,14 @@ body:has(.replay-page-stage) {
   box-sizing: border-box;
 }
 
-/* Season 3 NY: кружки без плашек · FAQ внизу · арт крупнее */
+/* Season 3 NY: кружки без плашек · FAQ вместо 5 кругов · превью награды справа */
 .bp-page.bp-s2.is-ny3 {
   grid-template-rows: auto auto minmax(0, 1.55fr) minmax(210px, 0.78fr);
   grid-template-areas:
     "hero hero"
     "track track"
     "stage board"
-    "faq faq";
+    "faq side";
 }
 .bp-page.bp-s2.is-ny3 .bp-s2-track {
   --s2-reward-h: 0px;
@@ -23599,7 +23599,7 @@ body:has(.replay-page-stage) {
 }
 .bp-page.bp-s2.is-ny3 .bp-s2-faq-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   min-height: 0;
 }
@@ -23628,37 +23628,9 @@ body:has(.replay-page-stage) {
 .bp-page.bp-s2.is-ny3 .bp-s2-faq-card li + li {
   margin-top: 4px;
 }
-.bp-page.bp-s2.is-ny3 .bp-s2-faq-reward-art {
-  border-radius: 10px;
-  border: 1px solid rgba(167, 139, 250, 0.28);
-  background: #050608;
-  padding: 8px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  min-height: 0;
-}
-.bp-page.bp-s2.is-ny3 .bp-s2-faq-reward-art p {
-  margin: 0;
-  font-size: 0.7rem;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: #c4b5fd;
-}
-.bp-page.bp-s2.is-ny3 .bp-s2-faq-reward-art img {
-  width: 100%;
-  max-height: 140px;
-  object-fit: contain;
-  display: block;
-}
-@media (max-width: 1100px) {
+@media (max-width: 900px) {
   .bp-page.bp-s2.is-ny3 .bp-s2-faq-grid {
-    grid-template-columns: 1fr 1fr;
-  }
-  .bp-page.bp-s2.is-ny3 .bp-s2-faq-reward-art {
-    grid-column: 1 / -1;
-    max-height: 160px;
+    grid-template-columns: 1fr;
   }
 }
 
