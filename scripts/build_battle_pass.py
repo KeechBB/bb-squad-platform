@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """
-Battle Pass Season 2 · Halloween — прогресс по матчам паблика (TPUB1/PB1).
+Battle Pass Season 3 · New Year — прогресс по матчам паблика (PB1/TPUB1 + PB2/TPUB2).
 
 Считает только матчи ПОСЛЕ cutoverAfterMatchId (со следующей карты после включения).
 Участники: User с profileComplete=true.
 «Сыграть матч»: ≥80% длительности в игре. SEED / Jensen — не в зачёт.
-S1 «Фруктовый Сад» архив: data/public/battle-pass-s1.json
+S1 архив: data/public/battle-pass-s1.json
+S2 архив: data/public/battle-pass-s2.json
 
 Запуск:
   python build_battle_pass.py              # sync cutover + heal дыр BP↔ledger
@@ -26,11 +27,14 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 # S1 ends 31.10.2026 23:59:59 Moscow — archive only.
-# S2 Halloween: 04.11.2026 — 30.11.2026.
+# S2 Halloween: 04.11.2026 — 30.11.2026 (archived).
+# S3 New Year: 14.12.2026 10:00 — 10.01.2027.
 MSK = timezone(timedelta(hours=3))
 S1_END = datetime(2026, 10, 31, 23, 59, 59, tzinfo=MSK)
 S2_START = datetime(2026, 11, 4, 0, 0, 0, tzinfo=MSK)
 S2_END = datetime(2026, 11, 30, 23, 59, 59, tzinfo=MSK)
+S3_START = datetime(2026, 12, 14, 10, 0, 0, tzinfo=MSK)
+S3_END = datetime(2027, 1, 10, 23, 59, 59, tzinfo=MSK)
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -55,26 +59,27 @@ TIERS = Path(
 if not TIERS.is_file():
     TIERS = ROOT.parent / "KV" / "public" / "data" / "tiers.json"
 
-SEASON_ID = "hw2-2026-11"
+SEASON_ID = "ny3-2026-12"
 MAX_LEVEL = 25
+# Targets match BP_S3_LEVELS in src/lib/battlePassSeason3.ts
 LEVEL_TARGETS = {
     1: 1,
-    2: 3,
-    3: 3,
-    4: 3,
-    5: 2,
-    6: 6,
-    7: 6,
-    8: 5,
-    9: 6,
+    2: 4,
+    3: 4,
+    4: 4,
+    5: 1,
+    6: 8,
+    7: 8,
+    8: 4,
+    9: 10,
     10: 3,
-    11: 20,
+    11: 25,
     12: 2,
     13: 1,
-    14: 10,
-    15: 4,
+    14: 12,
+    15: 2,
     16: 1,
-    17: 100,
+    17: 80,
     18: 2,
     19: 1,
     20: 5,
@@ -82,9 +87,15 @@ LEVEL_TARGETS = {
     22: 1,
     23: 1,
     24: 1,
-    25: 15,
+    25: 1,
 }
 _DESERT_RE = re.compile(r"basrah|mutaha|tallil|fallujah|kokan|chora", re.I)
+# S3 L12: winter / forest pool (product FAQ)
+_WINTER_FOREST_RE = re.compile(
+    r"narva|yehorivka|gorodok|mestia|black\s*coast|belaya|fool.?s?\s*road|"
+    r"goose\s*bay|harju|skorpo",
+    re.I,
+)
 _MRAP_RE = re.compile(
     r"CPV|MRAP|MATV|M-?ATV|TAPV|M1151|M1117|RG-?31|COUGAR|HUSKY|MAXXPRO|"
     r"BUSHMASTER|TIGR|CSK131|COBRA2?|KOZAK|LPPV|LUVW|PMV",
@@ -274,6 +285,10 @@ def is_desert_map(map_name: str) -> bool:
     return bool(_DESERT_RE.search(str(map_name or "")))
 
 
+def is_winter_forest_map(map_name: str) -> bool:
+    return bool(_WINTER_FOREST_RE.search(str(map_name or "")))
+
+
 def empty_player(reg: dict) -> dict:
     return {
         "nick": reg["nick"],
@@ -347,10 +362,10 @@ def _match_id_dt(mid: str) -> datetime | None:
     return None
 
 
-def cutover_before_s2(ledger: dict) -> str:
-    """Last ledger match strictly before Season 2 start (04.11.2026 00:00 MSK).
+def cutover_before_s3(ledger: dict) -> str:
+    """Last ledger match strictly before Season 3 start (14.12.2026 10:00 MSK).
 
-    NEVER use ledger tip — that zeroes progress for every already-played S2 match.
+    NEVER use ledger tip — that zeroes progress for already-played S3 matches.
     """
     before: list[str] = []
     for m in ledger.get("matches") or []:
@@ -358,21 +373,44 @@ def cutover_before_s2(ledger: dict) -> str:
             continue
         mid = str(m.get("id") or "")
         dt = _match_id_dt(mid)
-        if dt is not None and dt < S2_START:
+        if dt is not None and dt < S3_START:
             before.append(mid)
     if before:
         return before[-1]
     return "0"
 
 
+def archive_s2_if_needed(state: dict) -> None:
+    """Freeze live hw2 JSON into battle-pass-s2.json once (never overwrite)."""
+    sid = str(state.get("seasonId") or "")
+    if not sid.startswith("hw2"):
+        return
+    dest = (ROOT / "data" / "public" / "battle-pass-s2.json").resolve()
+    if dest.is_file() and dest.stat().st_size > 1000:
+        print(f"BP: S2 archive already present ({dest})", flush=True)
+        return
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(
+            json.dumps(state, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        print(f"BP: archived S2 → {dest} ({dest.stat().st_size} bytes)", flush=True)
+    except Exception as e:
+        print(f"BP: S2 archive failed ({e})", flush=True)
+
+
 def save_state(state: dict) -> None:
     """Atomic write. Refuse to shrink scored history unless BP_FORCE_WIPE=1.
-    Archive S1 is frozen: the scorer must never rewrite battle-pass-s1.json.
+    Archive S1/S2 are frozen: the scorer must never rewrite them.
     """
-    archive = (ROOT / "data" / "public" / "battle-pass-s1.json").resolve()
+    archives = {
+        (ROOT / "data" / "public" / "battle-pass-s1.json").resolve(),
+        (ROOT / "data" / "public" / "battle-pass-s2.json").resolve(),
+    }
     try:
-        if OUT.resolve() == archive:
-            print("BP: REFUSE write, S1 archive is frozen", flush=True)
+        if OUT.resolve() in archives:
+            print("BP: REFUSE write, season archive is frozen", flush=True)
             return
     except Exception:
         pass
@@ -416,13 +454,15 @@ def save_state(state: dict) -> None:
 
 
 def ensure_cutover(state: dict, ledger: dict) -> dict:
-    """Ensure Season 2 cutover = last match before S2_START.
+    """Ensure Season 3 cutover = last match before S3_START.
 
-    Git ships an empty stub (cutover null). Old logic set cutover to ledger tip
-    → rebuild scored 0 matches → everyone L1. Always pin to S2 start instead.
+    Migrates hw2/pb1 → ny3 with empty players (S2 archive first).
     """
     sid = str(state.get("seasonId") or "")
-    if sid.startswith("pb1") or (sid and sid != SEASON_ID and not sid.startswith("hw2")):
+    if sid.startswith("hw2") or sid.startswith("pb1") or (
+        sid and sid != SEASON_ID and not sid.startswith("ny3")
+    ):
+        archive_s2_if_needed(state)
         print(f"BP: migrating season {sid!r} → {SEASON_ID}", flush=True)
         state = {
             "seasonId": SEASON_ID,
@@ -433,22 +473,32 @@ def ensure_cutover(state: dict, ledger: dict) -> dict:
             "leaderboard": [],
             "updatedAt": _utc_now(),
         }
-    want = cutover_before_s2(ledger)
+    want = cutover_before_s3(ledger)
     cur = str(state.get("cutoverAfterMatchId") or "").strip()
-    # Missing / stub / tip-of-ledger mistake → pin to S2 boundary.
-    if not cur or cur == "0" or (want and cur > want and not (state.get("scoredMatchIds") or [])):
+    # Missing / stub → pin to S3 boundary. Allow force wipe for intentional reset.
+    force = (os.environ.get("BP_FORCE_WIPE") or "").strip() in ("1", "true", "yes")
+    if (
+        not cur
+        or cur == "0"
+        or (want and cur > want and not (state.get("scoredMatchIds") or []))
+        or (force and sid.startswith("ny3") and not (state.get("scoredMatchIds") or []))
+    ):
         state["cutoverAfterMatchId"] = want
         print(
-            f"BP: cutoverAfterMatchId={want!r} (S2 starts {S2_START.isoformat()})",
+            f"BP: cutoverAfterMatchId={want!r} (S3 starts {S3_START.isoformat()})",
             flush=True,
         )
     state["seasonId"] = SEASON_ID
-    # После 30.11.2026 23:59:59 MSK подсчёт S2 заморожен.
     now = datetime.now(MSK)
-    state["enabled"] = now <= S2_END
-    if not state["enabled"]:
+    state["enabled"] = S3_START <= now <= S3_END
+    if now < S3_START:
         print(
-            f"BP: Season 2 frozen (now {now.isoformat()} > {S2_END.isoformat()})",
+            f"BP: Season 3 not started yet (now {now.isoformat()} < {S3_START.isoformat()})",
+            flush=True,
+        )
+    elif now > S3_END:
+        print(
+            f"BP: Season 3 frozen (now {now.isoformat()} > {S3_END.isoformat()})",
             flush=True,
         )
     return state
@@ -469,17 +519,22 @@ def match_after_cutover(mid: str, cutover: str) -> bool:
     return str(mid) > str(cutover)
 
 
-def match_in_s2_window(mid: str) -> bool:
-    """True only for matches inside Season 2 scoring window (04.11–30.11.2026 MSK)."""
+def match_in_s3_window(mid: str) -> bool:
+    """True only for matches inside Season 3 scoring window (14.12.2026–10.01.2027 MSK)."""
     played_at = _match_id_dt(mid)
     if played_at is None:
         return False
-    return S2_START <= played_at <= S2_END
+    return S3_START <= played_at <= S3_END
 
 
-def is_s2_scoring_frozen(now: datetime | None = None) -> bool:
-    """S2 closed from 01.12.2026 00:00 MSK — no new credits, no gap alerts."""
-    return (now or datetime.now(MSK)) > S2_END
+def is_s3_scoring_frozen(now: datetime | None = None) -> bool:
+    """S3 closed after 10.01.2027 23:59:59 MSK — no new credits."""
+    return (now or datetime.now(MSK)) > S3_END
+
+
+# Back-compat aliases used by heal/audit helpers.
+match_in_s2_window = match_in_s3_window
+is_s2_scoring_frozen = is_s3_scoring_frozen
 
 
 def per_player_stats(block: dict, aliases: dict) -> dict[str, dict]:
@@ -724,7 +779,7 @@ def advance_level(p: dict) -> None:
 
 
 def apply_level(p: dict, st: dict) -> bool:
-    """Apply one match to current S2 level. Returns True if level completed."""
+    """Apply one match to current S3 level. Returns True if level completed."""
     lvl = int(p["currentLevel"])
     if p.get("finished") or lvl < 1 or lvl > MAX_LEVEL:
         return False
@@ -733,7 +788,6 @@ def apply_level(p: dict, st: dict) -> bool:
     noks = int(st.get("noks") or 0)
     revs = int(st.get("revives") or 0)
     deaths = int(st.get("deaths") or 0)
-    veh = int(st.get("vehicleKills") or 0)
     tanks = int(st.get("tankKills") or 0)
     light = int(st.get("lightKills") or 0)
     logi = int(st.get("logiKills") or 0)
@@ -742,7 +796,7 @@ def apply_level(p: dict, st: dict) -> bool:
     ticket_delta = st.get("ticketDelta")
     map_name = str(st.get("map") or "")
     played_ok = bool(st.get("playedOk", True))
-    desert = is_desert_map(map_name)
+    winter = is_winter_forest_map(map_name)
 
     done = False
 
@@ -763,10 +817,11 @@ def apply_level(p: dict, st: dict) -> bool:
         p["current"] = max(int(p.get("current") or 0), min(tgt, revs))
         done = p["current"] >= tgt
     elif lvl == 5:
+        # Win 1 match
         tgt = LEVEL_TARGETS[5]
-        if played_ok:
-            p["current"] = min(tgt, int(p.get("current") or 0) + 1)
-            done = p["current"] >= tgt
+        if won is True:
+            p["current"] = tgt
+            done = True
     elif lvl == 6:
         tgt = LEVEL_TARGETS[6]
         p["current"] = max(int(p.get("current") or 0), min(tgt, noks))
@@ -794,12 +849,11 @@ def apply_level(p: dict, st: dict) -> bool:
         done = p["current"] >= tgt
     elif lvl == 12:
         tgt = LEVEL_TARGETS[12]
-        if desert and played_ok:
+        if winter and played_ok:
             p["current"] = min(tgt, int(p.get("current") or 0) + 1)
             done = p["current"] >= tgt
     elif lvl == 13:
         tgt = LEVEL_TARGETS[13]
-        # Сопля = logi-грузовик с припасами (раньше было MRAP)
         p["current"] = min(tgt, int(p.get("current") or 0) + logi)
         done = p["current"] >= tgt
     elif lvl == 14:
@@ -807,10 +861,10 @@ def apply_level(p: dict, st: dict) -> bool:
         p["current"] = max(int(p.get("current") or 0), min(tgt, kills))
         done = p["current"] >= tgt
     elif lvl == 15:
+        # 2 logi cumulative
         tgt = LEVEL_TARGETS[15]
-        if played_ok:
-            p["current"] = min(tgt, int(p.get("current") or 0) + 1)
-            done = p["current"] >= tgt
+        p["current"] = min(tgt, int(p.get("current") or 0) + logi)
+        done = p["current"] >= tgt
     elif lvl == 16:
         tgt = LEVEL_TARGETS[16]
         p["current"] = min(tgt, int(p.get("current") or 0) + ifv)
@@ -837,26 +891,28 @@ def apply_level(p: dict, st: dict) -> bool:
             p["current"] = min(tgt, int(p.get("current") or 0) + 1)
             done = p["current"] >= tgt
     elif lvl == 21:
-        ok = kills >= 10 and deaths <= 3
+        ok = kills >= 8 and deaths <= 2
         p["current"] = 1 if ok else int(p.get("current") or 0)
         done = ok
     elif lvl == 22:
         tgt = LEVEL_TARGETS[22]
-        if st.get("mvpKiller"):
+        if st.get("mvpKiller") or st.get("mvpMedic"):
             p["current"] = min(tgt, int(p.get("current") or 0) + 1)
         done = p["current"] >= tgt
     elif lvl == 23:
-        ok = revs >= 8 and kills >= 8 and veh >= 1
+        # 10 kills + 5 revives + team win in same match
+        ok = kills >= 10 and revs >= 5 and won is True
         p["current"] = 1 if ok else int(p.get("current") or 0)
         done = ok
     elif lvl == 24:
-        ok = won is True and ticket_delta is not None and int(ticket_delta) > 150
+        ok = won is True and ticket_delta is not None and int(ticket_delta) > 120
         p["current"] = 1 if ok else int(p.get("current") or 0)
         done = ok
     elif lvl == 25:
-        tgt = LEVEL_TARGETS[25]
-        p["current"] = max(int(p.get("current") or 0), min(tgt, kills))
-        done = p["current"] >= tgt
+        # 12 kills + team win in same match
+        ok = kills >= 12 and won is True
+        p["current"] = 1 if ok else int(p.get("current") or 0)
+        done = ok
 
     p["target"] = LEVEL_TARGETS[lvl]
     p["updatedAt"] = _utc_now()
@@ -876,12 +932,10 @@ def apply_match_to_players(
     cut = str(state.get("cutoverAfterMatchId") or "")
     if not match_after_cutover(mid, cut):
         return 0
-    # Первый сезон закрыт: матчи до 04.11.2026 в живой сезон не попадают.
     played_at = _match_id_dt(mid)
-    if played_at is not None and played_at < S2_START:
+    if played_at is not None and played_at < S3_START:
         return 0
-    # Season 2 закрыт с 01.12.2026 00:00 MSK (S2_END = 30.11 23:59:59).
-    if played_at is not None and played_at > S2_END:
+    if played_at is not None and played_at > S3_END:
         return 0
     if is_seed_block(block):
         print(f"BP: skip SEED {mid}", flush=True)
@@ -1261,7 +1315,11 @@ def persist_season_rewards(state: dict) -> None:
     if sid.startswith("hw2"):
         persist_s2_rewards(state)
         return
-    print(f"BP S1 frozen: skip rewards for season {sid!r}", flush=True)
+    if sid.startswith("ny3"):
+        # S3 grants (BBC/B$/patches/bgs) — отдельный проход; пока не блокируем скоринг.
+        print(f"BP S3: rewards pass deferred for {sid!r}", flush=True)
+        return
+    print(f"BP: skip rewards for season {sid!r}", flush=True)
 
 
 def finalize(state: dict, registered: dict[str, dict] | None = None) -> dict:
@@ -1271,7 +1329,8 @@ def finalize(state: dict, registered: dict[str, dict] | None = None) -> dict:
     if n:
         print(f"BP: reconciled targets, advanced={n}", flush=True)
     state["leaderboard"] = leaderboard_rows(state)
-    state["enabled"] = datetime.now(MSK) <= S2_END
+    now = datetime.now(MSK)
+    state["enabled"] = S3_START <= now <= S3_END
     state["seasonId"] = SEASON_ID
     return state
 

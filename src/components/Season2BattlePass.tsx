@@ -19,6 +19,7 @@ import {
   s3RewardMileImage,
 } from "@/lib/battlePassSeason3";
 import { buildS3LevelFaq } from "@/lib/battlePassSeason3Faq";
+import { NickPatchMark } from "@/components/NickPatchMark";
 import {
   normalizeProfileNickStyle,
   profileNickStyleCssClass,
@@ -113,8 +114,9 @@ export function Season2BattlePass({
     () => (hoverId ? rewards.find((r) => r.id === hoverId) || null : null),
     [hoverId, rewards]
   );
-  /** Правое окно: ховер → клик-превью → idle-арт (Halloween S2) */
+  /** Правое окно: ховер → клик-превью → idle (S2) / пусто без награды (S3) */
   const sideReward = hoverReward || previewReward;
+  const showSideIdle = !isNy3 || Boolean(sideReward);
 
   const cur = selfProgress.currentLevel;
   const progressCurrent =
@@ -395,6 +397,7 @@ export function Season2BattlePass({
                       )}
                     </span>
                     <span className="bp-s2-board-player">
+                      <NickPatchMark patchId={row.nickPatch} />
                       <Link
                         className={`bp-board-nick${
                           hasCustomNickStyle ? ` has-custom-nick-style` : ""
@@ -564,9 +567,13 @@ export function Season2BattlePass({
                   <img src={fullImage(sideReward)} alt="" />
                 </div>
               </div>
-            ) : (
+            ) : showSideIdle ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img className="bp-s2-side-idle" src={idleArt} alt="" />
+            ) : (
+              <div className="bp-s2-side-empty" aria-hidden>
+                <p>На этом уровне награды нет</p>
+              </div>
             )}
           </aside>
         </div>

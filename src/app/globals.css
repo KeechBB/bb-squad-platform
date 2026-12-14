@@ -23601,6 +23601,25 @@ body:has(.replay-page-stage) {
   color: #fde047;
   text-shadow: 0 0 10px rgba(253, 224, 71, 0.35);
 }
+.bp-page.bp-s2.is-ny3 .bp-s2-side-empty {
+  height: 100%;
+  min-height: 180px;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  border: 1px dashed rgba(148, 163, 184, 0.35);
+  background: rgba(8, 10, 14, 0.85);
+  color: #94a3b8;
+  font-size: 0.9rem;
+  text-align: center;
+  padding: 16px;
+}
+.bp-page.bp-s2 .bp-s2-board-player {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
 
 .bp-s2-hero {
   grid-area: hero;

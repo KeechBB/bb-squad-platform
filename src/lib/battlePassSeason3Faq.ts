@@ -23,6 +23,23 @@ export function buildS3LevelFaq(
     progressTarget: number;
   }
 ): S3LevelFaq {
+  // Ур. 1 — пустой вход: без FAQ-простыни.
+  if (level.level === 1) {
+    return {
+      title: `Уровень ${level.level} · ${level.title}`,
+      bullets: [
+        "Награды нет.",
+        `Задание: ${level.task}`,
+        "Прогресс открывает следующий уровень.",
+      ],
+      howTitle: "Как считается",
+      how: [
+        "Сыграй 1 матч на PB1 или PB2.",
+        "Матч ≥80% времени. SEED не считается.",
+      ],
+    };
+  }
+
   const statusLine =
     opts.status === "current"
       ? "Сейчас это твой активный уровень."
@@ -49,7 +66,7 @@ export function buildS3LevelFaq(
     `Прогресс: ${opts.progressCurrent}/${opts.progressTarget} ${level.unit}`,
     statusLine,
     rewardLine,
-    "Где играть: только PB1, PB2, TR1–TR5. Матч ≥80% времени. SEED не считается.",
+    "Где играть: PB1 и PB2. Матч ≥80% времени. SEED не считается.",
   ];
 
   const how = [...howCounted(level), ...nuancesFor(level)];

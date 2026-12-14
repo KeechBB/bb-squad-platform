@@ -88,3 +88,8 @@ export function isBattlePassS2S3Intermission(now: Date = new Date()): boolean {
 export function isBattlePassNyLive(now: Date = new Date()): boolean {
   return now.getTime() >= BP_S2_S3_INTERMISSION.endMs;
 }
+
+/** Season 3 открыт для всех на /battle-pass (скоринг PB1/PB2). */
+export function isBattlePassSeason3Open(now: Date = new Date()): boolean {
+  return isBattlePassNyLive(now);
+}

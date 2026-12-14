@@ -7,6 +7,7 @@ import {
 } from "@/lib/battlePass";
 import { isBattlePassS1Ended } from "@/lib/battlePassSchedule";
 import { BP_S2_LEVELS } from "@/lib/battlePassSeason2";
+import { BP_S3_LEVELS } from "@/lib/battlePassSeason3";
 
 export type BpL20Finale = {
   mode: "closest" | "completed";
@@ -44,12 +45,23 @@ export function isBattlePassSeason2State(
   return String(state?.seasonId || "").startsWith("hw2");
 }
 
+export function isBattlePassSeason3State(
+  state: BpSeasonState | null | undefined
+): boolean {
+  return String(state?.seasonId || "").startsWith("ny3");
+}
+
 function levelsForState(state: BpSeasonState | null | undefined): BpLevel[] {
-  return isBattlePassSeason2State(state) ? BP_S2_LEVELS : BP_LEVELS;
+  if (isBattlePassSeason3State(state)) return BP_S3_LEVELS;
+  if (isBattlePassSeason2State(state)) return BP_S2_LEVELS;
+  return BP_LEVELS;
 }
 
 function maxLevelForState(state: BpSeasonState | null | undefined): number {
-  return isBattlePassSeason2State(state) ? 25 : 20;
+  if (isBattlePassSeason3State(state) || isBattlePassSeason2State(state)) {
+    return 25;
+  }
+  return 20;
 }
 
 function bpPath(): string {
@@ -241,7 +253,8 @@ export async function ensureBattlePassL20Finale(
 
 export function progressForNick(
   state: BpSeasonState | null,
-  nick: string
+  nick: string,
+  steamId?: string | null
 ): BpPlayerProgress {
   const levels = levelsForState(state);
   const maxLevel = maxLevelForState(state);
@@ -254,13 +267,11 @@ export function progressForNick(
   };
   if (!state?.enabled) return fallback;
   const key = nickKey(nick);
-  const players = state.players || {};
+  const players = Object.values(state.players || {}).filter((p) => p?.nick);
   const l20FromFinale =
     !isBattlePassSeason2State(state) && hasBattlePassL20Reward(state, nick);
 
-  for (const p of Object.values(players)) {
-    if (!p?.nick) continue;
-    if (nickKey(p.nick) !== key) continue;
+  const toProgress = (p: (typeof players)[number]): BpPlayerProgress => {
     const finished = Boolean(p.finished) || l20FromFinale;
     const lvl = finished ? maxLevel : Number(p.currentLevel) || 1;
     const target =
@@ -275,6 +286,20 @@ export function progressForNick(
         ? state.l20Finale?.awardedAt || state.updatedAt || null
         : null,
     };
+  };
+
+  const sid = String(steamId || "").trim();
+  if (sid) {
+    const bySteam = players.find((p) => String(p.steamId || "") === sid);
+    if (bySteam) return toProgress(bySteam);
+  }
+  const exact = players.find((p) => p.nick === nick);
+  if (exact) return toProgress(exact);
+  // angel и Angel — разные Steam. Чужой прогресс по одному lower-ключу не отдаём.
+  if (key === "angel") return fallback;
+  for (const p of players) {
+    if (nickKey(p.nick) !== key) continue;
+    return toProgress(p);
   }
   return fallback;
 }
@@ -366,6 +391,9 @@ export function battlePassLeaderboardTop50(
 
 export function battlePassStatusNote(state: BpSeasonState | null): string {
   const base = "Участвуют только пользователи, прошедшие регистрацию.";
+  if (isBattlePassSeason3State(state)) {
+    return `${base} Зачёт сейчас: PB1 и PB2 (≥80% матча, без SEED).`;
+  }
   if (isBattlePassSeason2State(state)) {
     return base;
   }
