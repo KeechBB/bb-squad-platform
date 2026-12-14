@@ -100,6 +100,8 @@ PRESERVE_PUBLIC=(
   # Live BP progress — git stub is empty; never wipe with reset/pull.
   "data/public/battle-pass.json"
   "data/public/battle-pass-s1.json"
+  # Replay card list — git has an old 3-track stub; live Mutaha/Narva nights stay on disk.
+  "data/replays/index.json"
 )
 for f in "${PRESERVE_PUBLIC[@]}"; do
   if [[ -f "$f" ]]; then
