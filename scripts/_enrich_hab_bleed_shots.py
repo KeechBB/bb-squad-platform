@@ -253,6 +253,22 @@ def main() -> None:
             bleed_n += 1
     print("bleeding players", bleed_n)
 
+    # Mag timelines already resolved onto players (weapon Owner→pawn).
+    # A drop is a shot even when the raw Magazines event was not on the soldier leaf.
+    for p in viewer.get("players") or []:
+        name = p.get("name")
+        if not name:
+            continue
+        prev = None
+        for row in p.get("mags") or []:
+            mag = row.get("mags")
+            t = row.get("t")
+            if mag is None or t is None:
+                continue
+            if prev is not None and mag < prev:
+                shots.append({"t": int(t), "name": name})
+            prev = mag
+
     # Merge shot pulses into fx.shots (from mag drops + existing hits killers)
     hit_shots = []
     for h in (viewer.get("fx") or {}).get("hits") or []:

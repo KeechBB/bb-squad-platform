@@ -27,9 +27,9 @@ order=(
   _enrich_facing_repmov.py
   _enrich_player_status.py
   _enrich_player_mags.py
-  _enrich_hab_bleed_shots.py
-  _enrich_killfeed.py
   _enrich_replay_combat.py
+  _enrich_killfeed.py
+  _enrich_hab_bleed_shots.py
   _enrich_tickets.py
 )
 
