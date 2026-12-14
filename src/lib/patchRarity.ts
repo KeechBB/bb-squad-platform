@@ -29,6 +29,10 @@ const IMMORTAL = new Set([
   "creator-gp-drum-berry-lore",
   "creator-immortal-qbz191-orange-volt",
   "creator-immortal-qbz191-pink-slash",
+  "bp-ny3-immortal-m4-mandarin-watch",
+  "bp-ny3-immortal-ak74-orchard-lights",
+  "bp-ny3-immortal-m9-midnight-toast",
+  "bp-ny3-immortal-knife-north-fang",
   "ny2027-immortal-m4-midnight-crown",
   "ny2027-immortal-m249-snowfall",
 ]);

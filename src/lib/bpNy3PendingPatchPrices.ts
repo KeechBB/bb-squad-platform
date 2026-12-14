@@ -1,7 +1,6 @@
 /**
- * NY Battle Pass S3 · Immortal нашивки — цены B$ (черничные доллары) на будущее.
- * НЕ в MARKET_PATCH_ORDER / площадке, пока Alex не одобрит арт.
- * Купить = эти числа; продать = 80% (как PATCH_SELL_OF_BUY).
+ * NY Battle Pass S3 · Immortal нашивки.
+ * Цены вынесены в bbCoinPatchPrices (площадка). Файл оставлен как якорь id.
  */
 
 export const BP_NY3_PENDING_PATCH_IDS = [
@@ -13,12 +12,12 @@ export const BP_NY3_PENDING_PATCH_IDS = [
 
 export type BpNy3PendingPatchId = (typeof BP_NY3_PENDING_PATCH_IDS)[number];
 
-/** Цена «купить» в B$ (черничные доллары). Immortal-класс, выше обычных NY Immortal 50k. */
+/** Канон площадки: купить 25 000 B$, продать 80%. */
 export const BP_NY3_PENDING_BUY_BD: Record<BpNy3PendingPatchId, number> = {
-  "bp-ny3-immortal-m4-mandarin-watch": 65_000,
-  "bp-ny3-immortal-ak74-orchard-lights": 65_000,
-  "bp-ny3-immortal-m9-midnight-toast": 55_000,
-  "bp-ny3-immortal-knife-north-fang": 75_000,
+  "bp-ny3-immortal-m4-mandarin-watch": 25_000,
+  "bp-ny3-immortal-ak74-orchard-lights": 25_000,
+  "bp-ny3-immortal-m9-midnight-toast": 25_000,
+  "bp-ny3-immortal-knife-north-fang": 25_000,
 };
 
 export const BP_NY3_PENDING_TITLE: Record<BpNy3PendingPatchId, string> = {

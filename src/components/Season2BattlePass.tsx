@@ -13,6 +13,12 @@ import {
   s2RewardMileImage,
 } from "@/lib/battlePassSeason2";
 import {
+  BP_S3_HERO_ART,
+  BP_S3_IDLE_ART,
+  s3RewardFullImage,
+  s3RewardMileImage,
+} from "@/lib/battlePassSeason3";
+import {
   normalizeProfileNickStyle,
   profileNickStyleCssClass,
 } from "@/lib/profileNickStyles";
@@ -34,6 +40,8 @@ type Props = {
   endLabel?: string;
   levels?: BpLevel[];
   rewards?: BpReward[];
+  /** Season 3 NY: превью-арт и картинки наград из S3 */
+  seasonSkin?: "halloween" | "ny3";
 };
 
 function podiumClass(place: number) {
@@ -64,11 +72,18 @@ export function Season2BattlePass({
   endLabel = "30.11.2026",
   levels = BP_S2_LEVELS,
   rewards = BP_S2_REWARDS,
+  seasonSkin = "halloween",
 }: Props) {
   const [selected, setSelected] = useState(selfProgress.currentLevel);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [hoverId, setHoverId] = useState<string | null>(null);
   const [boardPage, setBoardPage] = useState(0);
+  const mileImage =
+    seasonSkin === "ny3" ? s3RewardMileImage : s2RewardMileImage;
+  const fullImage =
+    seasonSkin === "ny3" ? s3RewardFullImage : s2RewardFullImage;
+  const idleArt = seasonSkin === "ny3" ? BP_S3_IDLE_ART : BP_S2_IDLE_ART;
+  const heroArt = seasonSkin === "ny3" ? BP_S3_HERO_ART : BP_S2_HERO_ART;
 
   const milestoneRewards = useMemo(
     () =>
@@ -221,7 +236,7 @@ export function Season2BattlePass({
               </div>
               <div className="bp-s2-task-art">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={BP_S2_HERO_ART} alt="" />
+                <img src={heroArt} alt="" />
               </div>
             </div>
           </section>
@@ -364,7 +379,7 @@ export function Season2BattlePass({
           <section className="bp-s2-milestones" aria-label="Награды сезона">
             {milestoneRewards.map((r) => {
               const isBg = r.kind === "bg";
-              const iconSrc = s2RewardMileImage(r);
+              const iconSrc = mileImage(r);
               return (
                 <button
                   key={r.id}
@@ -441,12 +456,12 @@ export function Season2BattlePass({
                   }`}
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={s2RewardFullImage(sideReward)} alt="" />
+                  <img src={fullImage(sideReward)} alt="" />
                 </div>
               </div>
             ) : (
               // eslint-disable-next-line @next/next/no-img-element
-              <img className="bp-s2-side-idle" src={BP_S2_IDLE_ART} alt="" />
+              <img className="bp-s2-side-idle" src={idleArt} alt="" />
             )}
           </aside>
         </div>

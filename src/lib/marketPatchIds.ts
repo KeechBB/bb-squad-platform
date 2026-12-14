@@ -26,6 +26,11 @@ export const MARKET_PATCH_ORDER = [
   "creator-immortal-malyuk-sunflower",
   "creator-immortal-malyuk-hex-tryzub",
   "creator-immortal-ak74m-ember-hex",
+  // NY Battle Pass S3 · Immortal (одобрено Alex)
+  "bp-ny3-immortal-m4-mandarin-watch",
+  "bp-ny3-immortal-ak74-orchard-lights",
+  "bp-ny3-immortal-m9-midnight-toast",
+  "bp-ny3-immortal-knife-north-fang",
   // Новый год 2027 · Новогодний кейс
   "ny2027-arcana-m110-aurora",
   "ny2027-immortal-m4-midnight-crown",

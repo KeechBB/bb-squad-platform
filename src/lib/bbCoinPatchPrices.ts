@@ -40,6 +40,10 @@ export const PATCH_MARKET_TITLE: Record<MarketPatchId, string> = {
   "creator-immortal-malyuk-sunflower": "Малюк «Подсолнух»",
   "creator-immortal-malyuk-hex-tryzub": "Малюк «Тризуб-соты»",
   "creator-immortal-ak74m-ember-hex": "АК-74М «Тлеющий гекс»",
+  "bp-ny3-immortal-m4-mandarin-watch": "M4 «Мандариновый караул»",
+  "bp-ny3-immortal-ak74-orchard-lights": "АК-74М «Гирлянда двора»",
+  "bp-ny3-immortal-m9-midnight-toast": "M9 «Тост полночи»",
+  "bp-ny3-immortal-knife-north-fang": "Нож «Северный клык»",
   "ny2027-arcana-m110-aurora": "M110 «Северное сияние»",
   "ny2027-immortal-m4-midnight-crown": "M4 «Корона полночи»",
   "ny2027-immortal-m249-snowfall": "M249 «Снегопад»",
@@ -76,6 +80,10 @@ export const PATCH_MARKET_SOURCE: Record<MarketPatchId, string> = {
   "creator-immortal-malyuk-sunflower": "Кейс Жатва · v2 · Rare 2%",
   "creator-immortal-malyuk-hex-tryzub": "Кейс Жатва · v2 · Rare 2%",
   "creator-immortal-ak74m-ember-hex": "Кейс Жатва · v2 · Rare 2%",
+  "bp-ny3-immortal-m4-mandarin-watch": "Battle Pass S3 · Immortal",
+  "bp-ny3-immortal-ak74-orchard-lights": "Battle Pass S3 · Immortal",
+  "bp-ny3-immortal-m9-midnight-toast": "Battle Pass S3 · Immortal",
+  "bp-ny3-immortal-knife-north-fang": "Battle Pass S3 · Immortal",
   "ny2027-arcana-m110-aurora": "Новогодний кейс · Arcana · только дроп (купить нельзя)",
   "ny2027-immortal-m4-midnight-crown": "Новогодний кейс · Immortal",
   "ny2027-immortal-m249-snowfall": "Новогодний кейс · Immortal",
@@ -108,15 +116,20 @@ export const PATCH_BUY_PRICES_BBC: Record<MarketPatchId, number> = {
   "bd-faction-staya-svd": 10_000,
   "bd-faction-tabor-m4": 10_000,
   "bd-faction-uley-pkm": 10_000,
-  /** Купить недоступно; sell = 45 000 $ (B$). */
-  "creator-immortal-qbz191-orange-volt": 56_250,
-  "creator-immortal-qbz191-pink-slash": 56_250,
+  /** Immortal Жатва · класс ~100k B$ (как на площадке у Keech). */
+  "creator-immortal-qbz191-orange-volt": 100_000,
+  "creator-immortal-qbz191-pink-slash": 100_000,
   /** Купить недоступно; sell = 25 000 $ (B$). */
   "creator-immortal-c7a2-maple-neon": 31_250,
   "creator-immortal-c7a2-aurora-ice": 31_250,
   "creator-immortal-malyuk-sunflower": 31_250,
   "creator-immortal-malyuk-hex-tryzub": 31_250,
   "creator-immortal-ak74m-ember-hex": 31_250,
+  /** NY BP S3 Immortal · купить ≈ 25 000 B$. */
+  "bp-ny3-immortal-m4-mandarin-watch": 25_000,
+  "bp-ny3-immortal-ak74-orchard-lights": 25_000,
+  "bp-ny3-immortal-m9-midnight-toast": 25_000,
+  "bp-ny3-immortal-knife-north-fang": 25_000,
   "ny2027-arcana-m110-aurora": 250_000,
   "ny2027-immortal-m4-midnight-crown": 50_000,
   "ny2027-immortal-m249-snowfall": 50_000,
@@ -133,7 +146,8 @@ export function patchDefaultCurrency(id: MarketPatchId): "BBC" | "BD" {
   if (
     id.startsWith("bd-faction-") ||
     id === "creator-rpg7-orchard-harvest" ||
-    id.startsWith("creator-immortal-")
+    id.startsWith("creator-immortal-") ||
+    id.startsWith("bp-ny3-immortal-")
   ) {
     return "BD";
   }

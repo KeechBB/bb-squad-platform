@@ -40,6 +40,7 @@ type Props = {
   detailTheme?: "gold" | "halloween";
   layout?: "classic" | "season2";
   sideArtUrl?: string | null;
+  seasonSkin?: "halloween" | "ny3";
 };
 
 function podiumClass(place: number) {
@@ -336,6 +337,7 @@ export function BattlePassClient(props: Props) {
         endLabel={props.seasonOverride?.endLabel}
         levels={props.levelsOverride}
         rewards={props.rewardsOverride}
+        seasonSkin={props.seasonSkin}
       />
     );
   }
