@@ -240,15 +240,52 @@ function drawCapGeometry(
   ctx.restore();
 }
 
+function seatOccAt(
+  seat: { occ: Array<{ t: number; name: string | null }> },
+  t: number
+): string | null {
+  const row = valueAt(seat.occ, t);
+  return row?.name ?? null;
+}
+
+function vehicleCrewAt(vt: ReplayVehicle, t: number): string[] {
+  const names: string[] = [];
+  for (const seat of vt.seats || []) {
+    const who = seatOccAt(seat, t);
+    if (who && !names.includes(who)) names.push(who);
+  }
+  return names;
+}
+
+function vehicleOccupied(vt: ReplayVehicle, t: number): boolean {
+  return vehicleCrewAt(vt, t).length > 0;
+}
+
 function vehiclePosAt(
   vt: ReplayVehicle,
-  t: number
+  t: number,
+  posOf?: (name: string) => { x: number; y: number } | null
 ): { x: number; y: number } | null {
   const samples = vt.samples || [];
-  if (!samples.length) return null;
-  const t0 = vt.t0 ?? samples[0].t;
-  if (t < t0) return null;
+  const t0 = vt.t0 ?? samples[0]?.t;
+  if (t0 == null || t < t0) return null;
   if (vt.t1 != null && t >= vt.t1) return null;
+
+  // Hulls without movement (BTR/CTM at Main): ride with the crew.
+  const crew = vehicleCrewAt(vt, t);
+  if (crew.length && posOf) {
+    const driverSeat = findVehicleSeat(vt, "driver");
+    const prefer = [
+      driverSeat ? seatOccAt(driverSeat, t) : null,
+      ...crew,
+    ].filter((n): n is string => !!n);
+    for (const name of prefer) {
+      const p = posOf(name);
+      if (p) return p;
+    }
+  }
+
+  if (!samples.length) return null;
   // Hold last known position while alive (empty main vehicles stay put).
   let best = samples[0];
   for (const s of samples) {
@@ -259,32 +296,14 @@ function vehiclePosAt(
   return { x: best.x, y: best.y };
 }
 
-function seatOccAt(
-  seat: { occ: Array<{ t: number; name: string | null }> },
-  t: number
-): string | null {
-  const row = valueAt(seat.occ, t);
-  return row?.name ?? null;
-}
-
-function vehicleOccupied(vt: ReplayVehicle, t: number): boolean {
-  return (vt.seats || []).some((s) => !!seatOccAt(s, t));
-}
-
-/** Hide infantry only while they are actually inside a hull we can draw. */
+/** Hide infantry while listed in any vehicle seat. */
 function playerSeatedInVehicle(
   name: string,
   t: number,
-  vehicles: ReplayVehicle[],
-  playerPos: { x: number; y: number } | null
+  vehicles: ReplayVehicle[]
 ): boolean {
   for (const vt of vehicles) {
-    const vpos = vehiclePosAt(vt, t);
-    if (!vpos) continue;
-    const inside = (vt.seats || []).some((s) => seatOccAt(s, t) === name);
-    if (!inside) continue;
-    if (!playerPos) return true;
-    if (Math.hypot(playerPos.x - vpos.x, playerPos.y - vpos.y) < 4000) return true;
+    if ((vt.seats || []).some((s) => seatOccAt(s, t) === name)) return true;
   }
   return false;
 }
@@ -1216,12 +1235,20 @@ export function ReplayViewer({ data }: Props) {
       }
     }
 
+    const posOfPlayer = (name: string) => {
+      const pl = playerByName.get(name);
+      const tr = tracks.find((x) => x.key === name);
+      if (!tr) return null;
+      return samplePlayerPos(tr.samples, pl, t);
+    };
+
     if (showVehicles) {
       for (const vt of vehicles) {
-        const pos = vehiclePosAt(vt, t);
+        const pos = vehiclePosAt(vt, t, posOfPlayer);
         if (!pos) continue;
         const { mx, my } = worldToMapPixel(pos.x, pos.y, map, mw, mh);
         const badgeR = Math.max(10, 13 * inv);
+        const crew = vehicleCrewAt(vt, t);
         const vehSelected = selectedVehicle === vt.key;
         if (vehSelected) {
           const glowR = Math.max(28, 46 * inv);
@@ -1279,10 +1306,36 @@ export function ReplayViewer({ data }: Props) {
             );
           }
         }
+        const occTeam =
+          crew.length > 0
+            ? vt.team_id ??
+              resolvePlayerTeamId(playerByName.get(crew[0])) ??
+              null
+            : null;
         drawVehicleBadge(ctx, mx, my, badgeR, {
-          teamId: vehicleOccupied(vt, t) ? vt.team_id ?? null : null,
+          teamId: occTeam,
           className: vt.class_name,
         });
+        if (crew.length > 0) {
+          const fontPx = Math.max(11, 13 * inv);
+          ctx.save();
+          ctx.font = `800 ${fontPx}px Manrope, sans-serif`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "bottom";
+          ctx.lineWidth = Math.max(2.6, 3.2 * inv);
+          ctx.strokeStyle = "rgba(0,0,0,0.85)";
+          ctx.fillStyle =
+            occTeam === 1
+              ? "rgba(255, 180, 170, 0.98)"
+              : occTeam === 2
+                ? "rgba(180, 210, 255, 0.98)"
+                : "rgba(240, 240, 245, 0.98)";
+          const label = String(crew.length);
+          const ty = my - badgeR - Math.max(2, 3 * inv);
+          ctx.strokeText(label, mx, ty);
+          ctx.fillText(label, mx, ty);
+          ctx.restore();
+        }
         if (vehSelected) {
           ctx.save();
           ctx.beginPath();
@@ -1535,7 +1588,7 @@ export function ReplayViewer({ data }: Props) {
       const teamStyle = teamBadgeStyle(teamId);
       const pos = samplePlayerPos(samples, pl, t);
       if (!pos) return;
-      if (playerSeatedInVehicle(track.key, t, vehicles, pos)) return;
+      if (playerSeatedInVehicle(track.key, t, vehicles)) return;
       const hp = healthAt(pl, t);
       const status = statusAt(pl, t, hp);
       if (status === "dead" && !showDead) return;

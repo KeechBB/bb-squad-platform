@@ -286,15 +286,49 @@ def static_spawns(existing: list[dict]) -> list[dict]:
     return out
 
 
+def _debounce_occ(timeline: list[dict], min_empty_ms: int = 2500) -> list[dict]:
+    """Drop brief empty blips between the same occupant (PlayerState flicker)."""
+    if not timeline:
+        return timeline
+    out: list[dict] = []
+    for ev in sorted(timeline, key=lambda e: int(e.get("t") or 0)):
+        t = int(ev.get("t") or 0)
+        name = ev.get("name")
+        if not out:
+            out.append({"t": t, "name": name})
+            continue
+        prev = out[-1]
+        if prev.get("name") == name:
+            continue
+        # Ignore short empty gaps — keep previous occupant
+        if (
+            name is None
+            and prev.get("name")
+            and t - int(prev.get("t") or 0) < min_empty_ms
+        ):
+            continue
+        # If empty was recorded too early, extend prev until this clear
+        if name is None and prev.get("name"):
+            out.append({"t": t, "name": None})
+            continue
+        out.append({"t": t, "name": name})
+    return out
+
+
 def attach_loose_seats(
     vehicles: list[dict],
     loose_occ: dict[int, list[dict]],
     loose_leaf: dict[int, str],
     player_samples: dict[str, list[dict]],
 ) -> None:
-    """Pin passenger actors onto the nearest hull that has no chassis seats."""
-    open_hulls = [v for v in vehicles if not v.get("seats")]
-    claimed: dict[int, dict] = {}
+    """Pin passenger/turret actors onto the nearest static hull."""
+    # Prefer hulls that never got chassis seats (BTR/CTM pads), but allow
+    # any hull without ReplicatedMovement samples beyond the spawn point.
+    open_hulls = [
+        v
+        for v in vehicles
+        if len(v.get("samples") or []) <= 2
+    ]
     for actor, timeline in loose_occ.items():
         named = next((e for e in timeline if e.get("name")), None)
         if not named:
@@ -303,7 +337,7 @@ def attach_loose_seats(
         if not pos:
             continue
         best = None
-        best_d = 2500.0
+        best_d = 3500.0
         for veh in open_hulls:
             if int(veh.get("t0") or 0) > int(named["t"]) + 4000:
                 continue
@@ -318,20 +352,35 @@ def attach_loose_seats(
                 best = veh
         if best is None:
             continue
-        claimed[actor] = best
         leaf = (loose_leaf.get(actor) or "").lower()
         if "commander" in leaf or "periscope" in leaf:
             label = "Commander"
-        elif "tigr" in leaf or "turret" in leaf:
+        elif "tigr" in leaf or "turret" in leaf or "gunner" in leaf or "qjz" in leaf:
             label = "Gunner"
+        elif "driver" in leaf:
+            label = "Driver"
         else:
-            n_pass = sum(1 for s in best["seats"] if str(s.get("label", "")).startswith("Pass"))
+            n_pass = sum(
+                1 for s in best["seats"] if str(s.get("label", "")).startswith("Pass")
+            )
             label = f"Pass {n_pass + 1}"
         t0 = int(best.get("t0") or 0)
-        occ = list(timeline)
+        occ = _debounce_occ(list(timeline))
         if not occ or int(occ[0]["t"]) > t0:
             occ = [{"t": t0, "name": None}] + occ
-        best["seats"].append({"id": f"seat_{actor}", "label": label, "occ": occ})
+        # One logical seat id per actor
+        sid = f"seat_{actor}"
+        existing = next((s for s in best["seats"] if s.get("id") == sid), None)
+        if existing:
+            existing["occ"] = occ
+            existing["label"] = label
+        else:
+            best["seats"].append({"id": sid, "label": label, "occ": occ})
+
+    # Debounce chassis SeatedPlayer timelines too
+    for veh in vehicles:
+        for seat in veh.get("seats") or []:
+            seat["occ"] = _debounce_occ(list(seat.get("occ") or []))
 
 
 def short_class(cls: str) -> str:
@@ -484,6 +533,11 @@ def main() -> None:
                         "tigr_kord",
                         "zbl08_turret",
                         "zbl08_commander",
+                        "qjz89",
+                        "ctm131",
+                        "cupola_qjz",
+                        "btr82a_turret",
+                        "btr80_rus_turret",
                     )
                 ):
                     pid = jint(dec.get("int_packed"))
