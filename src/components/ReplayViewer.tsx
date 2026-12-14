@@ -96,20 +96,20 @@ function resolveWorldTeamId(
   team: number | null | undefined,
   className?: string | null
 ): number | null {
+  // Prefer stored team from enrich (SquadState / raw_team_id). Class hints only
+  // when team is missing — never force unknown → Team1 (that painted all rallies red).
+  if (team === 1 || team === 2) return team;
   const cls = (className || "").toUpperCase();
   if (cls.includes("_RGF") || cls.includes("RGF_") || cls.includes("_RUS") || cls.includes("RUS_"))
     return 1;
   if (
-    cls.includes("_BAF") ||
-    cls.includes("BAF_") ||
-    cls.includes("WOODLAND") ||
     cls.includes("_PLA") ||
     cls.includes("PLA_") ||
-    cls.includes("PLAN")
+    cls.includes("PLAN") ||
+    cls.includes("_BAF") ||
+    cls.includes("BAF_")
   )
     return 2;
-  if (team === 1 || team === 2) return team;
-  if (team === 0) return 1;
   return null;
 }
 

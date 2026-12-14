@@ -5,7 +5,7 @@ import os
 """Enrich viewer world with FOB HP, HAB ammo+placer, rally age/TTL/squad."""
 
 import json
-from collections import defaultdict
+from collections import Counter, defaultdict
 from decimal import Decimal
 from pathlib import Path
 
@@ -53,25 +53,39 @@ def classify(cls: str) -> str | None:
     return None
 
 
+def viewer_team_from_raw(raw) -> int | None:
+    """Same mapping as replay_fix_teams_from_raw: raw 2→Team1, raw 1→Team2."""
+    if raw == 2:
+        return 1
+    if raw == 1:
+        return 2
+    return None
+
+
 def team_from_class(cls: str | None, team) -> int | None:
+    """Faction hint from blueprint name only. Never invent Team1 for unknown."""
     c = (cls or "").upper()
-    if "_RGF" in c or "RGF_" in c or "_RUS" in c or "RUS_" in c:
+    if "_RGF" in c or "RGF_" in c or "_RUS" in c or "RUS_" in c or "VDV" in c:
         return 1
     if (
         "_BAF" in c
         or "BAF_" in c
-        or "WOODLAND" in c
-        or "_US_" in c
-        or "US_" in c
         or "_PLA" in c
         or "PLA_" in c
         or "PLAN" in c
+        or "_US_" in c
+        or "USMC" in c
+        or "_CAF" in c
+        or "ADF_" in c
     ):
-        return 2
+        # Side-agnostic faction skins still need squad/raw — only trust when
+        # the class is clearly one side's equippable AND team already 1/2.
+        if "_PLA" in c or "PLA_" in c or "PLAN" in c:
+            return 2 if team not in (1, 2) else int(team)
+        if "_RGF" in c or "RGF_" in c:
+            return 1
     if team in (1, 2):
         return int(team)
-    if team == 0:
-        return 1
     return None
 
 
@@ -81,11 +95,11 @@ def team_from_role(role: str | None, team_id) -> int | None:
         return 1
     if pref in {"BAF", "USA", "USMC", "ADF", "CAF", "IMF"}:
         return 2
-    if team_id in (1, 2):
+    # PLA/PLANMC etc. are side-agnostic in role names — don't trust collapsed
+    # sqrj team_id=1 for everyone.
+    if team_id in (1, 2) and pref not in {"PLA", "PLAN", "PLANMC", "PLAAG", "PLAMF"}:
         return int(team_id)
-    if team_id == 0:
-        return 1
-    return team_id
+    return None
 
 
 def radius_for(kind: str) -> int:
@@ -118,6 +132,7 @@ def main() -> None:
     by_ps: dict[int, str] = {}
     by_name_squad: dict[str, int | None] = {}
     by_name_team: dict[str, int | None] = {}
+    by_name_ss: dict[str, int | None] = {}
     actor_to_name: dict[int, str] = {}
     for p in players_raw:
         name = (p.get("name") or "").strip()
@@ -128,6 +143,7 @@ def main() -> None:
             by_ps[ps] = name
         role = p.get("current_role_name") or p.get("deploy_role_name")
         by_name_squad[name] = jint(p.get("squad_id"))
+        by_name_ss[name] = jint(p.get("squad_state_guid"))
         by_name_team[name] = team_from_role(role, jint(p.get("team_id")))
         for key in ("soldier_guid", "current_pawn_guid"):
             g = jint(p.get(key))
@@ -151,11 +167,15 @@ def main() -> None:
         guid = jint(dep.get("actor_guid"))
         if guid is not None:
             guids.add(guid)
+        # Deployable.team is often a SquadState guid (90/93) — ignore unless 1/2.
+        dep_team = jint(dep.get("team"))
+        if dep_team not in (1, 2):
+            dep_team = None
         world_meta.append(
             {
                 "kind": kind,
                 "class_name": cls,
-                "team": team_from_class(cls, jint(dep.get("team"))),
+                "team": team_from_class(cls, dep_team),
                 "x": round1(num(loc.get("x")) or 0),
                 "y": round1(num(loc.get("y")) or 0),
                 "z": round1(num(loc.get("z")) or 0),
@@ -232,18 +252,20 @@ def main() -> None:
             continue
         if sid is not None:
             ss_to_squad[g] = sid
-        # squad.team_id/faction in sqrj are often wrong — use SL/creator role
-        lead = (s.get("leader_name") or s.get("creator_name") or "").strip()
-        tid = by_name_team.get(lead) if lead else None
+        # Canon: raw_team_id → viewer team (sqrj team_id/faction often collapsed).
+        tid = viewer_team_from_raw(jint(s.get("raw_team_id")))
         if tid not in (1, 2):
-            # raw_team_id: on this match 2=RGF(Team1), 1=BAF(Team2)
-            raw = jint(s.get("raw_team_id"))
-            if raw == 2:
-                tid = 1
-            elif raw == 1:
-                tid = 2
+            lead = (s.get("leader_name") or s.get("creator_name") or "").strip()
+            tid = by_name_team.get(lead) if lead else None
         if tid in (1, 2):
             ss_to_team[g] = tid
+
+    # Back-fill player teams from their squad_state (fixes PLA-all-team1 collapse).
+    for name, g in by_name_ss.items():
+        if by_name_team.get(name) in (1, 2):
+            continue
+        if g is not None and g in ss_to_team:
+            by_name_team[name] = ss_to_team[g]
 
     # resolve placer names from instigator actors
     placer_by_guid: dict[int, str] = {}
@@ -328,7 +350,12 @@ def main() -> None:
                     squad_team = tid
         if squad_id is not None:
             row["squad_id"] = squad_id
-        if row.get("team") not in (1, 2) and squad_team in (1, 2):
+        # Rally/HAB/radio: SquadState team wins (generic BP_SquadRallyPoint has no faction).
+        if squad_team in (1, 2) and (
+            meta["kind"] in ("rally", "hab", "radio") or row.get("team") not in (1, 2)
+        ):
+            row["team"] = squad_team
+        elif row.get("team") not in (1, 2) and squad_team in (1, 2):
             row["team"] = squad_team
 
         world.append(row)
@@ -339,6 +366,8 @@ def main() -> None:
             kind,
             "n",
             len(items),
+            "teams",
+            dict(Counter(w.get("team") for w in items)),
             "hp",
             sum(1 for w in items if w.get("health")),
             "ammo",
