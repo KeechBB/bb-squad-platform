@@ -10259,7 +10259,7 @@ body:has(.home-page) {
   }
 }
 
-/* NY BP announce — текст поверх зимнего баннера */
+/* NY BP announce — полупрозрачное стекло + frost-текстура */
 .home-bp-ny {
   flex: 0 0 auto;
   position: relative;
@@ -10274,10 +10274,21 @@ body:has(.home-page) {
   margin-top: 10px;
   padding: 0;
   border-radius: 14px;
-  border: 1px solid rgba(186, 230, 253, 0.35);
+  border: 1px solid rgba(186, 230, 253, 0.38);
+  background:
+    radial-gradient(ellipse 80% 120% at 0% 50%, rgba(34, 197, 94, 0.12), transparent 55%),
+    linear-gradient(
+      115deg,
+      rgba(8, 14, 18, 0.82) 0%,
+      rgba(12, 22, 28, 0.72) 55%,
+      rgba(8, 12, 16, 0.78) 100%
+    );
+  backdrop-filter: blur(14px) saturate(1.12);
+  -webkit-backdrop-filter: blur(14px) saturate(1.12);
   box-shadow:
     0 0 0 1px rgba(255, 255, 255, 0.06),
-    0 12px 28px rgba(0, 0, 0, 0.38);
+    0 12px 28px rgba(0, 0, 0, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
   text-decoration: none;
   color: #0f172a;
   transition:
@@ -10289,7 +10300,8 @@ body:has(.home-page) {
   border-color: rgba(253, 224, 71, 0.55);
   box-shadow:
     0 0 0 1px rgba(250, 204, 21, 0.18),
-    0 16px 34px rgba(0, 0, 0, 0.45);
+    0 16px 34px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
   transform: translateY(-1px);
 }
 .home-bp-ny:focus-visible {
@@ -10305,11 +10317,13 @@ body:has(.home-page) {
   object-fit: cover;
   object-position: center;
   display: block;
+  opacity: 0.48;
   transform: scale(1.02);
-  transition: transform 0.35s ease;
+  transition: transform 0.35s ease, opacity 0.2s ease;
 }
 .home-bp-ny:hover .home-bp-ny-bg {
   transform: scale(1.05);
+  opacity: 0.55;
 }
 .home-bp-ny-veil {
   position: absolute;
@@ -10319,8 +10333,8 @@ body:has(.home-page) {
   background:
     linear-gradient(
       90deg,
-      rgba(8, 14, 22, 0.55) 0%,
-      rgba(8, 14, 22, 0.28) 42%,
+      rgba(8, 14, 22, 0.42) 0%,
+      rgba(8, 14, 22, 0.22) 42%,
       rgba(8, 14, 22, 0.08) 68%,
       transparent 100%
     );
