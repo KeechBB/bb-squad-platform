@@ -109,7 +109,7 @@ KIT_RULES = [
 
 def nick_key(raw: str) -> str:
     s = re.sub(r"\[[^\]]*\]", " ", raw or "")
-    return re.sub(r"[^0-9a-zA-Z]", "", s).lower()
+    return "".join(ch for ch in s.lower() if ch.isalnum())
 
 
 def cw_gate():

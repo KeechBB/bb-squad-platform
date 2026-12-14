@@ -489,6 +489,9 @@ def discover_natural_layers(servers: list[str]) -> list[dict[str, Any]]:
         print("no archive root", flush=True)
         return out
     since = datetime.now(timezone.utc) - timedelta(hours=LOOKBACK_H)
+    # Backups older than lookback still get fully parsed by discover_matches —
+    # that burned CPU for 15+ min on multi‑GB November logs and held heavy-lock.
+    since_ts = since.timestamp()
     for srv in servers:
         folder = FLEET.archive_folder_name(srv)
         base = root / folder
@@ -497,7 +500,13 @@ def discover_natural_layers(servers: list[str]) -> list[dict[str, Any]]:
         if live.is_file():
             logs.append(live)
         for month in sorted(base.glob("????-??"), reverse=True)[:2]:
-            logs.extend(sorted(month.glob("SquadGame-backup-*.log"))[-6:])
+            for path in sorted(month.glob("SquadGame-backup-*.log"))[-6:]:
+                try:
+                    if path.stat().st_mtime < since_ts:
+                        continue
+                except OSError:
+                    continue
+                logs.append(path)
         for path in logs:
             try:
                 matches = R.discover_matches([path], min_sec=MIN_LAYER_SEC)
@@ -876,8 +885,12 @@ def combat_rows_for_round(rr: dict, aliases: dict[str, str]) -> tuple[list[dict]
         idx = R.index_log_combat(lp, aliases)
         steam = dict(idx.get("steam_to_nick") or {})
         teams = R.teams_in_window(idx, start, end, {})
-        dies, _ = R.dies_in_window(idx, start, end, steam, aliases)
-        wounds = R.wounds_in_window(idx, start, end, steam, aliases)
+        dies, die_noks = R.dies_in_window(idx, start, end, steam, aliases)
+        wounds = R.noks_covering_kills(
+            R.wounds_in_window(idx, start, end, steam, aliases),
+            dies,
+            die_noks,
+        )
         revives = R.revives_in_window(idx, start, end)
         disp = {R.canon_key(n, aliases): n for n in steam.values()}
         t1, t2 = agg_players(dies, wounds, revives, teams, disp, aliases=aliases)
@@ -1200,6 +1213,29 @@ def run(dry_run: bool = False, reset: bool = False) -> int:
         print("reset: cleared matches for rebuild", flush=True)
     rosters = load_rosters()
     servers = ["TR1", "TR2", "TR3", "TR4", "TR5"]
+    order = ["q1", "q2", "q3", "q4", "s1", "s2", "l1", "l2", "wf", "r1", "r2", "ls", "lf", "gf"]
+
+    # Fruit Strike finished long ago, but every collector poll still re-parsed
+    # multi‑GB live TR logs (15–20 min, heavy-lock, deferred train/CW). Skip
+    # discovery when nothing in the bracket still needs a layer.
+    needs_discovery = bool(reset)
+    if not needs_discovery:
+        for mid in order:
+            row0 = done.get(mid) or {}
+            if row0.get("locked") or row0.get("watch") or row0.get("status") == "done":
+                continue
+            if resolve_sides(mid, done):
+                needs_discovery = True
+                break
+    if not needs_discovery and not reset:
+        # Sheets/stats already on disk from prior runs — do not re-scan logs.
+        print(
+            f"tournament sync idle — {sum(1 for m in order if (done.get(m) or {}).get('status')=='done')}"
+            f"/{len(order)} slots done, no open matches",
+            flush=True,
+        )
+        return 0
+
     layers = discover_natural_layers(servers)
     used_layer_ids: set[str] = set()
     for mid, row in done.items():
@@ -1208,7 +1244,6 @@ def run(dry_run: bool = False, reset: bool = False) -> int:
             if rr.get("start"):
                 used_layer_ids.add(f"{rr.get('server')}|{rr.get('start')}")
 
-    order = ["q1", "q2", "q3", "q4", "s1", "s2", "l1", "l2", "wf", "r1", "r2", "ls", "lf", "gf"]
     changed = False
     for mid in order:
         row0 = done.get(mid) or {}

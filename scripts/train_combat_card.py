@@ -403,24 +403,7 @@ def build(match_id: str) -> dict:
     steam_to_nick = dict(idx.get("steam_to_nick") or {})
     dies, die_noks = R.dies_in_window(idx, t0, t1, steam_to_nick, aliases)
     wound_noks = R.wounds_in_window(idx, t0, t1, steam_to_nick, aliases)
-    noks = list(wound_noks)
-    for d in die_noks:
-        dt = d.get("at_dt")
-        skip = False
-        if dt is not None:
-            for w in wound_noks:
-                wdt = w.get("at_dt")
-                if wdt is None:
-                    continue
-                if (
-                    w.get("killerKey") == d.get("killerKey")
-                    and w.get("victimKey") == d.get("victimKey")
-                    and abs((wdt - dt).total_seconds()) <= 120
-                ):
-                    skip = True
-                    break
-        if not skip:
-            noks.append(d)
+    noks = R.noks_covering_kills(wound_noks, dies, die_noks)
     revives = R.revives_in_window(idx, t0, t1)
     vehicle_ops = R.vehicle_ops_in_window(idx, t0, t1, steam_to_nick, aliases)
     R.annotate_angel_steam(dies, idx, aliases, killer_from_steam_field=True)

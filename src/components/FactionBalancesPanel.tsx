@@ -50,6 +50,8 @@ type PersonalDay = {
   ymd: string;
   dateLabel: string;
   total: number;
+  /** Гринд в казну за день (не личный B$). */
+  treasuryGrind?: number;
   items: DayItem[];
 };
 
@@ -935,7 +937,10 @@ export function FactionBalancesPanel({ slug }: { slug: string }) {
               <p className="muted">Загрузка дней…</p>
             ) : playerDays.length ? (
               <ul className="faction-balances-days">
-                {playerDays.map((d) => (
+                {playerDays.map((d) => {
+                  const grind = Math.max(0, Number(d.treasuryGrind) || 0);
+                  const showGrind = d.total === 0 && grind > 0;
+                  return (
                   <li key={d.ymd}>
                     <button
                       type="button"
@@ -947,18 +952,30 @@ export function FactionBalancesPanel({ slug }: { slug: string }) {
                         <span className="muted">
                           {" "}
                           · {d.items.length} провод.
+                          {showGrind ? " · в казну" : ""}
                         </span>
                       </span>
-                      <span className={d.total >= 0 ? "is-plus" : "is-minus"}>
-                        <BdAmount n={d.total} signed />
+                      <span
+                        className={
+                          (showGrind ? grind : d.total) >= 0
+                            ? "is-plus"
+                            : "is-minus"
+                        }
+                      >
+                        <BdAmount
+                          n={showGrind ? grind : d.total}
+                          signed
+                        />
                       </span>
                     </button>
                   </li>
-                ))}
+                  );
+                })}
               </ul>
             ) : (
               <p className="muted">
-                Нет личных движений с {minLabel} (ЗП, контракт, аукцион, взнос).
+                Нет движений с {minLabel} (гринд в казну, ЗП, контракт, аукцион,
+                взнос).
               </p>
             )}
           </div>
@@ -1094,7 +1111,7 @@ export function FactionBalancesPanel({ slug }: { slug: string }) {
           </header>
           <div className="profile-match-modal-body faction-balances-modal-body">
             <div className="faction-balances-modal-bal">
-              Итого за день:{" "}
+              Личный B$:{" "}
               <span
                 className={
                   playerDayOpen.total >= 0 ? "is-plus" : "is-minus"
@@ -1102,6 +1119,18 @@ export function FactionBalancesPanel({ slug }: { slug: string }) {
               >
                 <BdAmount n={playerDayOpen.total} signed />
               </span>
+              {Math.max(0, Number(playerDayOpen.treasuryGrind) || 0) > 0 ? (
+                <>
+                  {" · "}
+                  <span className="muted">в казну </span>
+                  <span className="is-plus">
+                    <BdAmount
+                      n={Math.max(0, Number(playerDayOpen.treasuryGrind) || 0)}
+                      signed
+                    />
+                  </span>
+                </>
+              ) : null}
             </div>
             <div className="faction-balances-sep" />
             <h4 className="faction-hr-sub">За что</h4>

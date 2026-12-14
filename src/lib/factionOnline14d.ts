@@ -1,6 +1,6 @@
 /**
  * Онлайн фракционеров за 14 календарных дней (МСК):
- * TR1–TR5 + PB1/TPUB1/PUB → часы, дни, ср.ч/день.
+ * TR1–TR5 + PB1/PB2 (TPUB1/TPUB2/PUB) → часы, дни, ср.ч/день.
  */
 import { prisma } from "@/lib/prisma";
 import { listBalanceFactions } from "@/lib/factionBalances";
@@ -17,7 +17,9 @@ const HOURS_SERVERS = new Set([
   "TR4",
   "TR5",
   "PB1",
+  "PB2",
   "TPUB1",
+  "TPUB2",
   "PUB",
 ]);
 
@@ -37,9 +39,9 @@ export type Online14dRow = {
   factionSlug: string;
   factionLogoUrl: string | null;
   factionColor: string;
-  /** TR1–TR5 only (PB1/PUB не входит). */
+  /** TR1–TR5 only (паблик не входит). */
   trHours: number;
-  /** Паблик PB1/TPUB1/PUB. */
+  /** Паблик PB1+PB2 (TPUB1/TPUB2/PUB). */
   pubHours: number;
   /** Дни с онлайном на TR ≥1 мин (МСК). */
   days: number;

@@ -150,29 +150,48 @@ export async function PATCH(req: Request, ctx: Ctx) {
       targetNick,
       meta: { from: existingRole, to: nextRole },
     });
-    // PUBLIC_ADMIN / PUBLIC_MOD → бессрочный QueuePriority в Admins.cfg
-    let queueSync: { action?: string; error?: string } | null = null;
+    // Queue + камеры — в фоне: SSH на игровой хост может висеть минуты и
+    // раньше ронял/таймаутил смену роли в UI.
     if (nextRole !== existingRole) {
-      try {
-        const { syncStaffQueuePriorityForUser } = await import(
-          "@/lib/panelkaVipBan"
-        );
-        const sync = await syncStaffQueuePriorityForUser({
-          steamId: existing.steamId,
-          role: nextRole,
-          nick: targetNick,
-          byNick: actor.nick,
-        });
-        queueSync = sync.ok
-          ? { action: sync.action }
-          : { error: sync.error };
-      } catch (err) {
-        queueSync = {
-          error: err instanceof Error ? err.message : "queue sync fail",
-        };
-      }
+      const steamId = existing.steamId;
+      const byNick = actor.nick;
+      const bySteamId = actorSteamId;
+      void (async () => {
+        try {
+          const { syncStaffQueuePriorityForUser } = await import(
+            "@/lib/panelkaVipBan"
+          );
+          await syncStaffQueuePriorityForUser({
+            steamId,
+            role: nextRole,
+            nick: targetNick,
+            byNick,
+          });
+        } catch (err) {
+          console.error("[role] queue sync", steamId, err);
+        }
+        try {
+          const { syncStaffCameraForUser } = await import(
+            "@/lib/panelkaCameras"
+          );
+          await syncStaffCameraForUser({
+            steamId,
+            role: nextRole,
+            nick: targetNick,
+            byNick,
+            bySteamId,
+          });
+        } catch (err) {
+          console.error("[role] camera sync", steamId, err);
+        }
+      })();
     }
-    return NextResponse.json({ ok: true, user, queueSync });
+    return NextResponse.json({
+      ok: true,
+      user,
+      queueSync: { action: "pending" },
+      cameraSync: { action: "pending" },
+    });
   }
 
   if (!mayEditProfile) {

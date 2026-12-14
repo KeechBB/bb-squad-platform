@@ -255,20 +255,15 @@ export async function loadEventDayPublicStats(
   const fromLadder = await sumEventDayFromLadder(sid, day);
   if (fromLadder) return { day, ...fromLadder };
 
-  // Запас: ProfileMatchLine (может отставать / путать res↔revives).
+  // Запас: только Steam-ключ ProfileMatchLine (nick-ключ травил медиков res=0).
+  void nick;
   const steamKey = profileHistoryKey(sid, sid);
-  const legacyNick = String(nick || "")
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, "");
-  const keys = Array.from(
-    new Set(
-      [steamKey, legacyNick].filter((k) => Boolean(k) && k !== "angel#unresolved")
-    )
-  );
+  if (!steamKey || steamKey === "angel#unresolved" || !steamKey.startsWith("s#")) {
+    return { day, kills: 0, res: 0 };
+  }
 
   const rows = await prisma.profileMatchLine.findMany({
-    where: { kind: "public", playedOn: day, nickKey: { in: keys } },
+    where: { kind: "public", playedOn: day, nickKey: steamKey },
     select: { kills: true, res: true, timeLabel: true, nickKey: true, matchId: true, payload: true },
   });
 
@@ -282,15 +277,6 @@ export async function loadEventDayPublicStats(
       ? `${mid}|${row.nickKey}`
       : `${row.timeLabel}|${row.kills}|${row.res}|${row.nickKey}`;
     if (seen.has(dedupe)) continue;
-    if (mid && row.nickKey !== steamKey) {
-      const steamTwin = rows.some(
-        (r) =>
-          r.matchId === mid &&
-          r.nickKey === steamKey &&
-          isEventDayMatchTime(r.timeLabel)
-      );
-      if (steamTwin) continue;
-    }
     seen.add(dedupe);
     kills += Math.max(0, Math.round(Number(row.kills) || 0));
     const payload = (row.payload || {}) as { revives?: unknown; res?: unknown };

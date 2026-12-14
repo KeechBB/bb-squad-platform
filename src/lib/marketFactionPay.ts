@@ -152,6 +152,10 @@ export async function debitFactionBd(opts: {
         where: { sourceKey: opts.sourceKey },
       });
       if (exists) {
+        // Тот же ключ, другая сумма — не «успех» (full-repay vs дневной платёж).
+        if (Math.abs(Number(exists.amount) || 0) !== amount) {
+          throw new Error("idempotent_mismatch");
+        }
         const f = await tx.faction.findUnique({
           where: { id: opts.factionId },
           select: { blueberryBalance: true },
@@ -183,6 +187,9 @@ export async function debitFactionBd(opts: {
   } catch (e) {
     const msg = e instanceof Error ? e.message : "";
     if (msg === "insufficient") return { ok: false, error: "insufficient" };
+    if (msg === "idempotent_mismatch") {
+      return { ok: false, error: "idempotent_mismatch" };
+    }
     return { ok: false, error: "debit" };
   }
 }
@@ -335,6 +342,9 @@ export async function debitPersonalBd(opts: {
           where: { userId_kind_ref: { userId: opts.userId, kind, ref } },
         });
         if (exists) {
+          if (Math.abs(Number(exists.delta) || 0) !== amount) {
+            throw new Error("idempotent_mismatch");
+          }
           const u = await tx.user.findUnique({
             where: { id: opts.userId },
             select: { blueberryBalance: true },
@@ -368,6 +378,9 @@ export async function debitPersonalBd(opts: {
   } catch (e) {
     const msg = e instanceof Error ? e.message : "";
     if (msg === "insufficient") return { ok: false, error: "insufficient" };
+    if (msg === "idempotent_mismatch") {
+      return { ok: false, error: "idempotent_mismatch" };
+    }
     if (msg.includes("Unique constraint")) {
       return { ok: true, balance: await getPersonalBdBalance(opts.userId) };
     }

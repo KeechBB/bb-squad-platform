@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { isBuiltinSuperAdmin } from "@/lib/admin";
 import { formatDuration, listReplays } from "@/lib/replays";
+import { formatRecordedAt } from "@/lib/replayFormat";
 
 export const dynamic = "force-dynamic";
 
@@ -23,21 +24,25 @@ export default async function ReplaysPage() {
         <p className="replay-empty">Пока нет залитых реплеев.</p>
       ) : (
         <ul className="replay-index-list">
-          {matches.map((m) => (
-            <li key={m.id}>
-              <Link href={`/replays/${m.id}`} className="replay-index-card">
-                <strong>{m.title || m.layer}</strong>
-                <span>
-                  {m.server || "TR1"} · {formatDuration(m.duration_ms)} ·{" "}
-                  {m.tracks_players} трек
-                  {m.tracks_players === 1 ? "" : "а"}
-                </span>
-                <span className="replay-muted">
-                  {(m.players || []).join(", ") || "—"}
-                </span>
-              </Link>
-            </li>
-          ))}
+          {matches.map((m) => {
+            const when = formatRecordedAt(m.recordedAt, m.id);
+            return (
+              <li key={m.id}>
+                <Link href={`/replays/${m.id}`} className="replay-index-card">
+                  <strong>{m.title || m.layer}</strong>
+                  <span>
+                    {when ? `${when} · ` : ""}
+                    {m.server || "TR1"} · {formatDuration(m.duration_ms)} ·{" "}
+                    {m.tracks_players} трек
+                    {m.tracks_players === 1 ? "" : "а"}
+                  </span>
+                  <span className="replay-muted">
+                    {(m.players || []).join(", ") || "—"}
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
         </ul>
       )}
     </main>

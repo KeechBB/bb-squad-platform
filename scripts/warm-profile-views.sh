@@ -13,4 +13,5 @@ fi
 export BB_PRISMA_CONNECTION_LIMIT=1
 export BB_PRISMA_POOL_TIMEOUT=2
 export BB_PRISMA_APP_NAME=bb-warm
-npx --yes tsx scripts/warm-profile-views.ts "${1:-3}"
+# Default 1 nick / tick — keep Prisma pool=1 happy under load.
+npx --yes tsx scripts/warm-profile-views.ts "${1:-1}"

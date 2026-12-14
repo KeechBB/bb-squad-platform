@@ -1352,6 +1352,11 @@ class Collector:
                 return False
             age = time.time() - lock.stat().st_mtime
             if age > ttl:
+                # TTL expired but holder PID still alive → keep busy.
+                # Previously we unlinked and spawned a second heavy job
+                # (tournament-sync CPU-bound 15–20 min → parallel cw/train).
+                if alive is True:
+                    return True
                 lock.unlink(missing_ok=True)
                 return False
             return True
@@ -1625,7 +1630,11 @@ class Collector:
             return
         if self._heavy_job_busy():
             # Do NOT advance _train_sync_last — retry next poll as soon as lock frees.
-            _safe_print("train sync deferred — heavy job running", flush=True)
+            # Throttle log spam (was ~every 3s → deferred≈2000+ false heavy-lock alerts).
+            last_def = getattr(self, "_train_deferred_log_at", 0.0)
+            if (now - last_def) >= 60:
+                self._train_deferred_log_at = now
+                _safe_print("train sync deferred — heavy job running", flush=True)
             return
         self._train_sync_last = now
         script = Path(__file__).resolve().parent / "sync_train_from_tr1_logs.py"
@@ -1695,7 +1704,10 @@ class Collector:
         if (now - last) < interval:
             return
         if self._heavy_job_busy():
-            _safe_print("CW TR sync deferred — heavy job running", flush=True)
+            last_def = getattr(self, "_cw_deferred_log_at", 0.0)
+            if (now - last_def) >= 60:
+                self._cw_deferred_log_at = now
+                _safe_print("CW TR sync deferred — heavy job running", flush=True)
             return
         self._cw_tr_sync_last = now
         script = Path(__file__).resolve().parent / "sync_kv_cw_from_tr_logs.py"
@@ -1737,7 +1749,10 @@ class Collector:
         if (now - last) < interval:
             return
         if self._heavy_job_busy():
-            _safe_print("tournament sync deferred — heavy job running", flush=True)
+            last_def = getattr(self, "_tournament_deferred_log_at", 0.0)
+            if (now - last_def) >= 60:
+                self._tournament_deferred_log_at = now
+                _safe_print("tournament sync deferred — heavy job running", flush=True)
             return
         self._tournament_sync_last = now
         script = Path(__file__).resolve().parent / "sync_tournament_from_tr_logs.py"

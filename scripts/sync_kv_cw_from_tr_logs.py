@@ -45,6 +45,8 @@ MIN_LAYER_SEC = int(os.environ.get("CW_TR_MIN_LAYER_SEC", str(7 * 60)))
 # Warmup / partial fill often lasts >MIN_LAYER_SEC but has a tiny roster (e.g. 3+2).
 MIN_ROUND_PLAYERS = 10  # bb_rows + opp_rows after side split
 TIME_SLACK_MIN = int(os.environ.get("CW_TR_TIME_SLACK_MIN", "45"))
+# --dry-run / CW_TR_DRY_RUN=1: match + print only, no KV/calendar/canon writes.
+DRY_RUN = os.environ.get("CW_TR_DRY_RUN", "").strip() in ("1", "true", "yes")
 
 OUR_SERVER_RE = re.compile(
     r"\bTR\s*\d+\b|Blackberry\s*\|?\s*Training|Blackberry\s+Training|"
@@ -746,9 +748,13 @@ def process_slot(
     if not slot_allows_tr_auto(slot):
         return False
     # Re-run while incomplete (R2 still open). Only skip fully finalized auto rows.
+    # Equal-sum (needs captain) also skips — do not rewrite every collector tick.
     prior = next((a for a in auto if a.get("id") == mid and not a.get("skip")), None)
-    if prior and prior.get("rounds", 0) >= 2 and prior.get("status") in ("win", "lose"):
-        return False
+    if prior and int(prior.get("rounds") or 0) >= 2:
+        if prior.get("status") in ("win", "lose"):
+            return False
+        if prior.get("equal_sum") or prior.get("needs_captain"):
+            return False
 
     # Не затирать уже залитый R2, если в логах раунд больше не находится
     # (ротация SquadGame.log → парсер видит только R1 → снова «R2 идёт»).
@@ -829,8 +835,12 @@ def process_slot(
         steam = dict(idx.get("steam_to_nick") or {})
         faction_to_team = m.get("factionToTeam") or {}
         teams = R.teams_in_window(idx, m["start"], m["end"], faction_to_team)
-        dies, _ = R.dies_in_window(idx, m["start"], m["end"], steam, aliases)
-        wounds = R.wounds_in_window(idx, m["start"], m["end"], steam, aliases)
+        dies, die_noks = R.dies_in_window(idx, m["start"], m["end"], steam, aliases)
+        wounds = R.noks_covering_kills(
+            R.wounds_in_window(idx, m["start"], m["end"], steam, aliases),
+            dies,
+            die_noks,
+        )
         revives = R.revives_in_window(idx, m["start"], m["end"])
         disp = {R.canon_key(n, aliases): n for n in steam.values()}
         # Два angel (BB / 〔 A 〕) — иначе оба выпадают без team или склеиваются.
@@ -960,21 +970,31 @@ def process_slot(
     sum_opp = ticket_pairs[0][1] + (ticket_pairs[1][1] if closed_rounds >= 2 else 0)
     # Finalize meeting only when both rounds are closed layers.
     finalize = closed_rounds >= 2
+    equal_sum = False
     if finalize:
         if sum_bb > sum_opp:
             status, meeting = "win", "2–0"
         elif sum_opp > sum_bb:
             status, meeting = "lose", "0–2"
         else:
-            # Равная сумма тикетов = ничья (UI: status draw → «ничья»)
-            status, meeting = "draw", "1–1"
-            print("equal ticket sum — status draw", flush=True)
+            # Canon kv-ticket-sum-win: ничьих нет. Равная сумма → капитан, не draw.
+            equal_sum = True
+            status, meeting = "upcoming", "—"
+            print(
+                f"  {mid}: equal ticket sum {sum_bb}:{sum_opp} — "
+                "leave upcoming for captain (no draw)",
+                flush=True,
+            )
     else:
         status, meeting = "upcoming", "—"
         print(f"  {mid}: {closed_rounds} closed round(s) — write partial, wait for R2", flush=True)
 
     note_sum = (
-        f"сумма {sum_bb}:{sum_opp}"
+        (
+            f"сумма {sum_bb}:{sum_opp} · равная — ждать капитана"
+            if equal_sum
+            else f"сумма {sum_bb}:{sum_opp}"
+        )
         if finalize
         else f"R1 {ticket_pairs[0][0]}:{ticket_pairs[0][1]} · R2 идёт"
     )
@@ -993,6 +1013,30 @@ def process_slot(
         "oppR1": [{k: v for k, v in r.items() if k != "steamId"} for r in opp_rounds[0]],
         "oppR2": [{k: v for k, v in r.items() if k != "steamId"} for r in opp_rounds[1]],
     }
+    if DRY_RUN:
+        print(
+            f"DRY-RUN CW {mid} vs {slot.get('opp')} "
+            f"rounds={closed_rounds} sum={sum_bb}:{sum_opp} status={status}",
+            flush=True,
+        )
+        return {
+            "id": mid,
+            "opp": slot.get("opp"),
+            "map": players_doc["map"],
+            "server": server_label,
+            "rounds": closed_rounds,
+            "sum": f"{sum_bb}:{sum_opp}" if finalize else f"R1 {ticket_pairs[0][0]}:{ticket_pairs[0][1]}",
+            "status": status,
+            "equal_sum": equal_sum,
+            "dry_run": True,
+            "r1": f"{ticket_pairs[0][0]}:{ticket_pairs[0][1]}",
+            "r2": (
+                f"{ticket_pairs[1][0]}:{ticket_pairs[1][1]}"
+                if closed_rounds >= 2
+                else None
+            ),
+        }
+
     CW_PLAYERS.mkdir(parents=True, exist_ok=True)
     (CW_PLAYERS / f"{mid}.json").write_text(
         json.dumps(players_doc, ensure_ascii=False, indent=2) + "\n",
@@ -1016,11 +1060,18 @@ def process_slot(
     if closed_rounds >= 2:
         patch["r2"] = f"{ticket_pairs[1][0]}:{ticket_pairs[1][1]}"
         patch["meeting"] = meeting
-        patch["note"] = (
-            f"{head} · сумма {sum_bb}:{sum_opp} "
-            f"({ticket_pairs[0][0]}:{ticket_pairs[0][1]} · {ticket_pairs[1][0]}:{ticket_pairs[1][1]}) · "
-            f"авто обе команды"
-        )
+        if equal_sum:
+            patch["note"] = (
+                f"{head} · сумма {sum_bb}:{sum_opp} "
+                f"({ticket_pairs[0][0]}:{ticket_pairs[0][1]} · {ticket_pairs[1][0]}:{ticket_pairs[1][1]}) · "
+                f"равная сумма — ждать капитана · авто обе команды"
+            )
+        else:
+            patch["note"] = (
+                f"{head} · сумма {sum_bb}:{sum_opp} "
+                f"({ticket_pairs[0][0]}:{ticket_pairs[0][1]} · {ticket_pairs[1][0]}:{ticket_pairs[1][1]}) · "
+                f"авто обе команды"
+            )
     else:
         patch["note"] = (
             f"{head} · R1 {ticket_pairs[0][0]}:{ticket_pairs[0][1]} · "
@@ -1031,8 +1082,8 @@ def process_slot(
         patch["meeting"] = None
     update_calendar_row(slot, patch)
 
-    # Phase 2: canon only after both rounds closed (no mid-meeting publish).
-    if finalize:
+    # Phase 2: canon only after both rounds closed with a real winner (no equal/draw).
+    if finalize and not equal_sum:
         try:
             import canon_match_write as CANON  # noqa: WPS433
 
@@ -1072,6 +1123,9 @@ def process_slot(
             else None
         ),
     }
+    if equal_sum:
+        entry["equal_sum"] = True
+        entry["needs_captain"] = True
     # Тот же R1 без R2 уже залит — не считаем «added» и не спамим Telegram
     # (collector крутит CW sync каждые 3 мин в окне КВ).
     prior_fp = None
@@ -1104,9 +1158,17 @@ def process_slot(
 
 
 def main() -> int:
+    global DRY_RUN
+    if "--dry-run" in sys.argv:
+        DRY_RUN = True
+        os.environ["CW_TR_DRY_RUN"] = "1"
+
     aliases = load_aliases()
     bb_keys = load_bb_nick_keys(aliases)
-    print(f"KV_PUBLIC={KV_PUBLIC} bb_keys={len(bb_keys)}", flush=True)
+    print(
+        f"KV_PUBLIC={KV_PUBLIC} bb_keys={len(bb_keys)} dry_run={DRY_RUN}",
+        flush=True,
+    )
 
     import bb_log_fleet as FLEET  # noqa: WPS433
 
@@ -1157,6 +1219,18 @@ def main() -> int:
                     written.append(report)
         except Exception as e:
             print(f"slot {slot.get('id')} err: {type(e).__name__}: {e}", flush=True)
+
+    if DRY_RUN:
+        print(f"DRY-RUN done matched={added} (no writes)", flush=True)
+        for row in written:
+            print(
+                f"  would {row.get('id')} vs {row.get('opp')} "
+                f"{row.get('sum')} status={row.get('status')} "
+                f"rounds={row.get('rounds')}"
+                + (" EQUAL→captain" if row.get("equal_sum") else ""),
+                flush=True,
+            )
+        return 0
 
     AUTO_CW.parent.mkdir(parents=True, exist_ok=True)
     AUTO_CW.write_text(json.dumps(auto, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

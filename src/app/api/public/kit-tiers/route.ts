@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { kitAveragesByTier, kitRankAnalytics } from "@/lib/squadRoles";
+import { getKitTiersCached } from "@/lib/kitTiersCache";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,12 +18,14 @@ export async function OPTIONS() {
 /** Средние % китов по тирам 1–4 + рейтинг ур.1–3 (для «Прочая статистика» ТМ). */
 export async function GET() {
   try {
-    const [tiers, ranking] = await Promise.all([
-      kitAveragesByTier(),
-      kitRankAnalytics(),
-    ]);
+    const payload = await getKitTiersCached();
     return NextResponse.json(
-      { ok: true, tiers, ranking, updatedAt: new Date().toISOString() },
+      {
+        ok: true,
+        tiers: payload.tiers,
+        ranking: payload.ranking,
+        updatedAt: payload.updatedAt,
+      },
       { headers: CORS }
     );
   } catch (e) {

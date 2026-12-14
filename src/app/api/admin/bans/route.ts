@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requirePanelkaAccess } from "@/lib/requireAdmin";
+import { requirePublicServerTools } from "@/lib/requireAdmin";
 import {
   durationFromRange,
   listServerBans,
@@ -22,7 +22,7 @@ function cleanReason(raw: unknown, limit = 160): string {
 }
 
 export async function GET() {
-  const { error } = await requirePanelkaAccess();
+  const { error } = await requirePublicServerTools();
   if (error) return error;
   try {
     const bans = await listServerBans();
@@ -34,7 +34,7 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  const { session, error } = await requirePanelkaAccess();
+  const { session, error } = await requirePublicServerTools();
   if (error) return error;
   const body = (await req.json().catch(() => null)) as {
     action?: string;

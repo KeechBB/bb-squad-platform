@@ -259,7 +259,13 @@ export async function buildPlayerCareerFeed(nick: string): Promise<PlayerCareerF
 
   // ——— Battle Pass ———
   if (bpState?.enabled) {
-    const prog = progressForNick(bpState, want);
+    const { collisionBySiteNick } = await import("@/lib/nickCollisions");
+    const collision = collisionBySiteNick(want);
+    const prog = progressForNick(
+      bpState,
+      collision?.siteNick || want,
+      collision?.steamId
+    );
     const lb = battlePassLeaderboard(bpState);
     const place = lb.findIndex((r) => nickEq(r.nick, want)) + 1;
     const lvlMeta = BP_LEVELS.find((l) => l.level === prog.currentLevel);
@@ -487,7 +493,9 @@ export async function buildPlayerCareerFeed(nick: string): Promise<PlayerCareerF
           ? "победа"
           : r.status === "lose"
             ? "поражение"
-            : r.status || "матч";
+            : r.status === "r1"
+              ? "раунд 1"
+              : r.status || "матч";
       const tone: CareerTone =
         r.status === "win" ? "win" : r.status === "lose" ? "loss" : "note";
       events.push({

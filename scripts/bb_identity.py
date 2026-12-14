@@ -14,12 +14,12 @@ import subprocess
 from collections import defaultdict
 
 _TAG = re.compile(r"\[[^\]]*\]")
-_KEY = re.compile(r"[^0-9a-zA-Z]")
 
 
 def nick_key(raw: str) -> str:
+    """Compact nick key: keep letters/digits of any script (Cyrillic too)."""
     s = _TAG.sub(" ", raw or "")
-    return _KEY.sub("", s).lower()
+    return "".join(ch for ch in s.lower() if ch.isalnum())
 
 
 class BbIdentity:

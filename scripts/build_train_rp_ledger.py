@@ -1013,11 +1013,15 @@ def main() -> None:
             revives = parse_revives(log_path, m["start"], m["end"])
         else:
             steam_to_nick.update(idx.get("steam_to_nick") or {})
-            dies, _die_noks = R.dies_in_window(
+            dies, die_noks = R.dies_in_window(
                 idx, m["start"], m["end"], steam_to_nick, aliases
             )
-            wounds = R.wounds_in_window(
-                idx, m["start"], m["end"], steam_to_nick, aliases
+            wounds = R.noks_covering_kills(
+                R.wounds_in_window(
+                    idx, m["start"], m["end"], steam_to_nick, aliases
+                ),
+                dies,
+                die_noks,
             )
             revives = R.revives_in_window(idx, m["start"], m["end"])
             R.annotate_angel_steam(dies, idx, aliases, killer_from_steam_field=True)

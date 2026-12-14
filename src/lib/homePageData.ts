@@ -1,6 +1,7 @@
 import { snapshotOrBuild } from "@/lib/diskSnapshot";
 import { buildCalendarMatches } from "@/lib/kvForecast";
 import {
+  buildHomeTrainPwrBoard,
   emptyHomeTrainPwrBoard,
   type HomeTrainPwrBoard,
 } from "@/lib/homeTrainPwr";
@@ -57,40 +58,12 @@ async function buildHomeDashboard(): Promise<HomeDashboardCached> {
               ReturnType<typeof buildCalendarMatches>
             >["previews"]
         ),
-      Promise.resolve(emptyHomeTrainPwrBoard()),
+      // Slim train ladder only (~0.2MB) — was stubbed empty; cron warms /api/home-train-pwr.
+      buildHomeTrainPwrBoard().catch(() => emptyHomeTrainPwrBoard()),
       buildHomeTierBoard().catch(() => emptyHomeTierBoard()),
       livePublicTop(),
     ]);
     return { previews, pwrBoard, tierBoard, publicTop };
-}
-
-async function livePublicTopFromFile(): Promise<HomePublicTopRow[]> {
-  try {
-    const { readFile } = await import("fs/promises");
-    const { join } = await import("path");
-    const raw = await readFile(
-      join(process.cwd(), "data", "public", "rp-ladder.json"),
-      "utf8"
-    );
-    const lad = JSON.parse(raw) as {
-      leaderboard?: Array<{
-        nick?: string;
-        rp?: number;
-        rankLabel?: string;
-        rankKey?: string;
-      }>;
-    };
-    return (lad.leaderboard || []).slice(0, 10).map((r) => ({
-      nick: String(r.nick || ""),
-      rp: Number(r.rp) || 0,
-      rankLabel: String(r.rankLabel || ""),
-      rankKey: String(r.rankKey || ""),
-      nickPatch: null,
-      nickStyle: null,
-    })).filter((r) => r.nick);
-  } catch {
-    return [];
-  }
 }
 
 async function livePublicTop(): Promise<HomePublicTopRow[]> {
@@ -113,6 +86,7 @@ async function livePublicTop(): Promise<HomePublicTopRow[]> {
     /* fall through */
   }
   try {
+    // Light DB board only — never JSON.parse the full slim ladder on home.
     const board = await buildPublicRpLeaderboard();
     if (board.available && board.rows.length) {
       return board.rows.slice(0, 10).map((r) => ({
@@ -127,7 +101,7 @@ async function livePublicTop(): Promise<HomePublicTopRow[]> {
   } catch {
     /* fall through */
   }
-  return livePublicTopFromFile();
+  return [];
 }
 
 export async function getHomeDashboardData(): Promise<HomeDashboardCached> {
@@ -138,6 +112,11 @@ export async function getHomeDashboardData(): Promise<HomeDashboardCached> {
   );
   const publicTop =
     data.publicTop.length > 0 ? data.publicTop : await livePublicTop();
+  // Heal empty stub snapshots left from the intentional-empty era.
+  const pwrBoard =
+    data.pwrBoard.top10.length > 0
+      ? data.pwrBoard
+      : await buildHomeTrainPwrBoard().catch(() => data.pwrBoard);
   try {
     const { loadNickPatchByNick } = await import("@/lib/nickPatchesCache");
     const cosmetics = await loadNickPatchByNick();
@@ -145,8 +124,8 @@ export async function getHomeDashboardData(): Promise<HomeDashboardCached> {
       ...data,
       publicTop: applyLiveNickCosmetics(publicTop, cosmetics),
       pwrBoard: {
-        ...data.pwrBoard,
-        top10: applyLiveNickCosmetics(data.pwrBoard.top10, cosmetics),
+        ...pwrBoard,
+        top10: applyLiveNickCosmetics(pwrBoard.top10, cosmetics),
       },
     };
     const nicks = [

@@ -27,6 +27,10 @@ import { ClanPublicStatsPanel } from "@/components/ClanPublicStatsPanel";
 import { SitePresenceBadge } from "@/components/SitePresenceBadge";
 import { subscribeLive } from "@/lib/liveClient";
 import { playerPathFromUser } from "@/lib/playerPath";
+import {
+  clanVipServersScopeShort,
+  clanVipServersScopeUiLabel,
+} from "@/lib/clanVipScope";
 
 type Member = {
   id: string;
@@ -233,12 +237,14 @@ export function ClanDetailClient({
       : assignableRoles.length > 0;
   const showKickCol = canInvite;
   const colCount = 6 + (showKickCol ? 1 : 0) + (showVipCol ? 1 : 0);
+  const vipWhere = clanVipServersScopeUiLabel(clan.tag);
+  const vipWhereShort = clanVipServersScopeShort(clan.tag);
 
   async function grantVip(member: Member) {
     const nick = member.user.nick || member.user.steamName || "игрок";
     if (
       !window.confirm(
-        `Выдать VIP игроку ${nick}?\n\nНа паблике: вход без очереди и смена команды без ограничений по балансу.`
+        `Выдать VIP игроку ${nick}?\n\nСервера: ${vipWhere}.\nНа паблике: вход без очереди и смена команды без ограничений по балансу.`
       )
     ) {
       return;
@@ -272,7 +278,7 @@ export function ClanDetailClient({
     const nick = member.user.nick || member.user.steamName || "игрок";
     if (
       !window.confirm(
-        `Снять VIP с ${nick}?\n\nПропадёт приоритет очереди и смена команды без баланса на паблике.`
+        `Снять VIP с ${nick}?\n\nСервера: ${vipWhere}.\nПропадёт приоритет очереди и смена команды без баланса на паблике.`
       )
     ) {
       return;
@@ -1165,7 +1171,14 @@ export function ClanDetailClient({
                           Должность{memberSortMark("title")}
                         </button>
                       </th>
-                      {showVipCol ? <th>VIP</th> : null}
+                      {showVipCol ? (
+                        <th title={`VIP ${vipWhere}`}>
+                          VIP
+                          <span className="muted" style={{ display: "block", fontWeight: 600, fontSize: "0.72rem" }}>
+                            {vipWhere}
+                          </span>
+                        </th>
+                      ) : null}
                       {showKickCol ? <th></th> : null}
                     </tr>
                   </thead>
@@ -1292,20 +1305,23 @@ export function ClanDetailClient({
                                 <button
                                   type="button"
                                   className="clan-vip-on clan-vip-revoke"
-                                  title="VIP активен — нажми, чтобы снять"
+                                  title={`VIP активен (${vipWhere}) — нажми, чтобы снять`}
                                   disabled={loading}
                                   onClick={() => void revokeVip(m)}
                                 >
                                   VIP ✓
+                                  <span className="clan-vip-where">{vipWhereShort}</span>
                                 </button>
                               ) : m.user.steamId ? (
                                 <button
                                   type="button"
                                   className="btn ghost"
+                                  title={`Выдать VIP ${vipWhere}`}
                                   disabled={loading}
                                   onClick={() => void grantVip(m)}
                                 >
                                   Выдать VIP
+                                  <span className="clan-vip-where muted">{vipWhereShort}</span>
                                 </button>
                               ) : (
                                 <span className="muted">—</span>

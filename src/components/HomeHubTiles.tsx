@@ -272,7 +272,7 @@ export function HomeHubTiles({ tiles, initialLayout, canEdit }: Props) {
             editing ? " is-editable" : ""
           }${dragging ? " is-dragging" : ""}${
             isFaction && factionOpen ? " is-menu-open" : ""
-          }`;
+          }${tile.stub ? " is-stub" : ""}`;
           const art = (
             <>
               <span className="home-hub-tile-plate" aria-hidden="true" />
@@ -281,6 +281,11 @@ export function HomeHubTiles({ tiles, initialLayout, canEdit }: Props) {
                 aria-hidden="true"
                 style={{ backgroundImage: `url(${tile.image}?v=ny2026v6)` }}
               />
+              {tile.stub ? (
+                <span className="home-hub-tile-stub" aria-hidden="true">
+                  Готовимся
+                </span>
+              ) : null}
               {editing && !isMobileLayout() ? (
                 <span className="home-hub-tile-resize" aria-hidden="true">
                   <button

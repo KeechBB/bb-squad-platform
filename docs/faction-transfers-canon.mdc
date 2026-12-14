@@ -1,0 +1,21 @@
+---
+description: Канон трансферной системы фракций (Черничный Доллар B$)
+globs:
+  - platform/src/lib/blueberryDollar.ts
+  - platform/src/lib/factionTransfers.ts
+  - platform/src/components/FactionTransfers.tsx
+  - platform/scripts/compose_transfers*.py
+  - platform/docs/FACTION-TRANSFERS.md
+alwaysApply: false
+---
+
+# Трансферы / B$
+
+Полный канон: `platform/docs/FACTION-TRANSFERS.md`.
+
+Кратко:
+- Валюта казны фракции = **B$**, не BBC.
+- Гринд только TR1–TR5, залитый TRAIN; старт **Fool's Road 16.11.2026 21:33 МСК**.
+- Тарифы линейные без потолка: kill 85 / res 110 / dmg 0.12 / vehicleKill 450.
+- Оценка рынка = формула + `round(grindBrought/1000)*1000`; пол 15k, потолка нет.
+- Ники в UI трансферов — жёлтым; серые комментарии к разделам не плодить.

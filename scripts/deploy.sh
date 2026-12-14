@@ -187,6 +187,34 @@ if [[ -f "$ROOT/scripts/build_rifle_ladder.py" ]]; then
   mkdir -p /var/www/bb-jobs
   cp -f "$ROOT/scripts/build_rifle_ladder.py" /var/www/bb-jobs/build_rifle_ladder.py || true
   cp -f "$ROOT/scripts/rebuild_growth_ladders.py" /var/www/bb-jobs/rebuild_growth_ladders.py 2>/dev/null || true
+  cp -f "$ROOT/scripts/build_medic_ladder.py" /var/www/bb-jobs/build_medic_ladder.py 2>/dev/null || true
+  cp -f "$ROOT/scripts/build_lat_ladder.py" /var/www/bb-jobs/build_lat_ladder.py 2>/dev/null || true
+fi
+# Growth ladders hourly (rifle/medic/LAT + demotion on main-role change).
+# Durable cron.d — root crontab alone can drift / get wiped.
+echo "==> growth ladders hourly cron (:20 MSK)"
+cat >/etc/cron.d/bb-growth-ladders <<EOF
+CRON_TZ=Europe/Moscow
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+20 * * * * root flock -n /var/www/bb-jobs/growth-ladder.lock -c 'python3 /var/www/bb-jobs/rebuild_growth_ladders.py' >>/var/log/bb-growth-ladders.log 2>&1
+EOF
+chmod 644 /etc/cron.d/bb-growth-ladders
+touch /var/log/bb-growth-ladders.log
+chmod 644 /var/log/bb-growth-ladders.log
+# TR1 match demos: game-host watcher, plaza cron only keeps the process alive.
+if [[ -f "$ROOT/scripts/bb_demorec.py" && -f "$ROOT/scripts/bb_demorec_ensure.py" ]]; then
+  echo "==> TR1 demorec watcher cron"
+  cp -f "$ROOT/scripts/bb_demorec.py" /usr/local/sbin/bb_demorec.py
+  cp -f "$ROOT/scripts/bb_demorec_ensure.py" /usr/local/sbin/bb_demorec_ensure.py
+  chmod 755 /usr/local/sbin/bb_demorec.py /usr/local/sbin/bb_demorec_ensure.py
+  cat >/etc/cron.d/bb-demorec <<EOF
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+*/2 * * * * root flock -n /var/lock/bb-demorec-ensure.lock -c 'python3 /usr/local/sbin/bb_demorec_ensure.py' >>/var/log/bb-demorec-ensure.log 2>&1
+EOF
+  chmod 644 /etc/cron.d/bb-demorec
+  python3 /usr/local/sbin/bb_demorec_ensure.py >>/var/log/bb-demorec-ensure.log 2>&1 || true
 fi
 # Re-apply angel tag+steam heal AFTER gold (gold/sync must not leave plain angel boards).
 # Safe: only patches angel rows in training/players — no ladder/calendar wipe.

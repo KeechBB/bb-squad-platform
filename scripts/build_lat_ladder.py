@@ -27,6 +27,8 @@ try:
 except Exception:
     TRG = None  # type: ignore
 
+from bb_identity import MatchConfirm, load_bb_identity
+
 WINDOW_DAYS = 14
 MSK = timezone(timedelta(hours=3))
 NEED_DAYS = 5
@@ -120,7 +122,7 @@ VITAL_BONES = {"head", "neck", "chest", "spine", "stomach", "abdomen", "pelvis"}
 
 def nick_key(raw: str) -> str:
     s = re.sub(r"\[[^\]]*\]", " ", raw or "")
-    return re.sub(r"[^0-9a-zA-Z]", "", s).lower()
+    return "".join(ch for ch in s.lower() if ch.isalnum())
 
 
 def strip_tag(n: str) -> str:
@@ -613,9 +615,15 @@ def blank(nick: str) -> dict:
     }
 
 
-def process_match(path: Path, t0: datetime, t1: datetime, track: dict[str, dict], discover: bool):
-    steam_to: dict[str, str] = {}
-    eos_to: dict[str, str] = {}
+def process_match(
+    path: Path,
+    t0: datetime,
+    t1: datetime,
+    track: dict[str, dict],
+    discover: bool,
+    ident=None,
+):
+    confirm = MatchConfirm(ident, set(track.keys()))
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
 
     # first pass possess for id maps
@@ -626,10 +634,11 @@ def process_match(path: Path, t0: datetime, t1: datetime, track: dict[str, dict]
         pm = POSS.search(line)
         if pm:
             nick = strip_tag(pm.group("nick"))
-            steam_to[pm.group("steam")] = nick_key(nick)
-            eos_to[pm.group("eos").lower()] = nick_key(nick)
-            if discover and nick_key(nick) not in track:
+            confirm.observe(ts, "", nick, pm.group("steam"), pm.group("eos"))
+            if ident is None and discover and nick_key(nick) not in track:
                 track[nick_key(nick)] = blank(nick)
+    steam_to = confirm.steam_to
+    eos_to = confirm.eos_to
 
     st = {
         k: {
@@ -679,7 +688,9 @@ def process_match(path: Path, t0: datetime, t1: datetime, track: dict[str, dict]
         sm = SPAWN.search(line)
         if sm:
             nick = strip_tag(sm.group("nick"))
-            key = nick_key(nick)
+            key = confirm.fold(t0, t1, "", nick_key(nick))
+            if not key:
+                continue
             role = sm.group("role")
             if discover and LAT_ROLE.search(role) and key not in track:
                 track[key] = blank(nick)
@@ -705,7 +716,9 @@ def process_match(path: Path, t0: datetime, t1: datetime, track: dict[str, dict]
 
         im = INACTIVE.search(line)
         if im:
-            inactive[nick_key(strip_tag(im.group("nick")))].append(ts)
+            ik = confirm.fold(t0, t1, "", nick_key(strip_tag(im.group("nick"))))
+            if ik:
+                inactive[ik].append(ts)
             continue
 
         if "has revived" in line:
@@ -766,7 +779,7 @@ def process_match(path: Path, t0: datetime, t1: datetime, track: dict[str, dict]
 
         wm = WOUND.search(line)
         if wm:
-            victim = nick_key(strip_tag(wm.group("victim")))
+            victim = confirm.fold(t0, t1, "", nick_key(strip_tag(wm.group("victim")))) or ""
             att = steam_to.get(wm.group("steam"))
             cm = CAUSED.search(line)
             caused = cm.group("caused") if cm else ""
@@ -788,7 +801,7 @@ def process_match(path: Path, t0: datetime, t1: datetime, track: dict[str, dict]
 
         dm2 = DIE.search(line)
         if dm2:
-            victim = nick_key(strip_tag(dm2.group("victim")))
+            victim = confirm.fold(t0, t1, "", nick_key(strip_tag(dm2.group("victim")))) or ""
             att = steam_to.get(dm2.group("steam"))
             cm = CAUSED.search(line)
             caused = cm.group("caused") if cm else ""
@@ -843,14 +856,25 @@ METRICS = [
 def main() -> int:
     since, until, label, day_from, day_to = rolling_window()
     print("window", label, since.isoformat(), "→", until.isoformat())
+    ident = load_bb_identity()
     roster = load_lat_roster()
+    if ident is not None:
+        bb_only = [(n, pct) for n, pct in roster if ident.member_name(n)]
+        if bb_only:
+            roster = bb_only
+            print("bb roster", len(roster))
+        else:
+            print("bb filter empty, kit roster")
+            ident = None
     roster_pct = {nick_key(n): pct for n, pct in roster}
     print(
         "lat roster (main role Легкая Труба)",
         len(roster),
         [f"{n} {p:.0f}%" for n, p in roster[:20]],
     )
-    track: dict[str, dict] = {nick_key(n): blank(n) for n, _pct in roster}
+    track: dict[str, dict] = {
+        nick_key(n): blank(ident.mask(nick_key(n), n) if ident else n) for n, _pct in roster
+    }
 
     matches = load_matches(since, until)
     train_starts = []
@@ -895,7 +919,7 @@ def main() -> int:
             continue
         try:
             # discover=False: no SL/medic who sometimes pick LAT (Chidori etc.)
-            process_match(path, t0, t1, track, discover=False)
+            process_match(path, t0, t1, track, discover=False, ident=ident)
             scanned += 1
             print("ok", m.get("id"), path.name[:40], "players", len(track))
         except Exception as exc:

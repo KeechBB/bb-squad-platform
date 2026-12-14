@@ -40,8 +40,9 @@ HEAVY_LOCK = HERE / "_tmp_heavy_job.lock"
 # Tournament sync + sheet parse often runs 3–8 min; 90s caused false orphans.
 HEAVY_ORPHAN_SEC = float(os.environ.get("BB_HEAVY_ORPHAN_SEC", "900"))
 # Сколько «deferred» строк в хвосте лога коллектора считать проблемой
-DEFERRED_TAIL_BYTES = int(os.environ.get("BB_DEFERRED_TAIL_BYTES", str(200_000)))
-DEFERRED_MIN_HITS = int(os.environ.get("BB_DEFERRED_MIN_HITS", "4"))
+# Smaller tail: old collector logs had thousands of deferred lines from 3s spam.
+DEFERRED_TAIL_BYTES = int(os.environ.get("BB_DEFERRED_TAIL_BYTES", str(40_000)))
+DEFERRED_MIN_HITS = int(os.environ.get("BB_DEFERRED_MIN_HITS", "6"))
 HEAVY_WORKER_NEEDLES = (
     "sync_train_from_tr1_logs.py",
     "sync_kv_cw_from_tr_logs.py",
@@ -389,9 +390,10 @@ def check_heavy_job_lock(st: dict, *, autofix: bool = True) -> dict:
             )
         st["heavy_lock_orphan"] = True
     else:
-        # Живой worker или свежий лок — ок; но deferred+старый лок (>5 мин) с worker-ом
-        # тоже подозрительно (зависший sync) — только warn без unlink.
-        if workers and age >= 600 and deferred >= DEFERRED_MIN_HITS and not was:
+        # Живой worker + лок: train/CW часто 5–12 мин (индекс TR live ~2GB).
+        # Алерт только если >15 мин И свежий deferred-спам (не хвост старого лога).
+        long_busy_sec = float(os.environ.get("BB_HEAVY_LONG_BUSY_SEC", "900"))
+        if workers and age >= long_busy_sec and deferred >= DEFERRED_MIN_HITS and not was:
             A.send(
                 kind="сборщик",
                 title="Heavy-lock держится слишком долго",

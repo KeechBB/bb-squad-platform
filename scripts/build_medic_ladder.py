@@ -14,6 +14,9 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bb_identity import MatchConfirm, load_bb_identity
+
 import paramiko
 
 WINDOW_DAYS = 14
@@ -85,7 +88,7 @@ OUT_PATHS = [
 
 def nick_key(raw: str) -> str:
     s = re.sub(r"\[[^\]]*\]", " ", raw or "")
-    return re.sub(r"[^0-9a-zA-Z]", "", s).lower()
+    return "".join(ch for ch in s.lower() if ch.isalnum())
 
 
 def cw_gate():
@@ -345,15 +348,23 @@ print(json.dumps(rows))
 
 def main() -> None:
     since, until, window_label, day_from, day_to = rolling_window()
+    ident = load_bb_identity()
     roster = load_roster()
+    if ident is not None:
+        bb_only = [n for n in roster if ident.member_name(n)]
+        if bb_only:
+            roster = bb_only
+            print("bb roster", len(roster))
+        else:
+            print("bb filter empty, kit roster")
+            ident = None
     track = {nick_key(n): n for n in roster}
+    confirm = MatchConfirm(ident, set(track))
     cw_windows, is_cw = cw_gate()
     bracket = load_bracket_rounds()
     print("window", window_label, "roster", len(roster), "cw_slots", len(cw_windows))
     files = logs(since, until)
-    eos_to: dict[str, str] = {}
-    steam_to: dict[str, str] = {}
-    for _srv, path in files:
+    for srv, path in files:
         with path.open("r", encoding="utf-8", errors="replace") as fh:
             for line in fh:
                 if "OnPossess" not in line:
@@ -364,9 +375,9 @@ def main() -> None:
                 pm = POSS.search(line)
                 if not pm:
                     continue
-                key = nick_key(pm.group("nick"))
-                eos_to[pm.group("eos").lower()] = key
-                steam_to[pm.group("steam")] = key
+                confirm.observe(ts, srv, pm.group("nick"), pm.group("steam"), pm.group("eos"))
+    eos_to = confirm.eos_to
+    steam_to = confirm.steam_to
 
     seen = set()
     events = []
@@ -562,7 +573,27 @@ def main() -> None:
         return role
 
     for m in kept:
-        evs = m["evs"]
+        evs = []
+        for ts, kind, p, extra in m["evs"]:
+            if kind in ("spawn", "inactive", "wound", "die"):
+                folded = confirm.fold(m["t0"], m["t1"], m["srv"], p)
+                if not folded:
+                    continue
+                p = folded
+            elif kind == "revive":
+                folded = confirm.fold(m["t0"], m["t1"], m["srv"], p)
+                patient = confirm.fold(m["t0"], m["t1"], m["srv"], extra)
+                if not folded or not patient:
+                    continue
+                p, extra = folded, patient
+            elif kind == "heal":
+                folded = confirm.fold(m["t0"], m["t1"], m["srv"], p)
+                patient, amount = extra
+                patient_key = confirm.fold(m["t0"], m["t1"], m["srv"], patient)
+                if not folded or not patient_key:
+                    continue
+                p, extra = folded, (patient_key, amount)
+            evs.append((ts, kind, p, extra))
         timeline = defaultdict(list)
         team_now = {}
         inactive = defaultdict(list)
@@ -669,7 +700,7 @@ def main() -> None:
             "week": (round(len(s["game_days"]) / (WINDOW_DAYS / 7), 2), len(s["game_days"])),
         }
         rows.append({
-            "nick": display,
+            "nick": ident.mask(key, display) if ident else display,
             "games": games,
             "days": len(s["game_days"]),
             "raw": {k: {"v": v, "days": d, "ok": v is not None and d >= NEED_DAYS} for k, (v, d) in raw.items()},

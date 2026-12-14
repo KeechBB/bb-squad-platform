@@ -55,7 +55,7 @@ function paintPlayer(
   let rights: RosterPaintRights = "";
   if (row?.role === "SUPER_ADMIN" || row?.role === "PUBLIC_ADMIN") {
     rights = "admin";
-  } else if (row?.role === "PUBLIC_MOD") {
+  } else if (row?.role === "PUBLIC_MOD" || row?.role === "TRAINING_MOD") {
     rights = "moderator";
   } else if (gameRight === "camera") {
     rights = "camera";

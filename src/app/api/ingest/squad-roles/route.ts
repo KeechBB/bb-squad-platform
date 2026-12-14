@@ -152,7 +152,10 @@ export async function POST(req: Request) {
       continue;
     }
     if (isPublic) {
-      serverKey = "TPUB1";
+      const { normalizePublicMatchServerKey } = await import(
+        "@/lib/publicMatches"
+      );
+      serverKey = normalizePublicMatchServerKey(serverKey) || "TPUB1";
     }
     // Пишем все спавны TR1/TR2 (в т.ч. слот КВ ~20:00). Фильтр 21:30–01:00 —
     // только при показе китов BB на профиле.

@@ -217,7 +217,9 @@ export function AdminCasesLogPanel() {
                     −{e.spent.toLocaleString("ru-RU")} {e.currencyMark}
                     {e.boost ? (
                       <div className="muted" style={{ fontSize: "0.85em" }}>
-                        {e.boostKind === "jackpot"
+                        {e.boostKind === "allin"
+                          ? "ALL IN · весь BBC + весь $ · джекпот 5%"
+                          : e.boostKind === "jackpot"
                           ? "ДЖЕКПОТ · повышенный шанс"
                           : e.boostKind === "green"
                           ? "каждому: Immortal +7% · джекпот +2%"

@@ -7,9 +7,9 @@ import { prisma } from "../src/lib/prisma";
 import { warmNextProfileViews } from "../src/lib/profileViewSnapshot";
 
 async function main() {
-  const limit = Number(process.argv[2] || 3);
+  const limit = Number(process.argv[2] || 1);
   const done = await warmNextProfileViews(
-    Number.isFinite(limit) && limit > 0 ? limit : 3
+    Number.isFinite(limit) && limit > 0 ? Math.min(2, limit) : 1
   );
   console.log(done.length ? done.join(", ") : "none");
 }

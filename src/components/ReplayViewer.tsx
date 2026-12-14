@@ -9,7 +9,7 @@ import type {
   ReplayVehicle,
   ReplayWorldObj,
 } from "@/lib/replayTypes";
-import { formatDuration } from "@/lib/replayFormat";
+import { formatDuration, formatRecordedAt } from "@/lib/replayFormat";
 import { resolveReplayMap, worldToMapPixel } from "@/lib/replayMaps";
 import {
   resolveReplayCapzones,
@@ -225,6 +225,73 @@ function seatOccAt(
   const row = valueAt(seat.occ, t);
   return row?.name ?? null;
 }
+
+/** Driver hatch / Gunner (F2 main turret) — by seat label/id. */
+function findVehicleSeat(vt: ReplayVehicle, kind: "driver" | "gunner") {
+  const seats = vt.seats || [];
+  if (kind === "driver") {
+    return (
+      seats.find(
+        (s) => /driver/i.test(s.label || "") || /driver/i.test(s.id || "")
+      ) || null
+    );
+  }
+  const exact = seats.find((s) => /^gunner$/i.test((s.label || "").trim()));
+  if (exact) return exact;
+  const turret = seats.find(
+    (s) => /turret/i.test(s.id || "") && !/rws/i.test(s.id || "")
+  );
+  if (turret) return turret;
+  return (
+    seats.find((s) => {
+      const lab = (s.label || "").trim();
+      return (
+        /^gunner$/i.test(lab) || (/gunner/i.test(lab) && !/[LR]$/i.test(lab))
+      );
+    }) || null
+  );
+}
+
+function drawLookCone(
+  ctx: CanvasRenderingContext2D,
+  mx: number,
+  my: number,
+  yawDeg: number,
+  len: number,
+  inv: number,
+  colors: { fill: string; stroke: string; line: string }
+) {
+  const rad = (yawDeg * Math.PI) / 180;
+  const spread = (32 * Math.PI) / 180;
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(mx, my);
+  ctx.arc(mx, my, len, rad - spread, rad + spread);
+  ctx.closePath();
+  ctx.fillStyle = colors.fill;
+  ctx.fill();
+  ctx.strokeStyle = colors.stroke;
+  ctx.lineWidth = Math.max(1.4, 1.8 * inv);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(mx, my);
+  ctx.lineTo(mx + Math.cos(rad) * len, my + Math.sin(rad) * len);
+  ctx.strokeStyle = colors.line;
+  ctx.lineWidth = Math.max(1.2, 1.5 * inv);
+  ctx.stroke();
+  ctx.restore();
+}
+
+const DRIVER_LOOK_CONE = {
+  fill: "rgba(250, 220, 100, 0.22)",
+  stroke: "rgba(250, 220, 100, 0.7)",
+  line: "rgba(255, 240, 160, 0.9)",
+};
+const GUNNER_LOOK_CONE = {
+  fill: "rgba(251, 146, 60, 0.24)",
+  stroke: "rgba(251, 146, 60, 0.78)",
+  line: "rgba(255, 190, 120, 0.95)",
+};
 
 function sampleAt(
   samples: { t: number; x: number; y: number }[],
@@ -476,6 +543,7 @@ export function ReplayViewer({ data }: Props) {
     sy: number;
   } | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const [selectedVehicle, setSelectedVehicle] = useState<string | null>(null);
   const [selectedCap, setSelectedCap] = useState<string | null>(null);
   const [showDead, setShowDead] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -831,6 +899,7 @@ export function ReplayViewer({ data }: Props) {
   const focusPlayer = useCallback(
     (name: string) => {
       setSelected(name);
+      setSelectedVehicle(null);
       setSelectedCap(null);
       if (!map) return;
       const pl = playerByName.get(name);
@@ -1063,10 +1132,76 @@ export function ReplayViewer({ data }: Props) {
         if (!pos) continue;
         const { mx, my } = worldToMapPixel(pos.x, pos.y, map, mw, mh);
         const badgeR = Math.max(10, 13 * inv);
+        const vehSelected = selectedVehicle === vt.key;
+        if (vehSelected) {
+          const glowR = Math.max(28, 46 * inv);
+          ctx.save();
+          const grad = ctx.createRadialGradient(
+            mx,
+            my,
+            Math.max(2, badgeR * 0.35),
+            mx,
+            my,
+            glowR
+          );
+          grad.addColorStop(0, "rgba(255, 236, 90, 0.38)");
+          grad.addColorStop(0.5, "rgba(250, 204, 21, 0.18)");
+          grad.addColorStop(1, "rgba(250, 204, 21, 0)");
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(mx, my, glowR, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+
+          // Yellow = driver look; orange = F2 gunner (slightly longer).
+          const driverLen = Math.max(52, 120 * inv);
+          const gunnerLen = driverLen * 1.35;
+          const driverSeat = findVehicleSeat(vt, "driver");
+          const gunnerSeat = findVehicleSeat(vt, "gunner");
+          const driverName = driverSeat ? seatOccAt(driverSeat, t) : null;
+          const gunnerName = gunnerSeat ? seatOccAt(gunnerSeat, t) : null;
+          const driverYaw = driverName
+            ? yawAt(playerByName.get(driverName)?.facing, t)
+            : null;
+          const gunnerYaw = gunnerName
+            ? yawAt(playerByName.get(gunnerName)?.facing, t)
+            : null;
+          if (driverYaw != null) {
+            drawLookCone(
+              ctx,
+              mx,
+              my,
+              driverYaw,
+              driverLen,
+              inv,
+              DRIVER_LOOK_CONE
+            );
+          }
+          if (gunnerYaw != null) {
+            drawLookCone(
+              ctx,
+              mx,
+              my,
+              gunnerYaw,
+              gunnerLen,
+              inv,
+              GUNNER_LOOK_CONE
+            );
+          }
+        }
         drawVehicleBadge(ctx, mx, my, badgeR, {
           teamId: vt.team_id ?? null,
           className: vt.class_name,
         });
+        if (vehSelected) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.strokeStyle = "rgba(255, 240, 120, 0.95)";
+          ctx.lineWidth = Math.max(2.2, 3 * inv);
+          ctx.arc(mx, my, badgeR + Math.max(2.5, 3.5 * inv), 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
         markers.push({
           kind: "vehicle",
           id: vt.key,
@@ -1254,26 +1389,15 @@ export function ReplayViewer({ data }: Props) {
       // Canvas +angles are clockwise from +X → rad = yaw (matches movement atan2).
       const yaw = yawAt(pl?.facing, t);
       if (isSelected && yaw != null) {
-        const rad = (yaw * Math.PI) / 180;
-        const len = Math.max(48, 110 * inv);
-        const spread = (32 * Math.PI) / 180;
-        ctx.save();
-        ctx.beginPath();
-        ctx.moveTo(mx, my);
-        ctx.arc(mx, my, len, rad - spread, rad + spread);
-        ctx.closePath();
-        ctx.fillStyle = "rgba(250, 220, 100, 0.22)";
-        ctx.fill();
-        ctx.strokeStyle = "rgba(250, 220, 100, 0.7)";
-        ctx.lineWidth = Math.max(1.4, 1.8 * inv);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(mx, my);
-        ctx.lineTo(mx + Math.cos(rad) * len, my + Math.sin(rad) * len);
-        ctx.strokeStyle = "rgba(255, 240, 160, 0.9)";
-        ctx.lineWidth = Math.max(1.2, 1.5 * inv);
-        ctx.stroke();
-        ctx.restore();
+        drawLookCone(
+          ctx,
+          mx,
+          my,
+          yaw,
+          Math.max(48, 110 * inv),
+          inv,
+          DRIVER_LOOK_CONE
+        );
       }
 
       const bleeding =
@@ -1351,6 +1475,7 @@ export function ReplayViewer({ data }: Props) {
     showFx,
     showDead,
     selected,
+    selectedVehicle,
     selectedCap,
     capsLive,
     hits,
@@ -1476,8 +1601,28 @@ export function ReplayViewer({ data }: Props) {
               best = { id: m.id, dist };
             }
           }
+          let bestVeh: { id: string; dist: number } | null = null;
+          if (showVehicles) {
+            for (const m of markersRef.current) {
+              if (m.kind !== "vehicle") continue;
+              const x = m.mx * z + p.x;
+              const y = m.my * z + p.y;
+              const dist = Math.hypot(x - sx, y - sy);
+              const hit = Math.max(16, m.r * z + 12);
+              if (dist <= hit && (!bestVeh || dist < bestVeh.dist)) {
+                bestVeh = { id: m.id, dist };
+              }
+            }
+          }
           if (best) {
             setSelected((prev) => (prev === best!.id ? null : best!.id));
+            setSelectedVehicle(null);
+            setSelectedCap(null);
+          } else if (bestVeh) {
+            setSelectedVehicle((prev) =>
+              prev === bestVeh!.id ? null : bestVeh!.id
+            );
+            setSelected(null);
             setSelectedCap(null);
           } else if (showCaps && caps.length && img) {
             // screen → world
@@ -1492,11 +1637,13 @@ export function ReplayViewer({ data }: Props) {
             const wy = mapDef.minY + v * (mapDef.maxY - mapDef.minY);
             const hit = pickCapAt(caps, wx, wy);
             setSelected(null);
+            setSelectedVehicle(null);
             setSelectedCap((prev) =>
               hit ? (prev === hit.name ? null : hit.name) : null
             );
           } else {
             setSelected(null);
+            setSelectedVehicle(null);
             setSelectedCap(null);
           }
         }
@@ -1902,8 +2049,11 @@ export function ReplayViewer({ data }: Props) {
         </Link>
         <h1 className="replay-rail-title">{data.title || data.layer}</h1>
         <p className="replay-rail-meta">
+          {(() => {
+            const when = formatRecordedAt(data.recordedAt, data.id);
+            return when ? `${when} · ` : "";
+          })()}
           {data.server || "TR1"} · {data.layer}
-          {data.recordedAt ? ` · ${data.recordedAt}` : ""}
         </p>
 
         <div className="replay-scoreboard" aria-label="Счёт матча">

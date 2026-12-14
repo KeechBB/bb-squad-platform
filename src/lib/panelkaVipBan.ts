@@ -1,5 +1,16 @@
 import { prisma } from "@/lib/prisma";
 import { runPanelka } from "@/lib/panelkaRcon";
+import {
+  clanVipServersScope,
+  clanVipServersScopeUiLabel,
+  type ClanVipServersScope,
+} from "@/lib/clanVipScope";
+
+export {
+  clanVipServersScope,
+  clanVipServersScopeUiLabel,
+};
+export type VipServersScope = ClanVipServersScope;
 
 const STEAM_RE = /^7656\d{13}$/;
 
@@ -16,8 +27,6 @@ export function roleQueueNote(role: StaffQueueRole): string {
   return `${ROLE_QUEUE_NOTE_PREFIX}${role}`;
 }
 
-export type VipServersScope = "pb1" | "pb2" | "both";
-
 /** Canon 11.12.2026: VIP default = PB1 only. Empty/unknown → pb1. */
 export function parseVipServersScope(raw: unknown): VipServersScope {
   const s = String(raw || "")
@@ -33,16 +42,6 @@ export function parseVipServersScope(raw: unknown): VipServersScope {
     return "both";
   }
   // pb1 / 1 / tpub1 / empty / anything else
-  return "pb1";
-}
-
-/** Clan VIP: only BB and HIVE get both publics; everyone else → PB1. */
-export function clanVipServersScope(tag: string | null | undefined): VipServersScope {
-  const t = String(tag || "")
-    .trim()
-    .toUpperCase()
-    .replace(/[•\s]/g, "");
-  if (t === "BB" || t.includes("HIVE")) return "both";
   return "pb1";
 }
 

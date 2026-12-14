@@ -38,7 +38,7 @@ load_dotenv_file(HERE.parent / ".env")
 import paramiko  # noqa: E402
 
 ROOT = os.environ.get("SQUAD_LOG_ROOT", "/home/squad/servers").rstrip("/")
-SERVERS = ["TR1", "TR2"]
+SERVERS = ["TR1", "TR2", "TR3", "TR4", "TR5"]
 
 
 def parse_args() -> argparse.Namespace:

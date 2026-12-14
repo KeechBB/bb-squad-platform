@@ -14,4 +14,4 @@ alwaysApply: true
 Не оставлять PB1 на AAS/RAAS/Invasion сразу после рестарта — сначала SEED.
 
 Скрипт-пример: `platform/scripts/_tmp_pb1_restart_seed.py`.
-Хелпер: `panelka_rcon.ensure_pb1_seed_after_restart`.
+Хелпер: `panelka_rcon.ensure_pb1_seed_after_restart` (также из `server_restart` / `server_restart_multi`).

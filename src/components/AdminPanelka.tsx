@@ -850,9 +850,30 @@ export function AdminPanelka({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ key: selected, action, ...extra }),
       });
-      const data = (await res.json()) as { ok?: boolean; reply?: string; error?: string };
+      const data = (await res.json()) as {
+        ok?: boolean;
+        reply?: string;
+        error?: string;
+        verified?: boolean;
+        shown?: string | null;
+        layer?: string;
+        defaultLayer?: { queued?: boolean; layer?: string };
+      };
       const ok = Boolean(res.ok && data.ok);
-      setNotice(ok ? data.reply || "готово" : data.error || "не вышло");
+      let noticeText = ok ? data.reply || "готово" : data.error || "не вышло";
+      if (ok && action === "change-now") {
+        if (data.verified === true) {
+          noticeText = data.reply || `карта подтверждена → ${data.layer || ""}`;
+        } else if (data.verified === false) {
+          noticeText =
+            data.reply ||
+            `команда ушла, карта ещё грузится${data.shown ? ` · сейчас: ${data.shown}` : ""}`;
+        }
+      }
+      if (ok && action === "server-restart" && data.defaultLayer?.queued) {
+        noticeText = `${noticeText} · Seed/ModLoader в очереди`;
+      }
+      setNotice(noticeText);
       if (ok) {
         const delay =
           action === "change-now" ? 2500 : action === "change-next" ? 1500 : 1200;

@@ -1,6 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  clanVipServersScopeShort,
+  clanVipServersScopeUiLabel,
+} from "@/lib/clanVipScope";
 
 type ClanVipRow = {
   id: string;
@@ -80,7 +84,7 @@ export function AdminClanVipPanel() {
     if (
       !window.confirm(
         next
-          ? `Включить VIP-доступ для ${label}?\n\nГлава и зам смогут выдавать QueuePriority членам клана с сайта.`
+          ? `Включить VIP-доступ для ${label}?\n\nСервера VIP: ${clanVipServersScopeUiLabel(clan.tag)}.\nГлава и зам смогут выдавать QueuePriority членам клана с сайта.`
           : `Выключить VIP-доступ для ${label}?\n\nКнопка выдачи VIP на странице клана пропадёт. Уже выданные VIP не снимаются.`,
       )
     ) {
@@ -132,6 +136,9 @@ export function AdminClanVipPanel() {
           <p className="muted">
             Кому разрешено выдавать VIP (QueuePriority) с страницы клана. Сейчас
             с доступом: <strong>{enabledCount}</strong> из {clans.length}.
+            {" "}
+            BB и HIVE — <strong>на все сервера</strong>, остальные кланы —{" "}
+            <strong>только PB1</strong>.
           </p>
         </div>
         <button
@@ -178,6 +185,7 @@ export function AdminClanVipPanel() {
                 <th>Клан</th>
                 <th className="ctr">Состав</th>
                 <th>Доступ VIP</th>
+                <th>Сервера</th>
                 <th></th>
               </tr>
             </thead>
@@ -214,6 +222,12 @@ export function AdminClanVipPanel() {
                     {c.seededDefault && c.vipGrantsEnabled ? (
                       <span className="muted"> · канон</span>
                     ) : null}
+                  </td>
+                  <td title={clanVipServersScopeUiLabel(c.tag)}>
+                    <strong>{clanVipServersScopeShort(c.tag)}</strong>
+                    <span className="muted" style={{ display: "block", fontSize: "0.78rem" }}>
+                      {clanVipServersScopeUiLabel(c.tag)}
+                    </span>
                   </td>
                   <td>
                     <button

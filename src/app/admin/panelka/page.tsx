@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { AdminPanelka } from "@/components/AdminPanelka";
 import { getSession } from "@/lib/auth";
 import { getUserRole, isAdmin, syncBuiltinAdmins } from "@/lib/admin";
-import { canAccessPanelka } from "@/lib/roles";
+import { canAccessPanelka, panelkaAllowedKeys } from "@/lib/roles";
 import "./panelka.css";
 
 export const dynamic = "force-dynamic";
@@ -18,9 +18,14 @@ export default async function PanelkaPage() {
   if (!(await isAdmin(session.user.steamId))) redirect("/profile");
   const role = await getUserRole(session.user.steamId);
   if (!canAccessPanelka(role)) redirect("/admin");
+  const allowedKeys = panelkaAllowedKeys(role);
   return (
     <main className="panelka-page">
-      <AdminPanelka backHref="/admin" backLabel="К админке" />
+      <AdminPanelka
+        backHref="/admin"
+        backLabel="К админке"
+        allowedKeys={allowedKeys ? [...allowedKeys] : null}
+      />
     </main>
   );
 }

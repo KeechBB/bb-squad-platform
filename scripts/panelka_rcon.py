@@ -76,7 +76,7 @@ LAYER_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 JENSEN_LAYER_RE = re.compile(r"^JensensRange_", re.I)
 DEFAULT_LAYER_AFTER_RESTART = {
     "PB1": "SEED",  # any *_Seed_v* (prefer Sanxian_Seed_v1)
-    "PB2": "SEED",
+    "PB2": "OskilRiver_Seed_v1",  # Oskil-only rotation — don't fall back to Sanxian
     "TR1": "ModLoader_v1",
     "TR2": "ModLoader_v1",
     "TR3": "ModLoader_v1",
@@ -4330,9 +4330,11 @@ def parse_player_rows(text: str) -> list[dict]:
     rows = []
     for match in PLAYER_RE.finditer(text):
         name = match.group("name").strip()
-        steam_m = re.search(r"steam:\s*(7656\d{13})", match.group("ids"), re.I)
+        ids = match.group("ids") or ""
+        steam_m = re.search(r"steam:\s*(7656\d{13})", ids, re.I)
         if not name or not steam_m:
             continue
+        eos_m = re.search(r"eos:\s*([0-9a-f]{32})", ids, re.I)
         team = match.group("team").strip()
         squad = match.group("squad").strip()
         role = match.group("role").strip()
@@ -4342,6 +4344,7 @@ def parse_player_rows(text: str) -> list[dict]:
                 "id": int(match.group("id")),
                 "name": name,
                 "steamId": steam_m.group(1),
+                "eosId": (eos_m.group(1) if eos_m else ""),
                 "team": team if team in ("1", "2") else "",
                 "squad": squad if squad.isdigit() else "",
                 "leader": match.group("leader").strip().lower() == "true",
@@ -5089,32 +5092,63 @@ def command(key: str, action: str, layer: str, steam_id: str) -> dict:
             )
         except Exception:
             pass
-    # AdminBan often writes cfg / returns ok but does NOT disconnect the
-    # online player (EOS vs Steam). Always follow with AdminKick.
+    # AdminBan often writes cfg / returns ok but does NOT drop the live
+    # session: Squad matches the connected player by EOS, while the panel
+    # bans Steam. Kick Steam + EOS + slot from ListPlayers.
     if action == "ban" and steam_id:
         kick_why = f"[{by_nick}] {reason}" if reason else f"[{by_nick}] ban"
-        kick_cmd = f"AdminKick {steam_id} {kick_why}"
-        kick_reply = ""
+        kick_ids = [steam_id]
         try:
-            kick_data = agent_request(
+            lp = agent_request(
                 "POST",
                 "/cmd",
-                {"key": key, "command": kick_cmd},
+                {"key": key, "command": "ListPlayers"},
                 timeout=18,
             )
-            if kick_data.get("ok") is False:
-                raise RuntimeError(kick_data.get("error") or "kick fail")
-            kick_reply = (kick_data.get("text") or "").strip()
+            live_text = (lp.get("text") or "") if isinstance(lp, dict) else ""
+            if not live_text:
+                raise RuntimeError("empty ListPlayers")
         except Exception:
             try:
-                kick_data = ssh_job(
-                    {"op": "cmd", "key": key, "command": kick_cmd}, timeout=20
+                live_text = (ssh_job({"op": "cmd", "key": key, "command": "ListPlayers"}, timeout=20).get("text") or "")
+            except Exception:
+                live_text = ""
+        for row in parse_player_rows(live_text):
+            if str(row.get("steamId") or "") != steam_id:
+                continue
+            eos = str(row.get("eosId") or "").strip()
+            slot = str(row.get("id") or "").strip()
+            if eos and eos not in kick_ids:
+                kick_ids.append(eos)
+            if slot and slot not in kick_ids:
+                kick_ids.append(slot)
+            break
+        kick_bits = []
+        for kid in kick_ids:
+            kick_cmd = f"AdminKick {kid} {kick_why}"
+            kick_reply = ""
+            try:
+                kick_data = agent_request(
+                    "POST",
+                    "/cmd",
+                    {"key": key, "command": kick_cmd},
+                    timeout=18,
                 )
+                if kick_data.get("ok") is False:
+                    raise RuntimeError(kick_data.get("error") or "kick fail")
                 kick_reply = (kick_data.get("text") or "").strip()
             except Exception:
-                kick_reply = ""
-        if kick_reply:
-            reply = ((reply or "") + " | kick: " + kick_reply).strip(" |")
+                try:
+                    kick_data = ssh_job(
+                        {"op": "cmd", "key": key, "command": kick_cmd}, timeout=20
+                    )
+                    kick_reply = (kick_data.get("text") or "").strip()
+                except Exception:
+                    kick_reply = ""
+            if kick_reply:
+                kick_bits.append(kick_reply)
+        if kick_bits:
+            reply = ((reply or "") + " | kick: " + " ; ".join(kick_bits)).strip(" |")
         elif reply:
             reply = reply + " | kick sent"
         else:

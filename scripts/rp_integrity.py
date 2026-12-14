@@ -114,6 +114,50 @@ def _event_key_to_display(events: list[dict]) -> dict[str, str]:
     return alias
 
 
+def _load_alias_keys() -> dict[str, str]:
+    """tiers.json aliases: nick_key(raw) → nick_key(canon). Optional."""
+    if R is None:
+        return {}
+    roots = [
+        HERE.parent.parent / "KV" / "public" / "data" / "tiers.json",
+        Path("/var/www/bb-squad-platform/../blackberry-kv/public/data/tiers.json"),
+        Path("/var/www/blackberry-kv/public/data/tiers.json"),
+        HERE.parent / "data" / "kv-cache" / "public" / "data" / "tiers.json",
+        HERE.parent / "data" / "tiers.json",
+    ]
+    for path in roots:
+        try:
+            if not path.is_file():
+                continue
+            t = json.loads(path.read_text(encoding="utf-8"))
+            out: dict[str, str] = {}
+            for raw, canon in (t.get("aliases") or {}).items():
+                ak, ck = R.nick_key(str(raw)), R.nick_key(str(canon))
+                if ak and ck:
+                    out[ak] = ck
+                    out.setdefault(ck, ck)
+            return out
+        except Exception:
+            continue
+    return {}
+
+
+def _fold_key(nick: str, aliases: dict[str, str] | None = None) -> str:
+    """Identity fold for audit compare: strip spaces/case + tiers aliases.
+
+    Pablo Escobar ≡ PabloEscobar; Ю'стум ≡ iustum (via tiers aliases).
+    """
+    raw = str(nick or "").strip()
+    if not raw or raw.startswith("BP_") or raw.startswith("s#"):
+        return raw
+    if R is None:
+        return raw.lower().replace(" ", "")
+    k = R.nick_key(raw)
+    if aliases:
+        return aliases.get(k, k)
+    return k
+
+
 def _recompute_nets(events: list[dict]) -> dict[str, float]:
     """Signed RP folded into netByNick display space.
 
@@ -177,6 +221,7 @@ def audit_match(
     *,
     players: dict | None = None,
     max_diffs: int = 12,
+    aliases: dict[str, str] | None = None,
 ) -> MatchAudit:
     mid = str(m.get("id") or "?")
     events = list(m.get("events") or [])
@@ -200,39 +245,61 @@ def audit_match(
         a.ok = True
         return a
 
+    if aliases is None:
+        aliases = _load_alias_keys()
+
     recomputed_raw = _recompute_nets(events)
-    # Case-fold onto netByNick keys (YAKUDZA → Yakudza, Fers → fers).
-    net_by_lower = {str(k).lower(): str(k) for k in net.keys()}
-    recomputed: dict[str, float] = {}
-    for nick, val in recomputed_raw.items():
-        canon = net_by_lower.get(str(nick).lower(), nick)
-        recomputed[canon] = recomputed.get(canon, 0.0) + float(val)
-    diffs: list[NickDiff] = []
+    # Fold onto netByNick identity: case + spaces + tiers aliases
+    # (Pablo Escobar ↔ PabloEscobar, Ю'стум ↔ iustum). Plain case-fold alone
+    # false-fires netΔ every match where display form drifts.
+    net_by_fold: dict[str, str] = {}
+    claimed_by_fold: dict[str, float] = {}
     for nick, claimed in net.items():
-        got = float(recomputed.get(nick, 0.0))
-        if abs(got - float(claimed)) > NET_EPS:
+        fk = _fold_key(nick, aliases)
+        net_by_fold.setdefault(fk, str(nick))
+        claimed_by_fold[fk] = claimed_by_fold.get(fk, 0.0) + float(claimed)
+
+    recomputed_by_fold: dict[str, float] = {}
+    for nick, val in recomputed_raw.items():
+        fk = _fold_key(nick, aliases)
+        recomputed_by_fold[fk] = recomputed_by_fold.get(fk, 0.0) + float(val)
+
+    diffs: list[NickDiff] = []
+    seen_folds: set[str] = set()
+    for nick, claimed in net.items():
+        fk = _fold_key(nick, aliases)
+        if fk in seen_folds:
+            continue
+        seen_folds.add(fk)
+        got = float(recomputed_by_fold.get(fk, 0.0))
+        claim = float(claimed_by_fold.get(fk, 0.0))
+        if abs(got - claim) > NET_EPS:
             diffs.append(
                 NickDiff(
-                    nick=nick,
-                    claimed=round(float(claimed), 2),
+                    nick=net_by_fold.get(fk, nick),
+                    claimed=round(claim, 2),
                     recomputed=round(got, 2),
-                    diff=round(got - float(claimed), 2),
+                    diff=round(got - claim, 2),
                 )
             )
-    # Also flag event-only nicks with non-trivial RP missing from net
-    for nick, got in recomputed.items():
-        if nick in net:
+    # Also flag event-only identities with non-trivial RP missing from net
+    for fk, got in recomputed_by_fold.items():
+        if fk in claimed_by_fold:
             continue
         if abs(got) > NET_EPS:
+            label = next(
+                (n for n, v in recomputed_raw.items() if _fold_key(n, aliases) == fk),
+                fk,
+            )
             diffs.append(
                 NickDiff(
-                    nick=nick,
+                    nick=str(label),
                     claimed=0.0,
                     recomputed=round(got, 2),
                     diff=round(got, 2),
                 )
             )
-            a.notes.append(f"event-only nick missing from netByNick: {nick}")
+            a.notes.append(f"event-only nick missing from netByNick: {label}")
 
     diffs.sort(key=lambda x: -abs(x.diff))
     a.net_bad = len(diffs)
@@ -313,15 +380,25 @@ def audit_match(
         1 for e in veh if (e.get("killer"), e.get("time")) not in shared_keys
     )
 
-    # Optional: player hist vehicleKills vs events
+    # Optional: player hist vehicleKills vs events (nick_key / alias fold)
     if players:
         for _k, p in players.items():
             nick = str(p.get("nick") or "")
+            nick_fold = _fold_key(nick, aliases)
             for hm in p.get("matches") or []:
                 if str(hm.get("id") or "") != mid:
                     continue
                 claimed_vk = int(hm.get("vehicleKills") or 0)
-                got_vk = sum(1 for e in veh if e.get("killer") == nick)
+                got_vk = sum(
+                    1
+                    for e in veh
+                    if _fold_key(str(e.get("killer") or ""), aliases) == nick_fold
+                    or str(e.get("killerKey") or "") == str(_k)
+                    or (
+                        str(_k).startswith("s#")
+                        and str(e.get("killerKey") or "") == str(_k)
+                    )
+                )
                 if claimed_vk != got_vk:
                     a.hist_veh_mismatches.append(
                         {
@@ -386,6 +463,7 @@ def audit_matches(
     players: dict | None = None,
     only_ids: set[str] | None = None,
 ) -> list[MatchAudit]:
+    aliases = _load_alias_keys()
     out: list[MatchAudit] = []
     for m in matches:
         mid = str(m.get("id") or "")
@@ -393,7 +471,7 @@ def audit_matches(
             continue
         if not m.get("events"):
             continue
-        out.append(audit_match(m, players=players))
+        out.append(audit_match(m, players=players, aliases=aliases))
     return out
 
 

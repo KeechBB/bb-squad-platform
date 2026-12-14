@@ -168,14 +168,36 @@ export async function loadPublicRpTopFromDb(
   }
 }
 
-/** One player's official public RP. Same row the home top and /public use. */
-export async function loadPublicRpOneFromDb(nick: string): Promise<{
+type PublicRpOne = {
   nick: string;
   rp: number;
   rankLabel: string;
   rankKey: string;
   predatorPlace: number | null;
-} | null> {
+};
+
+function mapPublicRpOne(row: {
+  nick: string;
+  rp: number;
+  rankLabel: string;
+  rankKey: string;
+  predatorPlace: number | null;
+}): PublicRpOne {
+  return {
+    nick: row.nick,
+    rp: row.rp,
+    rankLabel: row.predatorPlace
+      ? `PREDATOR #${row.predatorPlace}`
+      : row.rankLabel,
+    rankKey: row.predatorPlace ? "predator" : row.rankKey,
+    predatorPlace: row.predatorPlace,
+  };
+}
+
+/** One player's official public RP. Same row the home top and /public use. */
+export async function loadPublicRpOneFromDb(
+  nick: string
+): Promise<PublicRpOne | null> {
   if (!dbReadEnabled()) return null;
   const key = nickKey(nick);
   if (!key) return null;
@@ -191,17 +213,67 @@ export async function loadPublicRpOneFromDb(nick: string): Promise<{
       },
     });
     if (!row || !Number.isFinite(row.rp)) return null;
-    return {
-      nick: row.nick,
-      rp: row.rp,
-      rankLabel: row.predatorPlace
-        ? `PREDATOR #${row.predatorPlace}`
-        : row.rankLabel,
-      rankKey: row.predatorPlace ? "predator" : row.rankKey,
-      predatorPlace: row.predatorPlace,
-    };
+    return mapPublicRpOne(row);
   } catch (e) {
     console.warn("[rpDbRead] public one skip", e);
+    return null;
+  }
+}
+
+function isEmptyStartRpRow(row: {
+  rp: number;
+  games?: number | null;
+}): boolean {
+  // Ghost nick key left at startRp with 0 games — never prefer over s#steam.
+  const games = Number(row.games ?? 0);
+  return games <= 0 && Math.abs(Number(row.rp) - 1000) < 0.05;
+}
+
+/** First hit among nickKeys (steam-first order). One query instead of N. */
+export async function loadPublicRpFirstFromDb(
+  nickKeys: string[]
+): Promise<PublicRpOne | null> {
+  if (!dbReadEnabled()) return null;
+  const keys = [
+    ...new Set(
+      nickKeys.map((k) => nickKey(k)).filter((k): k is string => Boolean(k))
+    ),
+  ];
+  if (!keys.length) return null;
+  try {
+    const rows = await prisma.rpLadderPlayer.findMany({
+      where: { scope: "PUBLIC", nickKey: { in: keys } },
+      select: {
+        nickKey: true,
+        nick: true,
+        rp: true,
+        rankLabel: true,
+        rankKey: true,
+        predatorPlace: true,
+        games: true,
+      },
+    });
+    if (!rows.length) return null;
+    const byKey = new Map(rows.map((r) => [r.nickKey, r]));
+    // 1) s# / angel# always win
+    for (const k of keys) {
+      if (!(k.startsWith("s#") || k.startsWith("angel#"))) continue;
+      const row = byKey.get(k);
+      if (row && Number.isFinite(row.rp)) return mapPublicRpOne(row);
+    }
+    // 2) remaining keys — skip empty startRp stubs if any richer row exists
+    const hasRicher = rows.some(
+      (r) => Number.isFinite(r.rp) && !isEmptyStartRpRow(r)
+    );
+    for (const k of keys) {
+      const row = byKey.get(k);
+      if (!row || !Number.isFinite(row.rp)) continue;
+      if (hasRicher && isEmptyStartRpRow(row)) continue;
+      return mapPublicRpOne(row);
+    }
+    return null;
+  } catch (e) {
+    console.warn("[rpDbRead] public first skip", e);
     return null;
   }
 }

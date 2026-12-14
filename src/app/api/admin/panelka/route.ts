@@ -275,7 +275,7 @@ export async function GET(req: Request) {
         ensureSteamHoursInCache,
         rebuildAndCachePb1Stats,
       } = await import("@/lib/panelkaPlayerPb1Stats");
-      let disk = readPb1StatsCache(steamId);
+      const disk = readPb1StatsCache(steamId);
       const [profile, nickHistory, memos] = await Promise.all([
         siteProfileLight(steamId),
         listSteamNickHistory(steamId, name).catch(() => []),
@@ -286,19 +286,18 @@ export async function GET(req: Request) {
       ]);
       // Nick for combat/KD: site nick OR roster/Steam name — registration not required
       const nickForStats = profile.nick || name || null;
-      // Miss or warm-cache without nick (hours OK, KD skipped) → rebuild
+      // Never block card paint on rebuild — UI polls player-pb1-stats.
       const needRebuild = !disk || (!disk.nick && Boolean(nickForStats));
       if (needRebuild) {
-        disk = await rebuildAndCachePb1Stats({
+        void rebuildAndCachePb1Stats({
           steamId,
           nick: nickForStats,
           skipLiveIp: false,
-        }).catch(() => disk);
+        }).catch(() => null);
       } else if (
-        disk.stats.steamMinutes == null ||
-        !disk.stats.steamHoursLabel
+        disk?.stats &&
+        (disk.stats.steamMinutes == null || !disk.stats.steamHoursLabel)
       ) {
-        // Steam hours in background — do not block card paint
         void ensureSteamHoursInCache(steamId).catch(() => null);
       }
       const pb1Stats = disk?.stats || null;
@@ -400,7 +399,10 @@ export async function GET(req: Request) {
       } = await import("@/lib/panelkaPlayerPb1Stats");
       const disk = readPb1StatsCache(steamId);
       if (disk) {
-        if (disk.stats.steamMinutes == null || !disk.stats.steamHoursLabel) {
+        if (
+          disk.stats &&
+          (disk.stats.steamMinutes == null || !disk.stats.steamHoursLabel)
+        ) {
           void ensureSteamHoursInCache(steamId).catch(() => null);
         }
         const age = Date.now() - Date.parse(disk.updatedAt);
@@ -418,22 +420,12 @@ export async function GET(req: Request) {
           });
         }
       }
-      // Miss: build now so unregistered / first-open still get KD/hours/geo
-      const built = await rebuildAndCachePb1Stats({
+      // Miss: kick rebuild in background — card polls until cache appears.
+      void rebuildAndCachePb1Stats({
         steamId,
         nick: name || null,
         skipLiveIp: false,
       }).catch(() => null);
-      if (built) {
-        return NextResponse.json({
-          ok: true,
-          pb1Stats: built.stats,
-          pb1StatsMeta: {
-            fromCache: false,
-            updatedAt: built.updatedAt,
-          },
-        });
-      }
       return NextResponse.json({
         ok: true,
         pb1Stats: null,
@@ -673,8 +665,23 @@ export async function POST(req: Request) {
     }
     if (action === "server-restart") {
       // Restart itself is quick; ModLoader/Seed apply in a detached worker.
-      const data = await runPanelka(["server-restart", key], 180000);
-      return NextResponse.json(data);
+      try {
+        const data = await runPanelka(["server-restart", key], 180000);
+        return NextResponse.json(data);
+      } catch (restartErr) {
+        const raw =
+          restartErr instanceof Error ? restartErr.message : "ошибка рестарта";
+        return NextResponse.json(
+          {
+            ok: false,
+            error: raw.includes("вовремя")
+              ? `${raw}. Рестарт мог уйти — глянь статус через минуту`
+              : raw,
+            action: "server-restart",
+          },
+          { status: 504 }
+        );
+      }
     }
     if (action === "server-update") {
       const data = await runPanelka(["server-update", key], 120000);
@@ -718,20 +725,50 @@ export async function POST(req: Request) {
     }
     const cmdTimeoutMs =
       action === "change-now" ? 90000 : action === "change-next" ? 45000 : 35000;
-    const data = (await runPanelka(["cmd", key, action, layer, steamId], cmdTimeoutMs, {
-      reason,
-      duration,
-      faction1,
-      faction2,
-      deck1,
-      deck2,
-      byNick,
-      bySteamId,
-      targetName: cleanReason(body?.targetName || squadName || "", 48),
-      teamId,
-      squadId,
-      squadName,
-    })) as { ok?: boolean; error?: string; reply?: string };
+    let data: {
+      ok?: boolean;
+      error?: string;
+      reply?: string;
+      verified?: boolean;
+      shown?: string | null;
+      layer?: string;
+      defaultLayer?: { queued?: boolean; layer?: string; status?: string };
+    };
+    try {
+      data = (await runPanelka(["cmd", key, action, layer, steamId], cmdTimeoutMs, {
+        reason,
+        duration,
+        faction1,
+        faction2,
+        deck1,
+        deck2,
+        byNick,
+        bySteamId,
+        targetName: cleanReason(body?.targetName || squadName || "", 48),
+        teamId,
+        squadId,
+        squadName,
+      })) as typeof data;
+    } catch (cmdErr) {
+      const raw = cmdErr instanceof Error ? cmdErr.message : "ошибка";
+      const hint =
+        action === "change-now"
+          ? "смена карты долгая — обнови статус через 30–40 сек"
+          : action === "server-restart"
+            ? "рестарт мог уйти, но ответ не успел — глянь статус сервера"
+            : "повторите или обновите статус";
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            raw.includes("вовремя") || raw.includes("timeout")
+              ? `${raw}. ${hint}`
+              : raw,
+          action,
+        },
+        { status: 504 }
+      );
+    }
 
     // Ban from player card / servers panel must land in Bans table enrichment too.
     if (action === "ban" && data?.ok !== false && STEAM_RE.test(steamId)) {

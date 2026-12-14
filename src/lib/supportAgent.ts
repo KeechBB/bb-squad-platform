@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import type { SupportTopicId } from "@/lib/support";
+import { matchSupportKnowledge } from "@/lib/supportKnowledge";
 
 const AGENTS = [
   "Капрал Харджу",
@@ -262,7 +263,7 @@ const FAQ: Faq[] = [
         "куда нажат",
       ]),
     answer: (name) =>
-      `${name}: коротко по верхнему меню. «Главная» — анонсы ближайших КВ и топы. «Рейтинг паблика» — публичный RP. «Кланы» → список кланов, «Клановые войны» (/cw) и «Поиск КВ». «Тренировка» → «Тренировочные матчи» (/tm) и «Тренировка стрельбы» (/aim). Дальше «Battle Pass» и «Турниры». Свой профиль — аватар справа вверху (почта, резерв, выходной, стата). Колокольчик — уведомления.`,
+      `${name}: коротко по верхнему меню. «Главная» — анонсы КВ, топы, ивент дня и (для [BB]) «График занятий с Кичом» (/lessons). «Рейтинг паблика» — публичный RP. «Кланы» → список, «Клановые войны» (/cw), «Поиск КВ», фракции. «Тренировка» → /tm и /aim. Дальше «Battle Pass» и «Турниры». Профиль — аватар справа (почта, резерв, выходной). Колокольчик — уведомления.`,
   },
   {
     hits: (q) =>
@@ -478,6 +479,16 @@ export function answerSupportQuestion(
       best = n;
       hit = row;
     }
+  }
+  // Fresh grounded facts (lessons / ticket-sum / automod / …) beat stale FAQ
+  // when they score at least as high — never invent beyond this pack + FAQ.
+  const grounded = matchSupportKnowledge(q);
+  if (grounded && grounded.score >= 4 && grounded.score >= best) {
+    return {
+      answer: grounded.answer(name),
+      callOperator: false,
+      matched: true,
+    };
   }
   if (!hit || best < 4) {
     return {

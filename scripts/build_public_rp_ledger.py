@@ -906,17 +906,55 @@ def _refuse_bad_publish(players_out: dict, match_blocks: list[dict]) -> None:
     raise SystemExit(1)
 
 
-def _actor_matches(e: dict, k: str, aliases: dict[str, str], *, side: str) -> bool:
-    """Steam-first: killerKey/victimKey, иначе display nick → canon."""
+def _actor_matches(
+    e: dict,
+    k: str,
+    aliases: dict[str, str],
+    *,
+    side: str,
+    nick_hint: str | None = None,
+) -> bool:
+    """Steam-first: killerKey/victimKey, иначе display nick → canon.
+
+    vehicle_kill historically stored nick_key as killerKey (no s#). When the
+    player row is s#steam, fall back to nick_hint / display nick_key fold so
+    hist.vehicleKills is not stuck at 0.
+    """
     key_field = "killerKey" if side == "killer" else "victimKey"
     nick_field = "killer" if side == "killer" else "victim"
     raw_key = str(e.get(key_field) or "").strip()
+    display = str(e.get(nick_field) or "").strip()
+    if raw_key.startswith("angel#") and raw_key.split("#", 1)[-1].startswith("7656"):
+        raw_key = f"s#{raw_key.split('#', 1)[-1]}"
     if raw_key:
-        ck = raw_key
-        if ck.startswith("angel#") and ck.split("#", 1)[-1].startswith("7656"):
-            ck = f"s#{ck.split('#', 1)[-1]}"
-        return aliases.get(ck, ck) == k or ck == k
-    return R.canon_key(e.get(nick_field) or "", aliases) == k
+        ck = aliases.get(raw_key, raw_key)
+        if ck == k or raw_key == k:
+            return True
+        # Different steam keys → not the same person.
+        if raw_key.startswith("s#") and str(k).startswith("s#"):
+            return False
+        # nick_key-style event key vs s# player: fold via nick_hint / display.
+    hint = str(nick_hint or "").strip()
+    if hint:
+        hint_ck = R.canon_key(hint, aliases)
+        if raw_key and (
+            R.canon_key(raw_key, aliases) == hint_ck
+            or R.nick_key(raw_key) == R.nick_key(hint)
+        ):
+            return True
+        if display and (
+            R.canon_key(display, aliases) == hint_ck
+            or R.nick_key(display) == R.nick_key(hint)
+        ):
+            return True
+    if not str(k).startswith("s#"):
+        if raw_key and (aliases.get(raw_key, raw_key) == k or R.canon_key(raw_key, aliases) == k):
+            return True
+        if display and R.canon_key(display, aliases) == k:
+            return True
+    if display and not raw_key:
+        return R.canon_key(display, aliases) == k
+    return False
 
 
 def _match_hist_row(
@@ -939,34 +977,40 @@ def _match_hist_row(
             won = int(team) == int(mb["winnerTeam"])
         except (TypeError, ValueError):
             won = str(team) == str(mb["winnerTeam"])
+
+    def _side(e: dict, side: str) -> bool:
+        return _actor_matches(e, k, aliases, side=side, nick_hint=nick_hint)
+
     # Килы = только гивап игрока (kind die). Техника и доля мехвода — не килы.
     kills = [
-        e
-        for e in mb["events"]
-        if e.get("kind") == "die" and _actor_matches(e, k, aliases, side="killer")
+        e for e in mb["events"] if e.get("kind") == "die" and _side(e, "killer")
     ]
     vehicles = [
         e
         for e in mb["events"]
-        if e.get("kind") == "vehicle_kill"
-        and _actor_matches(e, k, aliases, side="killer")
+        if e.get("kind") == "vehicle_kill" and _side(e, "killer")
     ]
     vehicle_losses = [
         e
         for e in mb["events"]
         if e.get("kind") in ("vehicle_loss", "vehicle_loss_driver")
-        and _actor_matches(e, k, aliases, side="victim")
+        and _side(e, "victim")
     ]
     server = str(mb.get("server") or "").strip().upper()
     if server not in ("PB1", "PB2"):
         sk = _norm_pub_server(mb.get("serverKey"))
         server = "PB2" if sk == "TPUB2" else "PB1"
+    net_map = mb.get("netByKey") or {}
+    # netByKey may be absent on older rows — fall back to netByNick via hint.
+    net_val = net_map.get(k)
+    if net_val is None and nick_hint:
+        net_val = (mb.get("netByNick") or {}).get(nick_hint, 0.0)
     return {
         "id": mb["id"],
         "map": mb["map"],
         "date": mb["date"],
         "server": server,
-        "net": mb["netByKey"].get(k, 0.0),
+        "net": float(net_val or 0.0),
         "won": won,
         "dmg": round((mb.get("dmgByKey") or {}).get(k, 0.0)),
         "vehicleKills": len(vehicles),
@@ -976,32 +1020,21 @@ def _match_hist_row(
         "deaths": [
             e
             for e in mb["events"]
-            if e.get("kind") in ("die", "tk")
-            and _actor_matches(e, k, aliases, side="victim")
+            if e.get("kind") in ("die", "tk") and _side(e, "victim")
         ],
         "noks": [
-            e
-            for e in mb["events"]
-            if e.get("kind") == "nok"
-            and _actor_matches(e, k, aliases, side="killer")
+            e for e in mb["events"] if e.get("kind") == "nok" and _side(e, "killer")
         ],
         "gotNoks": [
-            e
-            for e in mb["events"]
-            if e.get("kind") == "nok"
-            and _actor_matches(e, k, aliases, side="victim")
+            e for e in mb["events"] if e.get("kind") == "nok" and _side(e, "victim")
         ],
         "teamkills": [
-            e
-            for e in mb["events"]
-            if e.get("kind") == "tk"
-            and _actor_matches(e, k, aliases, side="killer")
+            e for e in mb["events"] if e.get("kind") == "tk" and _side(e, "killer")
         ],
         "revives": [
             e
             for e in mb["events"]
-            if e.get("kind") == "revive"
-            and _actor_matches(e, k, aliases, side="killer")
+            if e.get("kind") == "revive" and _side(e, "killer")
         ],
     }
 
@@ -1422,6 +1455,29 @@ def main() -> None:
     n_fixed = _reconcile_players_rp(players_out)
     if n_fixed:
         print(f"reconcile: corrected {n_fixed} player(s) rp → START+Σnets", flush=True)
+
+    # Drop legacy nick stubs (rp=START, 0 games) when live s#steam exists for
+    # the same display nick — otherwise profile shows SILVER I 1000 over Diamond
+    # (.hate2wait / ticket #168 class).
+    live_nicks = {
+        R.canon_key(str((p or {}).get("nick") or ""), aliases)
+        for k, p in players_out.items()
+        if str(k).startswith("s#") or str(k).startswith("angel#")
+    }
+    ghost_drop = [
+        k
+        for k, p in list(players_out.items())
+        if not str(k).startswith("s#")
+        and not str(k).startswith("angel#")
+        and not (p.get("matches") or [])
+        and abs(float(p.get("rp") or R.START_RP) - float(R.START_RP)) < 0.05
+        and not str(p.get("steamId") or "").startswith("7656")
+        and R.canon_key(str(p.get("nick") or k), aliases) in live_nicks
+    ]
+    for k in ghost_drop:
+        players_out.pop(k, None)
+    if ghost_drop:
+        print(f"drop ghost nick stubs: {len(ghost_drop)}", flush=True)
 
     ranked = sorted(
         players_out.items(),

@@ -5,6 +5,7 @@ import { clanLiveChannel, livePublish, userLiveChannel } from "@/lib/liveBus";
 import { formatRuDate, isActiveReserve } from "@/lib/validation";
 import { formatMskYmd } from "@/lib/squadHits";
 import { ATTENDANCE_CANON_START_YMD } from "@/lib/squadSessions";
+import { markProfileViewStale } from "@/lib/profileViewQueue";
 
 export type ReserveActor = {
   id: string;
@@ -163,6 +164,7 @@ export async function enterReserve(opts: {
         pastOnly: true,
       },
     });
+    if (user.nick) void markProfileViewStale(user.nick).catch(() => undefined);
     return { user, stint };
   }
 
@@ -207,6 +209,8 @@ export async function enterReserve(opts: {
       stintId: stint.id,
     },
   });
+
+  if (user.nick) void markProfileViewStale(user.nick).catch(() => undefined);
 
   return { user, stint };
 }
@@ -267,6 +271,10 @@ export async function correctReserveEnteredAt(opts: {
       to: opts.enteredAt.toISOString(),
     },
   });
+
+  if (stint.user.nick) {
+    void markProfileViewStale(stint.user.nick).catch(() => undefined);
+  }
 
   return { stint: updated };
 }
@@ -347,6 +355,8 @@ export async function exitReserve(opts: {
   } catch (e) {
     console.error("sri after reserve_exit failed", e);
   }
+
+  if (user.nick) void markProfileViewStale(user.nick).catch(() => undefined);
 
   return { user };
 }

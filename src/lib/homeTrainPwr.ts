@@ -649,24 +649,27 @@ type TrainCorpusDoc = TrainPlayersDoc & {
   };
 };
 
-/** Уничтоженная техника из полного RP-журнала (пехотный LAT тоже, не только экипаж). */
+/**
+ * Уничтоженная техника: slim train ladder (~1MB) уже несёт vehicleKills.
+ * Полный rp-ledger больше не парсим на request path.
+ */
 function loadTrainVehicleKillIndex(): Promise<Record<string, Record<string, number>>> {
-  return memoTtl("train-vehicle-kills-v1", PROFILE_CORPUS_TTL_MS, async () => {
-    const ledger = await loadFromKv<{
+  return memoTtl("train-vehicle-kills-v2-slim", PROFILE_CORPUS_TTL_MS, async () => {
+    const ladder = await loadFromKv<{
       players?: Record<
         string,
         {
           nick?: string;
-          matches?: { id?: string; kills?: { kind?: string }[] }[];
+          matches?: { id?: string; vehicleKills?: number }[];
         }
       >;
-    }>("data/training/rp-ledger.json");
+    }>("data/training/rp-ladder.json");
     const out: Record<string, Record<string, number>> = {};
-    for (const [bucket, p] of Object.entries(ledger?.players || {})) {
+    for (const [bucket, p] of Object.entries(ladder?.players || {})) {
       for (const m of p?.matches || []) {
         const id = String(m?.id || "");
         if (!id) continue;
-        const n = (m?.kills || []).filter((e) => e?.kind === "vehicle_kill").length;
+        const n = Math.max(0, Math.floor(Number(m?.vehicleKills) || 0));
         if (!n) continue;
         const slot = out[id] || (out[id] = {});
         for (const raw of [p?.nick, bucket]) {
@@ -783,7 +786,14 @@ async function loadTrainPlayerCorpus(): Promise<TrainPlayerCorpus> {
 }
 
 /** mtime календаря и лестницы. Ключ мемо меняется сразу после записи файла. */
+let trainStampCache: { at: number; value: string } | null = null;
+const TRAIN_STAMP_TTL_MS = 5_000;
+
 function trainCorpusStamp(): string {
+  const now = Date.now();
+  if (trainStampCache && now - trainStampCache.at < TRAIN_STAMP_TTL_MS) {
+    return trainStampCache.value;
+  }
   const bits: string[] = [];
   for (const root of kvLocalRoots()) {
     const dir = path.join(root, "data", "training");
@@ -799,11 +809,16 @@ function trainCorpusStamp(): string {
       bits.push(
         `idx:${Math.floor(statSync(path.join(root, "data", "training-index.json")).mtimeMs)}`
       );
-      if (bits.length) return bits.join("|");
+      if (bits.length) {
+        const value = bits.join("|");
+        trainStampCache = { at: now, value };
+        return value;
+      }
     } catch {
       /* следующий корень */
     }
   }
+  trainStampCache = { at: now, value: "0" };
   return "0";
 }
 
@@ -875,16 +890,18 @@ export async function buildPlayerTrainMatchHistory(
   };
   const nickOnBoard = (pNick: string) =>
     collision ? angelScoreboardNickOk(pNick) : resolveKey(pNick) === want;
+  // Зареганные: Steam с табло важнее ника (смена тега/[BB]//клан-префикс).
+  const ownSteam = String(opts?.steamId || collision?.steamId || "").trim();
   const rowIsMine = (p: TrainPlayerLine) => {
     if (!p?.nick) return false;
     const rowSteam = String(p.steamId || "").trim();
-    if (collision?.steamId && rowSteam) return rowSteam === collision.steamId;
+    if (ownSteam && rowSteam) return rowSteam === ownSteam;
     return nickOnBoard(p.nick);
   };
   const boardHasMe = (list: TrainPlayerLine[]) =>
     list.some((p) => {
       const rowSteam = String(p.steamId || "").trim();
-      if (collision?.steamId && rowSteam) return rowSteam === collision.steamId;
+      if (ownSteam && rowSteam) return rowSteam === ownSteam;
       return Boolean(p?.nick && nickOnBoard(p.nick));
     });
 
@@ -1274,10 +1291,12 @@ export async function buildPlayerTrainCombatStats(
   };
   const nickOnBoard = (pNick: string) =>
     collision ? angelScoreboardNickOk(pNick) : resolveKey(pNick) === want;
+  // Зареганные: Steam с табло важнее ника (смена тега/[BB]//клан-префикс).
+  const ownSteam = String(opts?.steamId || collision?.steamId || "").trim();
   const rowIsMine = (p: TrainPlayerLine) => {
     if (!p?.nick) return false;
     const rowSteam = String(p.steamId || "").trim();
-    if (collision?.steamId && rowSteam) return rowSteam === collision.steamId;
+    if (ownSteam && rowSteam) return rowSteam === ownSteam;
     return nickOnBoard(p.nick);
   };
   const nickIn = (list: string[] | undefined) =>

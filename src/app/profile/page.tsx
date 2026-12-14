@@ -1,22 +1,62 @@
 import { getSession } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
 import { ProfilePageClient } from "@/components/ProfilePageClient";
 import { readStoredProfileView } from "@/lib/profileViewSnapshot";
+import { buildProfileShell, type ProfileShellUser } from "@/lib/profileShell";
 
 /**
- * Первый кадр берёт готовый файл профиля. Пересчёт живёт в cron, не в этом запросе.
+ * Первый кадр: shell + снимок с диска (без live-enrich).
+ * Посещаемость/RP догоняет клиент через /api/profile/view-data.
  */
 export const dynamic = "force-dynamic";
 
+const shellInclude = {
+  clanMemberships: {
+    include: {
+      clan: { select: { id: true, name: true, tag: true, logoUrl: true } },
+      title: { select: { name: true } },
+    },
+  },
+  clanInvites: {
+    where: { status: "PENDING" as const },
+    include: {
+      clan: { select: { id: true, name: true, tag: true, logoUrl: true } },
+      inviter: { select: { nick: true } },
+    },
+    orderBy: { createdAt: "desc" as const },
+  },
+} as const;
+
 export default async function ProfilePage() {
   const session = await getSession();
+  const steamId = session?.user?.steamId || "";
   const nick = session?.user?.nick?.trim() || "";
-  const initialView = nick
-    ? await readStoredProfileView(nick).catch(() => null)
+
+  const me = steamId
+    ? await prisma.user.findUnique({
+        where: { steamId },
+        include: shellInclude,
+      })
     : null;
+
+  const [initialView, initialShell] = await Promise.all([
+    nick
+      ? readStoredProfileView(nick, { live: false }).catch(() => null)
+      : Promise.resolve(null),
+    me
+      ? buildProfileShell(me as ProfileShellUser, {
+          isSelf: true,
+          avatarUrl: session?.user?.avatarUrl,
+          steamAvatar: session?.user?.steamAvatar,
+        }).catch(() => null)
+      : Promise.resolve(null),
+  ]);
+
   return (
     <ProfilePageClient
       initialNick={nick || undefined}
       initialView={initialView}
+      initialShell={initialShell}
     />
   );
 }

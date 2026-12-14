@@ -752,6 +752,8 @@ def _resolve_nick_steam(key: str, nick: str) -> str:
     exact = ""
     fuzzy = ""
     layout = ""
+    # !r 5 / !r 12 — часто номер отряда; «5» ⊆ «[35hp] Block» ломает автомод ролла.
+    numeric_short = bool(re.fullmatch(r"\d{1,2}", needle_plain))
     # ID: 12 | Online IDs: EOS: … steam: 7656… | Name: Foo | Team ID: 1 | ...
     for block in re.split(r"(?=-----|\nID:\s*\d+)", blob):
         if not block.strip():
@@ -764,9 +766,19 @@ def _resolve_nick_steam(key: str, nick: str) -> str:
         plain = re.sub(r"^\[[^\]]+\]\s*", "", nm).strip()
         plain = re.sub(r"\s+", "", plain)
         sid = steam_m.group(1)
-        if nm == needle or needle in nm or nm in needle or plain == needle_plain:
+        if nm == needle or plain == needle_plain:
             exact = sid
             break
+        # Подстрока только для нормальных ников (≥3), никогда для «5»/«12»
+        if (
+            not numeric_short
+            and len(needle_plain) >= 3
+            and (needle in nm or nm in needle or needle_plain in plain or plain in needle_plain)
+        ):
+            exact = sid
+            break
+        if numeric_short:
+            continue
         if nick_eq and not layout and nick_eq(needle_plain, plain):
             layout = sid
             continue
