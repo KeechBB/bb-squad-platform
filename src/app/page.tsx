@@ -7,6 +7,7 @@ import { HomeFit } from "@/components/HomeFit";
 import { HomeHub } from "@/components/HomeHub";
 import { HomeLoginPrompt } from "@/components/HomeLoginPrompt";
 import { HomeBattlePassTeaser } from "@/components/HomeBattlePassTeaser";
+import { HomeBattlePassNyAnnounce } from "@/components/HomeBattlePassNyAnnounce";
 import { HomeTournamentAnnounce } from "@/components/HomeTournamentAnnounce";
 import { HomeEventDay } from "@/components/HomeEventDay";
 import type { HomeCwCard } from "@/components/HomeCwAnnounce";
@@ -19,7 +20,10 @@ import {
 } from "@/lib/cwReady";
 import { syncCwMails } from "@/lib/cwMailSync";
 import { syncTournamentEliminationMails } from "@/lib/tournamentEliminationMail";
-import { isBattlePassIntermission } from "@/lib/battlePassSchedule";
+import {
+  isBattlePassIntermission,
+  isBattlePassNyAnnounceVisible,
+} from "@/lib/battlePassSchedule";
 import { HOME_HUB_REBRAND, HOME_HUB_TILES, withViewerHubHrefs } from "@/lib/homeHub";
 import { isBuiltinSuperAdmin } from "@/lib/admin";
 import { readHubTileLayout } from "@/lib/homeHubLayout";
@@ -207,7 +211,9 @@ export default async function HomePage() {
                 progress={eventDay}
                 loggedIn={eventDayLoggedIn}
               />
-              {isBattlePassIntermission() ? (
+              {isBattlePassNyAnnounceVisible() ? (
+                <HomeBattlePassNyAnnounce />
+              ) : isBattlePassIntermission() ? (
                 <HomeBattlePassTeaser />
               ) : (
                 <HomeTournamentAnnounce />

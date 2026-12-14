@@ -23648,12 +23648,42 @@ body:has(.replay-page-stage) {
 
 /* Season 3 NY: кружки без плашек · FAQ вместо 5 кругов · превью награды справа */
 .bp-page.bp-s2.is-ny3 {
+  position: relative;
+  isolation: isolate;
   grid-template-rows: auto auto minmax(0, 1.55fr) minmax(210px, 0.78fr);
   grid-template-areas:
     "hero hero"
     "track track"
     "stage board"
     "faq side";
+  /* Тихий новогодний фон — без яркой мишуры, просто убирает «чёрную дыру». */
+  background:
+    radial-gradient(ellipse 70% 55% at 12% 8%, rgba(34, 197, 94, 0.1), transparent 58%),
+    radial-gradient(ellipse 55% 50% at 92% 12%, rgba(56, 189, 248, 0.09), transparent 55%),
+    radial-gradient(ellipse 45% 40% at 70% 88%, rgba(250, 204, 21, 0.06), transparent 60%),
+    linear-gradient(165deg, rgba(10, 16, 22, 0.92) 0%, rgba(12, 18, 28, 0.88) 45%, rgba(8, 12, 18, 0.94) 100%);
+  border-radius: 18px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+.bp-page.bp-s2.is-ny3::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  opacity: 0.35;
+  background-image:
+    radial-gradient(1.5px 1.5px at 12% 18%, rgba(248, 250, 252, 0.45), transparent),
+    radial-gradient(1px 1px at 28% 62%, rgba(248, 250, 252, 0.35), transparent),
+    radial-gradient(1.5px 1.5px at 48% 28%, rgba(248, 250, 252, 0.3), transparent),
+    radial-gradient(1px 1px at 66% 74%, rgba(248, 250, 252, 0.4), transparent),
+    radial-gradient(1.5px 1.5px at 82% 22%, rgba(248, 250, 252, 0.32), transparent),
+    radial-gradient(1px 1px at 91% 58%, rgba(248, 250, 252, 0.28), transparent);
+}
+.bp-page.bp-s2.is-ny3 > * {
+  position: relative;
+  z-index: 1;
 }
 .bp-page.bp-s2.is-ny3 .bp-s2-track {
   --s2-reward-h: 0px;
@@ -24223,26 +24253,43 @@ body:has(.replay-page-stage) {
   gap: 7px;
 }
 .bp-s2-board .bp-board-row {
-  gap: 12px;
+  gap: 10px;
   padding: 0 12px;
   display: grid;
   grid-template-columns: 1.85rem minmax(0, 1fr) auto;
   align-items: center;
-  height: 48px;
-  min-height: 48px;
-  max-height: 48px;
+  height: 52px;
+  min-height: 52px;
+  max-height: 52px;
   box-sizing: border-box;
   overflow: hidden;
+  cursor: default;
+  transition:
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    box-shadow 0.16s ease,
+    transform 0.16s ease;
+}
+.bp-s2-board .bp-board-row:not(.is-empty-slot):hover {
+  background: rgba(56, 189, 248, 0.1);
+  border-color: rgba(125, 211, 252, 0.38);
+  box-shadow:
+    0 0 0 1px rgba(125, 211, 252, 0.12),
+    0 6px 18px rgba(0, 0, 0, 0.28);
+  transform: translateY(-1px);
 }
 .bp-page.bp-s2.is-ny3 .bp-s2-board .bp-board-row {
   /* 1 место · 2 ник+нашивка · 3 ур. BP */
   grid-template-columns: 2rem minmax(0, 1fr) 4.2rem;
 }
 .bp-s2-board .bp-board-row.is-podium {
-  height: 48px;
-  min-height: 48px;
-  max-height: 48px;
+  height: 52px;
+  min-height: 52px;
+  max-height: 52px;
   padding: 0 12px;
+}
+.bp-s2-board .bp-board-row.is-podium:hover {
+  filter: brightness(1.08);
 }
 .bp-s2-board .bp-board-row.is-empty-slot {
   opacity: 0.42;
@@ -24271,29 +24318,29 @@ body:has(.replay-page-stage) {
   height: 100%;
   overflow: hidden;
 }
-/* Канон как в рейтинге паблика: НИК, сразу за ним нашивка (не у правого края). */
+/* Канон: НИК → нашивка сразу рядом, высота ≈ строки. */
 .bp-s2-board-player > .bp-board-nick {
   flex: 0 1 auto;
   min-width: 0;
-  max-width: calc(100% - 80px);
+  max-width: calc(100% - 150px);
   order: 0 !important;
 }
 .bp-s2-board-player > .nick-patch-mark {
-  flex: 0 0 72px;
+  flex: 0 0 140px;
   order: 1 !important;
-  width: 72px !important;
-  height: 22px !important;
-  max-width: 72px !important;
-  max-height: 22px !important;
-  margin: 0 !important;
+  width: 140px !important;
+  height: 36px !important;
+  max-width: 140px !important;
+  max-height: 36px !important;
+  margin: 0 0 0 2px !important;
   padding: 0 !important;
   border: 0 !important;
   background: transparent !important;
-  overflow: hidden;
+  overflow: visible;
 }
 .bp-s2-board-player > .nick-patch-mark .nick-patch-mark-art {
-  width: 72px !important;
-  height: 22px !important;
+  width: 140px !important;
+  height: 36px !important;
   object-fit: contain !important;
   object-position: left center !important;
 }
@@ -24331,24 +24378,24 @@ body:has(.replay-page-stage) {
 }
 .bp-s2-board-patch {
   flex: 0 0 auto;
-  width: 72px;
-  height: 22px;
+  width: 140px;
+  height: 36px;
   border-radius: 4px;
   display: inline-flex;
   align-items: center;
   justify-content: flex-start;
 }
 .bp-page.bp-s2 .bp-s2-board-player > .bp-s2-board-patch-mark.nick-patch-mark {
-  width: 72px !important;
-  height: 22px !important;
-  margin: 0 !important;
+  width: 140px !important;
+  height: 36px !important;
+  margin: 0 0 0 2px !important;
   padding: 0 !important;
   border: 0 !important;
   background: transparent !important;
 }
 .bp-page.bp-s2 .bp-s2-board-player > .bp-s2-board-patch-mark .nick-patch-mark-art {
-  width: 72px !important;
-  height: 22px !important;
+  width: 140px !important;
+  height: 36px !important;
   object-fit: contain !important;
   object-position: left center !important;
 }

@@ -39,7 +39,7 @@ export const BP_S2_SCHEDULE = {
 /**
  * S2 закрыт с 01.12.2026 00:00 MSK.
  * На /battle-pass — финальный топ-10 + тизер New Year BP.
- * New Year Season 3 старт: 14.12.2026 16:00 — 10.01.2027.
+ * New Year Season 3 старт: 14.12.2026 17:00 — 10.01.2027.
  * Превью той же раскладки: /battle-pass/ny-preview (только Keech).
  */
 export const BP_S2_END_MS = Date.parse("2026-12-01T00:00:00+03:00");
@@ -47,24 +47,28 @@ export const BP_S2_END_MS = Date.parse("2026-12-01T00:00:00+03:00");
 export const BP_S2_S3_INTERMISSION = {
   startMs: BP_S2_END_MS,
   /** exclusive — старт New Year BP */
-  endMs: Date.parse("2026-12-14T16:00:00+03:00"),
+  endMs: Date.parse("2026-12-14T17:00:00+03:00"),
   title: "Battle Pass",
   eyebrow: "Сезон завершён",
   headline: "Halloween · итоги",
   body: "Подсчёт Season 2 остановлен. Ниже — превью Season 3 и анонс старта.",
   waitLabel: "Скоро · Season 3 · Новый год",
-  windowLabel: "01.12.2026 — 14.12.2026 16:00",
+  windowLabel: "01.12.2026 — 14.12.2026 17:00",
 } as const;
 
 export const BP_NY_SCHEDULE = {
   startLabel: "14.12.2026",
   startShort: "14.12",
-  startTimeLabel: "16:00 МСК",
+  startTimeLabel: "17:00 МСК",
   endLabel: "10.01.2027",
   title: "Battle Pass Season 3",
   subtitle: "Новый год · Фруктовый Сад",
   previewArt: "/bp-ny/preview-dawn-orchard-4k.jpg",
 } as const;
+
+/** Анонс на главной с утра 14.12 (даже до старта скоринга 17:00). */
+export const BP_NY_ANNOUNCE_MS = Date.parse("2026-12-14T00:00:00+03:00");
+export const BP_NY_END_MS = Date.parse("2027-01-10T23:59:59+03:00");
 
 export function isBattlePassIntermission(now: Date = new Date()): boolean {
   const t = now.getTime();
@@ -92,4 +96,10 @@ export function isBattlePassNyLive(now: Date = new Date()): boolean {
 /** Season 3 открыт для всех на /battle-pass (скоринг PB1/PB2 + TR1–TR5). */
 export function isBattlePassSeason3Open(now: Date = new Date()): boolean {
   return isBattlePassNyLive(now);
+}
+
+/** Новогодняя плашка на главной: с 14.12 до конца S3. */
+export function isBattlePassNyAnnounceVisible(now: Date = new Date()): boolean {
+  const t = now.getTime();
+  return t >= BP_NY_ANNOUNCE_MS && t <= BP_NY_END_MS;
 }
