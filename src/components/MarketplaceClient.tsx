@@ -644,7 +644,31 @@ export function MarketplaceClient({
       </header>
 
       {!loggedIn ? (
-        <p className="market-note">Войди через Steam, чтобы торговать.</p>
+        <>
+          <p className="market-note">Войди через Steam, чтобы торговать.</p>
+          <nav className="market-tabs" aria-label="Разделы площадки">
+            {MAIN_TABS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className={`${t.id === "cases" ? "market-tab-cases" : ""}${
+                  t.id === "bank" ? " market-tab-bank" : ""
+                }${tab === t.id ? " is-active" : ""}`}
+                aria-selected={tab === t.id}
+                onClick={() => selectMainTab(t.id)}
+              >
+                {t.label}
+              </button>
+            ))}
+          </nav>
+          {tab === "cases" || tab === "bank" ? (
+            <MarketBbClanStub title={tab === "cases" ? "Кейсы" : "Банк"} />
+          ) : (
+            <p className="market-note">
+              Нашивки, фон и шрифт откроются после входа.
+            </p>
+          )}
+        </>
       ) : (
         <>
           <div className="market-topbar">
