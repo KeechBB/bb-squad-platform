@@ -7,7 +7,6 @@ import { BP_NY_SCHEDULE } from "@/lib/battlePassSchedule";
 import { BP_S3_LEVELS, BP_S3_REWARDS } from "@/lib/battlePassSeason3";
 import {
   battlePassLeaderboardTop50,
-  battlePassStatusNote,
   loadBattlePassState,
   progressForNick,
   withBattlePassNickCosmetics,
@@ -48,11 +47,7 @@ export default async function BattlePassPage() {
       selfAvatarUrl={avatarUrl}
       selfProgress={selfProgress}
       leaderboard={leaderboard}
-      statusNote={
-        scoringEnabled
-          ? battlePassStatusNote(state)
-          : "Подсчёт запускается — сетка уже живая. Зачёт живой: PB1 и PB2 (≥80% матча)."
-      }
+      statusNote={undefined}
       scoringEnabled={scoringEnabled}
       layout="season2"
       seasonSkin="ny3"
