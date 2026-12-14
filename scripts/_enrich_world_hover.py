@@ -53,9 +53,18 @@ def classify(cls: str) -> str | None:
 
 def team_from_class(cls: str | None, team) -> int | None:
     c = (cls or "").upper()
-    if "_RGF" in c or "RGF_" in c:
+    if "_RGF" in c or "RGF_" in c or "_RUS" in c or "RUS_" in c:
         return 1
-    if "_BAF" in c or "BAF_" in c or "WOODLAND" in c or "_US_" in c or "US_" in c:
+    if (
+        "_BAF" in c
+        or "BAF_" in c
+        or "WOODLAND" in c
+        or "_US_" in c
+        or "US_" in c
+        or "_PLA" in c
+        or "PLA_" in c
+        or "PLAN" in c
+    ):
         return 2
     if team in (1, 2):
         return int(team)
@@ -280,11 +289,14 @@ def main() -> None:
         if guid is not None:
             if meta["kind"] == "radio" and guid in ammo_slim:
                 ammo_src = ammo_slim[guid]
-            elif meta["kind"] == "hab":
-                fob = owning_fob.get(guid)
-                if fob and fob in ammo_slim:
-                    ammo_src = ammo_slim[fob]
-                    row["fob_guid"] = fob
+            elif meta["kind"] in ("hab", "ammo"):
+                if meta["kind"] == "ammo" and guid in ammo_slim:
+                    ammo_src = ammo_slim[guid]
+                else:
+                    fob = owning_fob.get(guid)
+                    if fob and fob in ammo_slim:
+                        ammo_src = ammo_slim[fob]
+                        row["fob_guid"] = fob
         if ammo_src:
             row["ammo"] = ammo_src
 
@@ -319,7 +331,7 @@ def main() -> None:
 
         world.append(row)
 
-    for kind in ("hab", "radio", "rally"):
+    for kind in ("hab", "radio", "rally", "ammo"):
         items = [w for w in world if w["kind"] == kind]
         print(
             kind,

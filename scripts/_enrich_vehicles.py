@@ -5,6 +5,7 @@ import os
 """Rebuild viewer vehicles from live chassis: movement, HP, per-seat occupants."""
 
 import json
+import math
 from collections import defaultdict
 from decimal import Decimal
 from pathlib import Path
@@ -143,6 +144,196 @@ def seat_label(raw: str) -> str:
     return s.replace("socket_", "").replace("bone_", "").replace("_", " ") or "Seat"
 
 
+def _load_player_samples() -> dict[str, list[dict]]:
+    for path in PATHS:
+        if not path.exists():
+            continue
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        out: dict[str, list[dict]] = {}
+        for tr in (doc.get("tracks") or {}).get("players") or []:
+            key = tr.get("key")
+            if key:
+                out[str(key)] = tr.get("samples") or []
+        if out:
+            return out
+    return {}
+
+
+def _pos_at(samples: list[dict], t: int) -> dict | None:
+    best = None
+    for s in samples:
+        if int(s.get("t") or 0) > t:
+            break
+        best = s
+    return best
+
+
+def _veh_xy(veh: dict, t: int) -> tuple[float, float] | None:
+    best = None
+    for s in veh.get("samples") or []:
+        if int(s.get("t") or 0) > t:
+            break
+        best = s
+    if not best:
+        return None
+    return float(best["x"]), float(best["y"])
+
+
+def static_spawns(existing: list[dict]) -> list[dict]:
+    """Hulls that never replicated movement: one icon per spawn pad.
+
+    BTR commander periscope and CTM131 roof gun each sit on a real vehicle
+    at Main. Destroy actors close the oldest living hull of that type.
+    """
+    if not SQRJ.exists():
+        return []
+    with SQRJ.open("rb") as fh:
+        actors = next(ijson.items(fh, "actors"))
+
+    spawns: list[dict] = []
+    destroys: list[tuple[str, int]] = []
+    for bucket in ("vehicles", "helicopters"):
+        for row in actors.get(bucket) or []:
+            cls = str(row.get("class_name") or "")
+            low = cls.lower()
+            loc = row.get("initial_location") or {}
+            x, y = num(loc.get("x")), num(loc.get("y"))
+            z = num(loc.get("z")) or 0
+            t0 = jint(row.get("open_time_ms")) or 0
+            if any(s in low for s in ("destroy", "ammocook", "crash", "burn", "obliterate", "wreck")):
+                kind = None
+                if "btr" in low:
+                    kind = "btr"
+                elif "ctm" in low or "kamaz" in low or "zsl" in low:
+                    kind = "truck"
+                elif "tigr" in low:
+                    kind = "mrap"
+                elif "zbl" in low:
+                    kind = "ifv"
+                if kind and t0:
+                    destroys.append((kind, t0))
+                continue
+            if x is None or y is None or abs(x) + abs(y) < 1:
+                continue
+            kind = None
+            canon = None
+            team = None
+            label = None
+            if "btr" in low and "periscope" in low:
+                kind, canon, team, label = "btr", "BP_BTR82A_Desert_C", 1, "БТР-82"
+            elif "qjz89_ctm" in low or ("ctm131" in low and "destroy" not in low):
+                kind, canon, team, label = "truck", "BP_CTM131_Truck_C", 2, "CTM131"
+            if not kind or not canon:
+                continue
+            if any(
+                math.hypot(x - s["x"], y - s["y"]) < 300 and abs(t0 - s["t0"]) < 8000
+                for s in spawns
+                if s["kind"] == kind
+            ):
+                continue
+            spawns.append(
+                {
+                    "kind": kind,
+                    "class_name": canon,
+                    "label": label,
+                    "team_id": team,
+                    "x": round1(x),
+                    "y": round1(y),
+                    "z": round1(z),
+                    "t0": t0,
+                    "t1": None,
+                }
+            )
+
+    by_kind: dict[str, list[dict]] = defaultdict(list)
+    for s in spawns:
+        by_kind[s["kind"]].append(s)
+    for kind, rows in by_kind.items():
+        rows.sort(key=lambda r: r["t0"])
+        deaths = sorted(t for k, t in destroys if k == kind)
+        for death in deaths:
+            living = [r for r in rows if r["t1"] is None and r["t0"] <= death]
+            if living:
+                living[0]["t1"] = death
+
+    out = []
+    for i, s in enumerate(spawns):
+        # Skip a pad that is already a moving chassis (same spot).
+        if any(
+            _veh_xy(v, s["t0"])
+            and math.hypot(_veh_xy(v, s["t0"])[0] - s["x"], _veh_xy(v, s["t0"])[1] - s["y"]) < 800
+            and (v.get("class_name") or "").lower().find(s["kind"] if s["kind"] != "ifv" else "zbl") >= 0
+            for v in existing
+        ):
+            continue
+        out.append(
+            {
+                "key": f"spawn_{s['kind']}_{i}_{s['t0']}",
+                "class_name": s["class_name"],
+                "label": s["label"],
+                "team_id": s["team_id"],
+                "actor_guid": None,
+                "samples": [{"t": s["t0"], "x": s["x"], "y": s["y"], "z": s["z"]}],
+                "health": [],
+                "seats": [],
+                "t0": s["t0"],
+                "t1": s["t1"],
+            }
+        )
+    return out
+
+
+def attach_loose_seats(
+    vehicles: list[dict],
+    loose_occ: dict[int, list[dict]],
+    loose_leaf: dict[int, str],
+    player_samples: dict[str, list[dict]],
+) -> None:
+    """Pin passenger actors onto the nearest hull that has no chassis seats."""
+    open_hulls = [v for v in vehicles if not v.get("seats")]
+    claimed: dict[int, dict] = {}
+    for actor, timeline in loose_occ.items():
+        named = next((e for e in timeline if e.get("name")), None)
+        if not named:
+            continue
+        pos = _pos_at(player_samples.get(str(named["name"])) or [], int(named["t"]))
+        if not pos:
+            continue
+        best = None
+        best_d = 2500.0
+        for veh in open_hulls:
+            if int(veh.get("t0") or 0) > int(named["t"]) + 4000:
+                continue
+            if veh.get("t1") is not None and int(named["t"]) > int(veh["t1"]):
+                continue
+            xy = _veh_xy(veh, int(named["t"]))
+            if not xy:
+                continue
+            d = math.hypot(xy[0] - float(pos["x"]), xy[1] - float(pos["y"]))
+            if d < best_d:
+                best_d = d
+                best = veh
+        if best is None:
+            continue
+        claimed[actor] = best
+        leaf = (loose_leaf.get(actor) or "").lower()
+        if "commander" in leaf or "periscope" in leaf:
+            label = "Commander"
+        elif "tigr" in leaf or "turret" in leaf:
+            label = "Gunner"
+        else:
+            n_pass = sum(1 for s in best["seats"] if str(s.get("label", "")).startswith("Pass"))
+            label = f"Pass {n_pass + 1}"
+        t0 = int(best.get("t0") or 0)
+        occ = list(timeline)
+        if not occ or int(occ[0]["t"]) > t0:
+            occ = [{"t": t0, "name": None}] + occ
+        best["seats"].append({"id": f"seat_{actor}", "label": label, "occ": occ})
+
+
 def short_class(cls: str) -> str:
     c = cls or "Vehicle"
     for pref in ("BP_",):
@@ -176,6 +367,9 @@ def main() -> None:
 
     # occupancy events: (veh, seat_id) -> [{t, name}]
     occ: dict[tuple[int, str], list[dict]] = defaultdict(list)
+    # Seats on hulls the parser never gave a chassis (BTR / Tigr / ZBL).
+    loose_occ: dict[int, list[dict]] = defaultdict(list)
+    loose_leaf: dict[int, str] = {}
 
     n = 0
     with SQRJ.open("rb") as fh:
@@ -281,6 +475,26 @@ def main() -> None:
                 if ch is not None:
                     channel_veh[ch] = veh
 
+            if pn == "PlayerState" and actor is not None:
+                llow = leaf.lower()
+                if any(
+                    h in llow
+                    for h in (
+                        "bp_btr_passenger",
+                        "tigr_kord",
+                        "zbl08_turret",
+                        "zbl08_commander",
+                    )
+                ):
+                    pid = jint(dec.get("int_packed"))
+                    lname = ps_name.get(pid) if pid else None
+                    if not pid:
+                        lname = None
+                    arr = loose_occ[actor]
+                    if not arr or arr[-1].get("name") != lname:
+                        arr.append({"t": t, "name": lname})
+                    loose_leaf[actor] = leaf
+
             if pn == "SeatedPlayer" and sub is not None:
                 pid = jint(dec.get("int_packed"))
                 name = ps_name.get(pid) if pid else None
@@ -359,6 +573,10 @@ def main() -> None:
                 "t1": t1,
             }
         )
+
+    player_samples = _load_player_samples()
+    vehicles.extend(static_spawns(vehicles))
+    attach_loose_seats(vehicles, loose_occ, loose_leaf, player_samples)
 
     for path in PATHS:
         if not path.exists():

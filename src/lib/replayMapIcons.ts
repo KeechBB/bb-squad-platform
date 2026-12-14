@@ -500,29 +500,80 @@ export function drawPlayerBadge(
   ctx.restore();
 }
 
-function vehicleKind(className?: string | null): "tank" | "ifv" | "apc" | "truck" | "heli" | "jeep" | "aa" {
+export type VehicleGlyph =
+  | "tank"
+  | "ifv"
+  | "btr"
+  | "mrap"
+  | "truck"
+  | "heli"
+  | "jeep"
+  | "aa";
+
+export function vehicleKind(className?: string | null): VehicleGlyph {
   const c = (className || "").toLowerCase();
-  if (c.includes("heli") || c.includes("uh") || c.includes("mi8") || c.includes("sa330") || c.includes("loach"))
+  if (
+    c.includes("heli") ||
+    c.includes("uh-") ||
+    c.includes("mi8") ||
+    c.includes("z8") ||
+    c.includes("sa330") ||
+    c.includes("loach")
+  )
     return "heli";
   if (
     c.includes("t72") ||
     c.includes("t90") ||
     c.includes("t62") ||
+    c.includes("ztd") ||
     c.includes("m1a") ||
     c.includes("challenger") ||
     c.includes("fv4034") ||
     c.includes("tank")
   )
     return "tank";
-  if (c.includes("bmp") || c.includes("warrior") || c.includes("bradley") || c.includes("btr"))
+  if (c.includes("btr")) return "btr";
+  if (
+    c.includes("bmp") ||
+    c.includes("zbl") ||
+    c.includes("bradley") ||
+    c.includes("warrior") ||
+    c.includes("lav")
+  )
     return "ifv";
-  if (c.includes("lppv") || c.includes("matv") || c.includes("mrap") || c.includes("tapv"))
-    return "apc";
+  if (
+    c.includes("tigr") ||
+    c.includes("tiger") ||
+    c.includes("mrap") ||
+    c.includes("matv") ||
+    c.includes("tapv") ||
+    c.includes("lppv")
+  )
+    return "mrap";
   if (c.includes("aa") || c.includes("shilka") || c.includes("tunguska") || c.includes("gepard"))
     return "aa";
-  if (c.includes("truck") || c.includes("logi") || c.includes("util"))
+  if (
+    c.includes("truck") ||
+    c.includes("logi") ||
+    c.includes("ural") ||
+    c.includes("kamaz") ||
+    c.includes("ctm") ||
+    c.includes("util")
+  )
     return "truck";
   return "jeep";
+}
+
+export function vehicleTypeRu(className?: string | null): string {
+  const kind = vehicleKind(className);
+  if (kind === "tank") return "Танк";
+  if (kind === "btr") return "БТР";
+  if (kind === "ifv") return "БМП";
+  if (kind === "mrap") return "МРАП";
+  if (kind === "truck") return "Грузовик";
+  if (kind === "heli") return "Вертолёт";
+  if (kind === "aa") return "ЗСУ";
+  return "Техника";
 }
 
 export function drawVehicleBadge(
@@ -538,13 +589,20 @@ export function drawVehicleBadge(
   ctx.beginPath();
   if (kind === "tank") {
     ctx.rect(x - r * 0.55, y - r * 0.28, r * 1.1, r * 0.56);
-    ctx.moveTo(x, y);
-    ctx.lineTo(x + r * 0.75, y);
-  } else if (kind === "ifv" || kind === "apc") {
-    ctx.roundRect?.(x - r * 0.5, y - r * 0.28, r * 1.0, r * 0.56, r * 0.12);
-    if (!ctx.roundRect) ctx.rect(x - r * 0.5, y - r * 0.28, r * 1.0, r * 0.56);
-    ctx.moveTo(x + r * 0.05, y);
-    ctx.lineTo(x + r * 0.55, y);
+    ctx.moveTo(x + r * 0.15, y);
+    ctx.lineTo(x + r * 0.95, y);
+  } else if (kind === "ifv") {
+    ctx.rect(x - r * 0.5, y - r * 0.26, r * 1.05, r * 0.52);
+    ctx.moveTo(x + r * 0.1, y - r * 0.05);
+    ctx.lineTo(x + r * 0.72, y - r * 0.05);
+  } else if (kind === "btr") {
+    ctx.rect(x - r * 0.48, y - r * 0.3, r * 0.96, r * 0.6);
+    ctx.moveTo(x + r * 0.12, y);
+    ctx.lineTo(x + r * 0.42, y);
+  } else if (kind === "mrap") {
+    ctx.rect(x - r * 0.42, y - r * 0.24, r * 0.84, r * 0.48);
+    ctx.moveTo(x + r * 0.05, y - r * 0.24);
+    ctx.arc(x + r * 0.05, y - r * 0.24, r * 0.16, Math.PI, 0);
   } else if (kind === "heli") {
     ctx.ellipse(x, y, r * 0.28, r * 0.18, 0, 0, Math.PI * 2);
     ctx.moveTo(x - r * 0.7, y);

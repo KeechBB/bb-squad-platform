@@ -28,6 +28,7 @@ import {
   drawWorldBadge,
   kitShortLabel,
   teamBadgeStyle,
+  vehicleTypeRu,
   worldShortLabel,
 } from "@/lib/replayMapIcons";
 
@@ -96,8 +97,16 @@ function resolveWorldTeamId(
   className?: string | null
 ): number | null {
   const cls = (className || "").toUpperCase();
-  if (cls.includes("_RGF") || cls.includes("RGF_")) return 1;
-  if (cls.includes("_BAF") || cls.includes("BAF_") || cls.includes("WOODLAND"))
+  if (cls.includes("_RGF") || cls.includes("RGF_") || cls.includes("_RUS") || cls.includes("RUS_"))
+    return 1;
+  if (
+    cls.includes("_BAF") ||
+    cls.includes("BAF_") ||
+    cls.includes("WOODLAND") ||
+    cls.includes("_PLA") ||
+    cls.includes("PLA_") ||
+    cls.includes("PLAN")
+  )
     return 2;
   if (team === 1 || team === 2) return team;
   if (team === 0) return 1;
@@ -113,6 +122,7 @@ function worldFactionHint(className?: string | null): string | null {
   if (cls.includes("CAF")) return "CAF";
   if (cls.includes("ADF")) return "ADF";
   if (cls.includes("MEA")) return "MEA";
+  if (cls.includes("PLA") || cls.includes("PLAN")) return "PLA";
   return null;
 }
 
@@ -253,6 +263,28 @@ function seatOccAt(
 ): string | null {
   const row = valueAt(seat.occ, t);
   return row?.name ?? null;
+}
+
+function vehicleOccupied(vt: ReplayVehicle, t: number): boolean {
+  return (vt.seats || []).some((s) => !!seatOccAt(s, t));
+}
+
+/** Hide infantry only while they are actually inside a hull we can draw. */
+function playerSeatedInVehicle(
+  name: string,
+  t: number,
+  vehicles: ReplayVehicle[],
+  playerPos: { x: number; y: number } | null
+): boolean {
+  for (const vt of vehicles) {
+    const vpos = vehiclePosAt(vt, t);
+    if (!vpos) continue;
+    const inside = (vt.seats || []).some((s) => seatOccAt(s, t) === name);
+    if (!inside) continue;
+    if (!playerPos) return true;
+    if (Math.hypot(playerPos.x - vpos.x, playerPos.y - vpos.y) < 4000) return true;
+  }
+  return false;
 }
 
 /** Driver hatch / Gunner (F2 main turret) — by seat label/id. */
@@ -573,6 +605,7 @@ export function ReplayViewer({ data }: Props) {
   } | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [selectedVehicle, setSelectedVehicle] = useState<string | null>(null);
+  const [selectedWorld, setSelectedWorld] = useState<string | null>(null);
   const [selectedCap, setSelectedCap] = useState<string | null>(null);
   const [showDead, setShowDead] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -1072,7 +1105,7 @@ export function ReplayViewer({ data }: Props) {
     }
 
     const markers: Array<{
-      kind: "player" | "world";
+      kind: "player" | "world" | "vehicle";
       id: string;
       mx: number;
       my: number;
@@ -1119,7 +1152,7 @@ export function ReplayViewer({ data }: Props) {
             ? habVis.unlockProgress
             : null,
         });
-        if (kind === "hab" || kind === "radio" || kind === "rally") {
+        if (kind === "hab" || kind === "radio" || kind === "rally" || kind === "ammo") {
           markers.push({
             kind: "world",
             id: `w:${wi}`,
@@ -1127,6 +1160,15 @@ export function ReplayViewer({ data }: Props) {
             my,
             r: badgeR,
           });
+        }
+        if (kind === "ammo" && selectedWorld === `w:${wi}`) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.strokeStyle = "rgba(255, 240, 120, 0.95)";
+          ctx.lineWidth = Math.max(2.2, 3 * inv);
+          ctx.arc(mx, my, badgeR + Math.max(2.5, 3.5 * inv), 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
         }
       }
     }
@@ -1219,7 +1261,7 @@ export function ReplayViewer({ data }: Props) {
           }
         }
         drawVehicleBadge(ctx, mx, my, badgeR, {
-          teamId: vt.team_id ?? null,
+          teamId: vehicleOccupied(vt, t) ? vt.team_id ?? null : null,
           className: vt.class_name,
         });
         if (vehSelected) {
@@ -1362,6 +1404,7 @@ export function ReplayViewer({ data }: Props) {
       const teamStyle = teamBadgeStyle(teamId);
       const pos = samplePlayerPos(samples, pl, t);
       if (!pos) return;
+      if (playerSeatedInVehicle(track.key, t, vehicles, pos)) return;
       const hp = healthAt(pl, t);
       const status = statusAt(pl, t, hp);
       if (status === "dead" && !showDead) return;
@@ -1505,6 +1548,7 @@ export function ReplayViewer({ data }: Props) {
     showDead,
     selected,
     selectedVehicle,
+    selectedWorld,
     selectedCap,
     capsLive,
     hits,
@@ -1643,15 +1687,41 @@ export function ReplayViewer({ data }: Props) {
               }
             }
           }
+          let bestAmmo: { id: string; dist: number } | null = null;
+          if (showWorld) {
+            for (const m of markersRef.current) {
+              if (m.kind !== "world") continue;
+              const idx = Number(m.id.replace(/^w:/, ""));
+              const obj = Number.isFinite(idx) ? world[idx] : null;
+              if (!obj || resolveWorldKind(obj.kind, obj.class_name) !== "ammo")
+                continue;
+              const x = m.mx * z + p.x;
+              const y = m.my * z + p.y;
+              const dist = Math.hypot(x - sx, y - sy);
+              const hit = Math.max(14, m.r * z + 10);
+              if (dist <= hit && (!bestAmmo || dist < bestAmmo.dist)) {
+                bestAmmo = { id: m.id, dist };
+              }
+            }
+          }
           if (best) {
             setSelected((prev) => (prev === best!.id ? null : best!.id));
             setSelectedVehicle(null);
+            setSelectedWorld(null);
             setSelectedCap(null);
           } else if (bestVeh) {
             setSelectedVehicle((prev) =>
               prev === bestVeh!.id ? null : bestVeh!.id
             );
             setSelected(null);
+            setSelectedWorld(null);
+            setSelectedCap(null);
+          } else if (bestAmmo) {
+            setSelectedWorld((prev) =>
+              prev === bestAmmo!.id ? null : bestAmmo!.id
+            );
+            setSelected(null);
+            setSelectedVehicle(null);
             setSelectedCap(null);
           } else if (showCaps && caps.length && img) {
             // screen → world
@@ -1667,12 +1737,14 @@ export function ReplayViewer({ data }: Props) {
             const hit = pickCapAt(caps, wx, wy);
             setSelected(null);
             setSelectedVehicle(null);
+            setSelectedWorld(null);
             setSelectedCap((prev) =>
               hit ? (prev === hit.name ? null : hit.name) : null
             );
           } else {
             setSelected(null);
             setSelectedVehicle(null);
+            setSelectedWorld(null);
             setSelectedCap(null);
           }
         }
@@ -1709,6 +1781,18 @@ export function ReplayViewer({ data }: Props) {
     : null;
   const hoverVehHp = hoverVehicle
     ? valueAt(hoverVehicle.health, t)?.hp ?? null
+    : null;
+  const selectedVeh =
+    vehicles.find((v) => v.key === selectedVehicle) || null;
+  const selectedAmmo: ReplayWorldObj | null = (() => {
+    if (!selectedWorld) return null;
+    const idx = Number(selectedWorld.replace(/^w:/, ""));
+    const obj = Number.isFinite(idx) ? world[idx] || null : null;
+    if (!obj || resolveWorldKind(obj.kind, obj.class_name) !== "ammo") return null;
+    return obj;
+  })();
+  const selectedAmmoCount = selectedAmmo
+    ? valueAt(selectedAmmo.ammo, t)?.ammo ?? null
     : null;
 
   if (!map) {
@@ -1798,6 +1882,22 @@ export function ReplayViewer({ data }: Props) {
                   HP:{" "}
                   {hoverFobHp != null ? Math.round(hoverFobHp) : "—"}
                 </div>
+              )}
+              {hoverWorldKind === "ammo" && (
+                <>
+                  <div className="replay-tooltip-line">
+                    Команда:{" "}
+                    {worldTeamLabel(
+                      hoverWorld.team,
+                      hoverWorld.class_name,
+                      factionByTeam
+                    )}
+                  </div>
+                  <div className="replay-tooltip-line">
+                    Патроны:{" "}
+                    {hoverWorldAmmo != null ? Math.round(hoverWorldAmmo) : "—"}
+                  </div>
+                </>
               )}
               {hoverWorldKind === "hab" && (
                 <>
@@ -1992,6 +2092,86 @@ export function ReplayViewer({ data }: Props) {
                   <span>Team {selectedCapLive.pushing}</span>
                 </div>
               )}
+            </div>
+          )}
+          {selectedVeh && (
+            <div className="replay-cap-panel" role="dialog" aria-label="Экипаж">
+              <div className="replay-cap-panel-head">
+                <strong>
+                  {vehicleTypeRu(selectedVeh.class_name)}
+                  {selectedVeh.label ? ` · ${selectedVeh.label}` : ""}
+                </strong>
+                <button
+                  type="button"
+                  className="replay-cap-panel-close"
+                  onClick={() => setSelectedVehicle(null)}
+                >
+                  ×
+                </button>
+              </div>
+              <div className="replay-cap-panel-row">
+                <span>Команда</span>
+                <span>
+                  {vehicleOccupied(selectedVeh, t)
+                    ? selectedVeh.team_id === 1
+                      ? `Team 1${factionByTeam.get(1) ? ` · ${factionByTeam.get(1)}` : ""}`
+                      : selectedVeh.team_id === 2
+                        ? `Team 2${factionByTeam.get(2) ? ` · ${factionByTeam.get(2)}` : ""}`
+                        : "—"
+                    : "пусто · серая"}
+                </span>
+              </div>
+              <div className="replay-cap-panel-row">
+                <span>HP</span>
+                <span>
+                  {valueAt(selectedVeh.health, t)?.hp != null
+                    ? Math.max(0, Math.round(valueAt(selectedVeh.health, t)!.hp))
+                    : "—"}
+                </span>
+              </div>
+              {(selectedVeh.seats || []).length ? (
+                (selectedVeh.seats || []).map((seat) => (
+                  <div key={seat.id} className="replay-cap-panel-row">
+                    <span>{seat.label}</span>
+                    <span>{seatOccAt(seat, t) || "—"}</span>
+                  </div>
+                ))
+              ) : (
+                <div className="replay-cap-panel-row">
+                  <span>Экипаж</span>
+                  <span>пусто</span>
+                </div>
+              )}
+            </div>
+          )}
+          {selectedAmmo && (
+            <div className="replay-cap-panel" role="dialog" aria-label="Патроны">
+              <div className="replay-cap-panel-head">
+                <strong>Патроны</strong>
+                <button
+                  type="button"
+                  className="replay-cap-panel-close"
+                  onClick={() => setSelectedWorld(null)}
+                >
+                  ×
+                </button>
+              </div>
+              <div className="replay-cap-panel-row">
+                <span>Команда</span>
+                <span>
+                  {worldTeamLabel(
+                    selectedAmmo.team,
+                    selectedAmmo.class_name,
+                    factionByTeam
+                  )}
+                </span>
+              </div>
+              <div className="replay-cap-panel-row">
+                <span>Патроны</span>
+                <span>
+                  {selectedAmmoCount != null ? Math.round(selectedAmmoCount) : "—"}
+                </span>
+              </div>
             </div>
           )}
           {hover && hoverVehicle && (
