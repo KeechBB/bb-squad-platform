@@ -41,7 +41,6 @@ const RALLY_WAVE_MS = 60_000;
 /** HAB ActivatedTimeStamp window ≈ 30s until spawn ready. */
 const HAB_UNLOCK_MS = 30_000;
 /** Slow support-fab style shot ripples. */
-const SHOT_WAVE_MS = 2200;
 
 function rallyNextWaveMs(t0: number, t: number): number {
   const age = Math.max(0, t - (t0 || 0));
@@ -432,6 +431,12 @@ const COMMANDER_LOOK_CONE = {
   fill: "rgba(167, 139, 250, 0.22)",
   stroke: "rgba(167, 139, 250, 0.75)",
   line: "rgba(196, 181, 253, 0.95)",
+};
+/** Squad highlight when a peh is selected — soft green look cones. */
+const SQUAD_LOOK_CONE = {
+  fill: "rgba(74, 222, 128, 0.2)",
+  stroke: "rgba(74, 222, 128, 0.72)",
+  line: "rgba(187, 247, 208, 0.92)",
 };
 
 function sampleAt(
@@ -1757,14 +1762,15 @@ export function ReplayViewer({ data }: Props) {
         if (p) trackPos.set(tr.key, p);
       }
 
-      // Slow yellow support-fab style waves from shooters
-      const waveSrc = shots.length
+      // Miss / fire pulses → aim tracers along facing (no more yellow rings).
+      const MISS_TRACER_MS = 480;
+      const fireSrc = shots.length
         ? shots
         : hits
             .filter((h) => h.killer)
             .map((h) => ({ t: h.t, name: h.killer as string }));
-      for (const sh of waveSrc) {
-        if (sh.t > t || t - sh.t > SHOT_WAVE_MS) continue;
+      for (const sh of fireSrc) {
+        if (sh.t > t || t - sh.t > MISS_TRACER_MS) continue;
         const shooter = playerByName.get(sh.name);
         const shHp = healthAt(shooter, sh.t);
         const shSt = statusAt(shooter, sh.t, shHp);
@@ -1772,34 +1778,34 @@ export function ReplayViewer({ data }: Props) {
         if (shSt === "nok" || shSt === "dead") continue;
         const from = trackPos.get(sh.name);
         if (!from) continue;
+        const yaw = yawAt(shooter?.facing, sh.t);
+        if (yaw == null) continue;
         const a = worldToMapPixel(from.x, from.y, map, mw, mh);
-        const age = (t - sh.t) / SHOT_WAVE_MS;
-        const baseR = Math.max(10, 14 * inv);
-        // 3 staggered rings like support-fab-ripple
-        for (let i = 0; i < 3; i++) {
-          const local = age - i * 0.22;
-          if (local < 0 || local > 1) continue;
-          const ease = 1 - Math.pow(1 - local, 2);
-          const rr = baseR * (0.92 + ease * 2.2);
-          const alpha = 0.7 * (1 - local) * (1 - local * 0.35);
-          ctx.save();
-          ctx.globalAlpha = Math.max(0, alpha);
-          const grad = ctx.createRadialGradient(a.mx, a.my, rr * 0.15, a.mx, a.my, rr);
-          grad.addColorStop(0, "rgba(255, 230, 140, 0.55)");
-          grad.addColorStop(0.45, "rgba(250, 204, 70, 0.28)");
-          grad.addColorStop(0.75, "rgba(234, 179, 8, 0.12)");
-          grad.addColorStop(1, "rgba(234, 179, 8, 0)");
-          ctx.fillStyle = grad;
-          ctx.beginPath();
-          ctx.arc(a.mx, a.my, rr, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.beginPath();
-          ctx.strokeStyle = `rgba(253, 224, 120, ${0.65 * (1 - local)})`;
-          ctx.lineWidth = Math.max(1.4, 2 * inv);
-          ctx.arc(a.mx, a.my, rr, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.restore();
-        }
+        const u = Math.min(1, (t - sh.t) / MISS_TRACER_MS);
+        const fade = 1 - u * 0.55;
+        const len = Math.max(70, 160 * inv);
+        const rad = (yaw * Math.PI) / 180;
+        const tipX = a.mx + Math.cos(rad) * len * (0.35 + 0.65 * (1 - u * 0.35));
+        const tipY = a.my + Math.sin(rad) * len * (0.35 + 0.65 * (1 - u * 0.35));
+        ctx.save();
+        ctx.lineCap = "round";
+        ctx.setLineDash([Math.max(4, 6 * inv), Math.max(3, 4 * inv)]);
+        ctx.globalAlpha = 0.4 * fade;
+        ctx.strokeStyle = "rgba(255, 210, 90, 1)";
+        ctx.lineWidth = Math.max(3.2, 5 * inv);
+        ctx.beginPath();
+        ctx.moveTo(a.mx, a.my);
+        ctx.lineTo(tipX, tipY);
+        ctx.stroke();
+        ctx.globalAlpha = 0.88 * fade;
+        ctx.strokeStyle = "rgba(255, 248, 200, 1)";
+        ctx.lineWidth = Math.max(1.6, 2.4 * inv);
+        ctx.beginPath();
+        ctx.moveTo(a.mx, a.my);
+        ctx.lineTo(tipX, tipY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
       }
 
       // Fast dashed tracers killer → target (hits only) — bright
@@ -1844,6 +1850,10 @@ export function ReplayViewer({ data }: Props) {
       }
     }
 
+    const selPl = selected ? playerByName.get(selected) : null;
+    const selSq = selPl?.squad_id ?? null;
+    const selTeam = resolvePlayerTeamId(selPl);
+
     tracks.forEach((track) => {
       if (hidden[track.key]) return;
       const pl = playerByName.get(track.key);
@@ -1877,31 +1887,31 @@ export function ReplayViewer({ data }: Props) {
       const r =
         Math.max(4.5, 6.5 * inv) * (pl?.is_cmd || pl?.is_sl ? 1.12 : 1);
       const isSelected = selected === track.key;
+      const inSelSquad =
+        selected != null &&
+        selSq != null &&
+        pl?.squad_id === selSq &&
+        (selTeam == null || resolvePlayerTeamId(pl) === selTeam);
 
-      // Soft yellow select radius (semi-transparent, bright edge)
-      if (isSelected) {
-        const glowR = Math.max(26, 42 * inv);
+      // Selected peh → whole squad soft green halo (no yellow select disk).
+      if (inSelSquad) {
+        const glowR = Math.max(18, 28 * inv);
         ctx.save();
         const grad = ctx.createRadialGradient(
           mx,
           my,
-          Math.max(2, r * 0.35),
+          Math.max(2, r * 0.3),
           mx,
           my,
           glowR
         );
-        grad.addColorStop(0, "rgba(255, 236, 90, 0.42)");
-        grad.addColorStop(0.5, "rgba(250, 204, 21, 0.2)");
-        grad.addColorStop(1, "rgba(250, 204, 21, 0)");
+        grad.addColorStop(0, "rgba(74, 222, 128, 0.34)");
+        grad.addColorStop(0.55, "rgba(34, 197, 94, 0.16)");
+        grad.addColorStop(1, "rgba(34, 197, 94, 0)");
         ctx.fillStyle = grad;
         ctx.beginPath();
         ctx.arc(mx, my, glowR, 0, Math.PI * 2);
         ctx.fill();
-        ctx.beginPath();
-        ctx.strokeStyle = "rgba(253, 224, 71, 0.78)";
-        ctx.lineWidth = Math.max(1.5, 2.1 * inv);
-        ctx.arc(mx, my, glowR * 0.7, 0, Math.PI * 2);
-        ctx.stroke();
         ctx.restore();
       }
 
@@ -1914,7 +1924,7 @@ export function ReplayViewer({ data }: Props) {
         freezeT != null &&
         !respawnBreaksFreeze(samples, freezeT, t);
       const yaw = yawAt(pl?.facing, frozenCorpse ? freezeT! : t);
-      if (isSelected && yaw != null && !frozenCorpse) {
+      if (inSelSquad && yaw != null && !frozenCorpse) {
         drawLookCone(
           ctx,
           mx,
@@ -1922,7 +1932,7 @@ export function ReplayViewer({ data }: Props) {
           yaw,
           Math.max(48, 110 * inv),
           inv,
-          DRIVER_LOOK_CONE
+          isSelected ? DRIVER_LOOK_CONE : SQUAD_LOOK_CONE
         );
       }
 
@@ -1943,12 +1953,13 @@ export function ReplayViewer({ data }: Props) {
         yawDeg: yaw,
       });
 
+      // Thin green rim only on the clicked peh (squad already has green fill).
       if (isSelected) {
         ctx.save();
         ctx.beginPath();
-        ctx.strokeStyle = "rgba(255, 240, 120, 0.95)";
-        ctx.lineWidth = Math.max(2.2, 3 * inv);
-        ctx.arc(mx, my, r + Math.max(2.5, 3.5 * inv), 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(134, 239, 172, 0.95)";
+        ctx.lineWidth = Math.max(2, 2.8 * inv);
+        ctx.arc(mx, my, r + Math.max(2.2, 3 * inv), 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
@@ -3079,12 +3090,12 @@ export function ReplayViewer({ data }: Props) {
                 </button>
               </div>
               <p className="replay-muted replay-rail-hint">
-                клик по игроку = взгляд · клик в триггер = флаг · колесо = зум ·
-                drag = пан
+                клик по игроку = отряд + взгляды · клик в триггер = флаг · колесо =
+                зум · drag = пан
                 {selected
-                  ? ` · взгляд: ${selected}${
+                  ? ` · отряд: ${selected}${
                       yawAt(playerByName.get(selected)?.facing, t) == null
-                        ? " (нет данных)"
+                        ? " (нет yaw)"
                         : ""
                     }`
                   : selectedCap
