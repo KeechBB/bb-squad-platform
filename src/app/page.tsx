@@ -19,7 +19,10 @@ import {
 } from "@/lib/cwReady";
 import { syncCwMails } from "@/lib/cwMailSync";
 import { syncTournamentEliminationMails } from "@/lib/tournamentEliminationMail";
-import { isBattlePassIntermission } from "@/lib/battlePassSchedule";
+import {
+  isBattlePassIntermission,
+  isBattlePassNyAnnounceVisible,
+} from "@/lib/battlePassSchedule";
 import { HOME_HUB_REBRAND, HOME_HUB_TILES, withViewerHubHrefs } from "@/lib/homeHub";
 import { isBuiltinSuperAdmin } from "@/lib/admin";
 import { readHubTileLayout } from "@/lib/homeHubLayout";
@@ -172,6 +175,7 @@ export default async function HomePage() {
         {HOME_HUB_REBRAND ? (
           <HomeHub
             showCw={showCw}
+            showBpNy={isBattlePassNyAnnounceVisible()}
             cwCards={cwCards}
             canEditTiles={canEditTiles}
             tileLayout={tileLayout}

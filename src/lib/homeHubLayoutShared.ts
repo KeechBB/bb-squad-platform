@@ -11,11 +11,16 @@ export type HubTileBox = {
 export const HOME_HUB_PREVIEW_IDS = ["junior", "main", "clan"] as const;
 export type HubPreviewId = (typeof HOME_HUB_PREVIEW_IDS)[number];
 
+/** Свободные виджеты хаба (NY BP-анонс и т.п.). */
+export const HOME_HUB_WIDGET_IDS = ["bp-ny"] as const;
+export type HubWidgetId = (typeof HOME_HUB_WIDGET_IDS)[number];
+
 export type HubTileLayout = {
   locked: boolean;
   updatedAt: string | null;
   tiles: Record<string, HubTileBox>;
   previews: Record<string, HubTileBox>;
+  widgets: Record<string, HubTileBox>;
 };
 
 export const DEFAULT_HUB_TILES: Record<string, HubTileBox> = {
@@ -35,4 +40,9 @@ export const DEFAULT_HUB_PREVIEWS: Record<HubPreviewId, HubTileBox> = {
   junior: { left: 0.65, top: 1.0, width: 11.15, height: 20 },
   main: { left: 0.65, top: 22.0, width: 11.15, height: 20 },
   clan: { left: 0.65, top: 43.0, width: 11.15, height: 20 },
+};
+
+/** Стартовая позиция NY BP-анонса — потом Keech двигает в edit-режиме. */
+export const DEFAULT_HUB_WIDGETS: Record<HubWidgetId, HubTileBox> = {
+  "bp-ny": { left: 14, top: 3.5, width: 34, height: 16 },
 };

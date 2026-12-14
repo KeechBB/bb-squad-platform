@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth";
 import { isBuiltinSuperAdmin } from "@/lib/admin";
 import {
   HOME_HUB_PREVIEW_IDS,
+  HOME_HUB_WIDGET_IDS,
   defaultHubTileLayout,
   readHubTileLayout,
   writeHubTileLayout,
@@ -50,6 +51,11 @@ export async function POST(req: Request) {
     const box = (body.previews?.[id] ??
       current.previews[id]) as HubTileBox;
     next.previews[id] = box;
+  }
+  for (const id of HOME_HUB_WIDGET_IDS) {
+    const box = (body.widgets?.[id] ??
+      current.widgets?.[id]) as HubTileBox;
+    next.widgets[id] = box;
   }
   await writeHubTileLayout(next);
   const saved = await readHubTileLayout();

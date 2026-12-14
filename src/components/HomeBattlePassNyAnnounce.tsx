@@ -1,12 +1,17 @@
 import Link from "next/link";
 import { BP_NY_SCHEDULE } from "@/lib/battlePassSchedule";
 
-/** Компактный новогодний анонс Season 3 на главной — на зимнем баннере. */
-export function HomeBattlePassNyAnnounce() {
+type Props = {
+  /** Заполнить родительский box на хабе (без max-width). */
+  fill?: boolean;
+};
+
+/** Компактный новогодний анонс Season 3 — на зимнем баннере. */
+export function HomeBattlePassNyAnnounce({ fill = false }: Props) {
   return (
     <Link
       href="/battle-pass"
-      className="home-bp-ny"
+      className={`home-bp-ny${fill ? " is-fill" : ""}`}
       aria-label={`${BP_NY_SCHEDULE.title} — открыть Battle Pass`}
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}

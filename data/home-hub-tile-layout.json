@@ -76,5 +76,13 @@
       "width": 11.15,
       "height": 20
     }
+  },
+  "widgets": {
+    "bp-ny": {
+      "left": 14,
+      "top": 3.5,
+      "width": 34,
+      "height": 16
+    }
   }
 }
