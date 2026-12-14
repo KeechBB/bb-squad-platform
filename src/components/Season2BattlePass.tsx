@@ -465,13 +465,23 @@ export function Season2BattlePass({
                   </div>
                 </div>
               </header>
-              <div className="bp-s2-faq-grid">
+              <div className="bp-s2-faq-body">
                 {faqBlocks.map((block) => (
-                  <article key={block.title} className="bp-s2-faq-card">
+                  <article key={block.title} className="bp-s2-faq-card is-solo">
                     <h4>{block.title}</h4>
                     <ul>
-                      {block.bullets.map((b, i) => (
-                        <li key={`${block.title}-${i}`}>{b}</li>
+                      {block.lines.map((line, i) => (
+                        <li key={`${block.title}-${i}`}>
+                          {line.parts.map((p, j) =>
+                            p.hl ? (
+                              <em key={j} className="bp-s2-faq-hl">
+                                {p.t}
+                              </em>
+                            ) : (
+                              <span key={j}>{p.t}</span>
+                            )
+                          )}
+                        </li>
                       ))}
                     </ul>
                   </article>

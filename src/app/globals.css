@@ -23597,41 +23597,48 @@ body:has(.replay-page-stage) {
 .bp-page.bp-s2.is-ny3 .bp-s2-faq-progress .bp-s2-task-bar {
   grid-column: 1 / -1;
 }
-.bp-page.bp-s2.is-ny3 .bp-s2-faq-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+.bp-page.bp-s2.is-ny3 .bp-s2-faq-body {
+  flex: 1 1 auto;
   min-height: 0;
+  display: flex;
 }
-.bp-page.bp-s2.is-ny3 .bp-s2-faq-card {
+.bp-page.bp-s2.is-ny3 .bp-s2-faq-card.is-solo {
+  flex: 1 1 auto;
+  width: 100%;
   margin: 0;
-  padding: 8px 10px;
-  border-radius: 10px;
-  border: 1px solid rgba(74, 222, 128, 0.18);
-  background: rgba(0, 0, 0, 0.28);
+  padding: 14px 18px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(74, 222, 128, 0.22);
+  background: rgba(0, 0, 0, 0.32);
+  display: flex;
+  flex-direction: column;
   min-height: 0;
+  overflow: auto;
 }
-.bp-page.bp-s2.is-ny3 .bp-s2-faq-card h4 {
-  margin: 0 0 6px;
+.bp-page.bp-s2.is-ny3 .bp-s2-faq-card.is-solo h4 {
+  margin: 0 0 12px;
   font-family: var(--font-display);
-  font-size: 0.78rem;
-  letter-spacing: 0.06em;
+  font-size: 1.05rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   color: #86efac;
 }
-.bp-page.bp-s2.is-ny3 .bp-s2-faq-card ul {
+.bp-page.bp-s2.is-ny3 .bp-s2-faq-card.is-solo ul {
   margin: 0;
-  padding: 0 0 0 1.1em;
-  font-size: 0.78rem;
-  line-height: 1.35;
-  color: #e2e8f0;
+  padding: 0 0 0 1.25em;
+  font-size: 1.02rem;
+  line-height: 1.55;
+  color: #e8eef5;
+  font-weight: 500;
 }
-.bp-page.bp-s2.is-ny3 .bp-s2-faq-card li + li {
-  margin-top: 4px;
+.bp-page.bp-s2.is-ny3 .bp-s2-faq-card.is-solo li + li {
+  margin-top: 10px;
 }
-@media (max-width: 900px) {
-  .bp-page.bp-s2.is-ny3 .bp-s2-faq-grid {
-    grid-template-columns: 1fr;
-  }
+.bp-page.bp-s2.is-ny3 .bp-s2-faq-hl {
+  font-style: normal;
+  font-weight: 700;
+  color: #fde047;
+  text-shadow: 0 0 10px rgba(253, 224, 71, 0.35);
 }
 
 .bp-s2-hero {
