@@ -26,7 +26,13 @@ export async function GET() {
   const { user } = gate;
   const access = await canAccessMarketCases(user.steamId);
   if (!access) {
-    return NextResponse.json({ ok: true, access: false, wip: true, cases: [] });
+    return NextResponse.json({
+      ok: true,
+      access: false,
+      wip: true,
+      error: "bb_only",
+      cases: [],
+    });
   }
   // Вернулся после F5: если анимация уже «должна была» кончиться — зачислить лут (без возврата $).
   const pending = await prisma.caseSpinPending.findFirst({

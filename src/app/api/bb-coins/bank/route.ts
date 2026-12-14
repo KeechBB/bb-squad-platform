@@ -20,6 +20,7 @@ import {
   openBankDeposit,
   saveDepositPresetRates,
 } from "@/lib/bankDeposits";
+import { canAccessBbClanMarketExtras } from "@/lib/marketCases";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -29,9 +30,22 @@ function asCurrency(v: unknown): BankCurrency | null {
   return null;
 }
 
+async function requireBbClanBank(steamId: string | null | undefined) {
+  const access = await canAccessBbClanMarketExtras(steamId);
+  if (!access) {
+    return NextResponse.json(
+      { ok: false, access: false, error: "bb_only" },
+      { status: 403 }
+    );
+  }
+  return null;
+}
+
 export async function GET(req: Request) {
   const gate = await requireMarketUser();
   if ("error" in gate) return gate.error;
+  const denied = await requireBbClanBank(gate.user.steamId);
+  if (denied) return denied;
   const url = new URL(req.url);
   if (url.searchParams.get("view") === "desk") {
     const { loadBankDesk } = await import("@/lib/bankDesk");
@@ -47,12 +61,14 @@ export async function GET(req: Request) {
     steamId: gate.user.steamId,
     page,
   });
-  return NextResponse.json({ ok: true, ...payload });
+  return NextResponse.json({ ok: true, access: true, ...payload });
 }
 
 export async function POST(req: Request) {
   const gate = await requireMarketUser();
   if ("error" in gate) return gate.error;
+  const denied = await requireBbClanBank(gate.user.steamId);
+  if (denied) return denied;
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const action = String(body.action || "");
 
@@ -153,9 +169,15 @@ export async function POST(req: Request) {
   }
 
   if (action === "repay") {
+    const rawAmt = body.amount;
+    const amount =
+      rawAmt == null || rawAmt === ""
+        ? undefined
+        : Math.trunc(Number(rawAmt));
     const res = await repayCreditFull({
       userId: gate.user.id,
       creditId: String(body.id || ""),
+      amount,
     });
     if (!res.ok) {
       return NextResponse.json(res, { status: 400 });

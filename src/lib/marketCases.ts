@@ -285,15 +285,22 @@ export function getMarketCase(id: string): MarketCaseDef | null {
 }
 
 /**
- * Орг. стримеры (не игроки BB) — кейсы только «в разработке».
+ * Орг. стримеры (не игроки BB) — кейсы/банк закрыты.
  * Канон: docs/BB-ORG-STREAMERS.md
  */
 export const CASE_ORG_STREAMER_STEAM_IDS = new Set([
   "76561199421997729", // Shmeliys
 ]);
 
-/** Кейсы: ClanMember [BB]; орг. стримерам — нет. */
-export async function canAccessMarketCases(
+/** Текст заглушки для вкладок «Кейсы» / «Банк» вне [BB]. */
+export const BB_CLAN_MARKET_EXTRAS_STUB =
+  "Этот контент доступен только участникам клана BlackBerry";
+
+/**
+ * Кейсы + Банк: только ClanMember [BB].
+ * Орг. стримерам — нет. Нашивки/фон/шрифт открыты всем.
+ */
+export async function canAccessBbClanMarketExtras(
   steamId: string | null | undefined
 ): Promise<boolean> {
   const sid = String(steamId || "").trim();
@@ -307,6 +314,13 @@ export async function canAccessMarketCases(
     select: { id: true },
   });
   return Boolean(row);
+}
+
+/** @deprecated alias — то же, что canAccessBbClanMarketExtras */
+export async function canAccessMarketCases(
+  steamId: string | null | undefined
+): Promise<boolean> {
+  return canAccessBbClanMarketExtras(steamId);
 }
 
 type RawItem = {

@@ -16,6 +16,7 @@ import { MarketCurrencyExchangeModal } from "@/components/MarketCurrencyExchange
 import { MarketCasesPanel } from "@/components/MarketCasesPanel";
 import { MarketBankPanel } from "@/components/MarketBankPanel";
 import { MarketMyPaymentsModal } from "@/components/MarketMyPaymentsModal";
+import { MarketBbClanStub } from "@/components/MarketBbClanStub";
 import {
   CASES_TRAINING_LOCK_MSG,
   isCasesClosedForTraining,
@@ -106,6 +107,8 @@ type Props = {
   loggedIn: boolean;
   /** Для исключения из блокa кейсов на тренировку (iKEppA и др.). */
   steamId?: string | null;
+  /** ClanMember [BB] — доступ к вкладкам Кейсы / Банк. */
+  bbClanExtras?: boolean;
 };
 
 const MAIN_TABS: { id: MainTab; label: string }[] = [
@@ -135,7 +138,11 @@ function MarketBaseBoosts(props: {
   );
 }
 
-export function MarketplaceClient({ loggedIn, steamId = null }: Props) {
+export function MarketplaceClient({
+  loggedIn,
+  steamId = null,
+  bbClanExtras = false,
+}: Props) {
   const [tab, setTab] = useState<Tab>("patches");
   const [casesTrainingLock, setCasesTrainingLock] = useState(false);
   const [balance, setBalance] = useState<number | null>(null);
@@ -1370,20 +1377,30 @@ export function MarketplaceClient({ loggedIn, steamId = null }: Props) {
           ) : null}
 
           {tab === "cases" ? (
-            <MarketCasesPanel
-              onBalances={({ currency, balance, paidFrom }) => {
-                if (currency === "BD") {
-                  if (paidFrom === "personal") setPersonalBdBalance(balance);
-                  else setFactionBalance(balance);
-                } else {
-                  setBalance(balance);
-                }
-              }}
-              onRefreshCatalog={() => void load()}
-            />
+            bbClanExtras ? (
+              <MarketCasesPanel
+                onBalances={({ currency, balance, paidFrom }) => {
+                  if (currency === "BD") {
+                    if (paidFrom === "personal") setPersonalBdBalance(balance);
+                    else setFactionBalance(balance);
+                  } else {
+                    setBalance(balance);
+                  }
+                }}
+                onRefreshCatalog={() => void load()}
+              />
+            ) : (
+              <MarketBbClanStub title="Кейсы" />
+            )
           ) : null}
 
-          {tab === "bank" ? <MarketBankPanel /> : null}
+          {tab === "bank" ? (
+            bbClanExtras ? (
+              <MarketBankPanel />
+            ) : (
+              <MarketBbClanStub title="Банк" />
+            )
+          ) : null}
         </>
       )}
 

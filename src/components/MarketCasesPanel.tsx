@@ -21,6 +21,7 @@ import {
   patchRarityLabel,
   type PatchRarity,
 } from "@/lib/patchRarity";
+import { MarketBbClanStub } from "@/components/MarketBbClanStub";
 
 type LootKind = "patch" | "bg" | "empty" | "currency" | "font";
 
@@ -472,7 +473,8 @@ export function MarketCasesPanel({ onBalances, onRefreshCatalog }: Props) {
           no_faction: "Нужна фракция для кейса за $",
           forbidden_seat:
             "Нет доступа к казне (для кейсов не нужна — плати личным $)",
-          wip: "Кейсы пока в разработке",
+          wip: "Этот контент доступен только участникам клана BlackBerry",
+          bb_only: "Этот контент доступен только участникам клана BlackBerry",
           coming_soon: "Кейс в разработке",
           spin_in_progress:
             "Досмотри прокрут до конца — новый запуск заблокирован, оплата не вернётся",
@@ -798,16 +800,8 @@ export function MarketCasesPanel({ onBalances, onRefreshCatalog }: Props) {
     };
   }, [openLog]);
 
-  if (err === "wip") {
-    return (
-      <section className="market-cases market-cases-wip" aria-label="Кейсы">
-        <div className="market-cases-wip-dialog" role="status">
-          <p className="market-cases-kicker">Фруктовый сад</p>
-          <h2>Кейсы</h2>
-          <p className="market-note">В разработке</p>
-        </div>
-      </section>
-    );
+  if (err === "wip" || err === "bb_only") {
+    return <MarketBbClanStub title="Кейсы" />;
   }
 
   return (

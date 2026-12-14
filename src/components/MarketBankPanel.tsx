@@ -6,6 +6,7 @@ import {
   depositRateBasisLabel,
   totalTermInterest,
 } from "@/lib/bankDepositInterest";
+import { MarketBbClanStub } from "@/components/MarketBbClanStub";
 
 type Currency = "BBC" | "BD";
 
@@ -249,6 +250,7 @@ export function MarketBankPanel() {
   const [xferCur, setXferCur] = useState<Currency>("BBC");
   const [xferAmt, setXferAmt] = useState("");
   const [editRates, setEditRates] = useState<RateRule[]>([]);
+  const [bbDenied, setBbDenied] = useState(false);
   const [deskOpen, setDeskOpen] = useState(false);
   const [deskTab, setDeskTab] = useState<
     "credits" | "deposits" | "cash" | "fees"
@@ -283,10 +285,16 @@ export function MarketBankPanel() {
         cache: "no-store",
       });
       const data = await res.json();
+      if (res.status === 403 || data.access === false || data.error === "bb_only") {
+        setBbDenied(true);
+        setLoading(false);
+        return;
+      }
       if (!res.ok || !data.ok) {
         setErr("Не удалось загрузить банк");
         return;
       }
+      setBbDenied(false);
       setPool(data.pool || { bbc: 0, bd: 0 });
       setIsBanker(Boolean(data.isBanker));
       setIsNamedBanker(Boolean(data.isNamedBanker));
@@ -488,7 +496,9 @@ export function MarketBankPanel() {
                                         : e === "no_faction"
                                           ? "Нет фракции для казны"
                                       : e === "not_active"
-                                        ? "Вклад уже закрыт"
+                                        ? "Кредит или вклад уже закрыт"
+                                        : e === "amount"
+                                          ? "Укажи сумму погашения"
                                         : e === "currency"
                                           ? "Счётчик только для кредитов в $"
                                           : "Операция не выполнена"
@@ -698,6 +708,10 @@ export function MarketBankPanel() {
   const myPending = mine.filter((c) => c.status === "pending");
   const myActiveDeps = myDeposits.filter((d) => d.status === "active");
 
+  if (bbDenied) {
+    return <MarketBbClanStub title="Банк" />;
+  }
+
   return (
     <section className="market-bank" aria-label="Банк">
       <header className="market-bank-head">
@@ -846,9 +860,40 @@ export function MarketBankPanel() {
                 type="button"
                 className="btn primary"
                 disabled={busy}
-                onClick={() => void post({ action: "repay", id: c.id })}
+                onClick={() => {
+                  const rem = Math.max(0, Math.round(Number(c.remaining) || 0));
+                  const raw = window.prompt(
+                    `Сколько вернуть? Остаток ${money(rem)} ${curMark(c.currency)}.\nПусто или вся сумма — закрыть кредит целиком.\nЕсли денег меньше остатка — спишется только то, что есть на счёте (без казны).`,
+                    String(rem)
+                  );
+                  if (raw == null) return;
+                  const trimmed = String(raw).trim();
+                  const amt =
+                    trimmed === ""
+                      ? rem
+                      : Math.trunc(
+                          Number(String(trimmed).replace(/\s/g, "").replace(",", "."))
+                        );
+                  if (!Number.isFinite(amt) || amt < 1) {
+                    setErr("Укажи сумму погашения");
+                    return;
+                  }
+                  if (
+                    amt >= rem &&
+                    !window.confirm(
+                      `Вернуть весь долг ${money(rem)} ${curMark(c.currency)}?`
+                    )
+                  ) {
+                    return;
+                  }
+                  void post({
+                    action: "repay",
+                    id: c.id,
+                    amount: Math.min(amt, rem),
+                  });
+                }}
               >
-                Вернуть всё
+                Вернуть долг
               </button>
             </div>
           ))}
