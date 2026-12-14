@@ -842,6 +842,8 @@ export function drawWorldBadge(
     ctx.moveTo(x - r * 0.35, y - r * 0.35);
     ctx.lineTo(x + r * 0.4, y + r * 0.4);
     ctx.stroke();
+  } else if (kind === "mortar") {
+    glyphMortar(ctx, x, y, r);
   } else {
     strokeInk(ctx, r);
     ctx.beginPath();
@@ -998,9 +1000,26 @@ export function worldShortLabel(kind?: string | null) {
       return "AMMO";
     case "repair":
       return "REP";
+    case "mortar":
+      return "МИН";
     case "marker":
       return "Метка";
     default:
       return (kind || "?").slice(0, 4).toUpperCase();
   }
+}
+
+function glyphMortar(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
+  strokeInk(ctx, r);
+  ctx.beginPath();
+  // base plate
+  ctx.moveTo(x - r * 0.55, y + r * 0.35);
+  ctx.lineTo(x + r * 0.55, y + r * 0.35);
+  // tube
+  ctx.moveTo(x - r * 0.1, y + r * 0.3);
+  ctx.lineTo(x + r * 0.45, y - r * 0.55);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(x + r * 0.45, y - r * 0.55, r * 0.12, 0, Math.PI * 2);
+  ctx.stroke();
 }

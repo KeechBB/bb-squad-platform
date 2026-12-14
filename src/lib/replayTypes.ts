@@ -131,6 +131,17 @@ export type ReplayPayload = {
     }>;
     /** Infantry fire pulses for map waves. */
     shots?: Array<{ t: number; name: string }>;
+    /** Mortar fire → impact (purple inbound + yellow boom). */
+    mortars?: Array<{
+      fire_t: number;
+      impact_t: number;
+      x: number;
+      y: number;
+      mx?: number;
+      my?: number;
+      radius_m?: number;
+      team?: number | null;
+    }>;
   };
   events: {
     kills: Array<Record<string, unknown>>;

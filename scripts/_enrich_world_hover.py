@@ -48,6 +48,8 @@ def classify(cls: str) -> str | None:
         return "ammo"
     if "repair" in low:
         return "repair"
+    if "mortar" in low or "2b14" in low or "podnos" in low:
+        return "mortar"
     return None
 
 

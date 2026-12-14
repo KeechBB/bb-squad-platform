@@ -157,6 +157,8 @@ function resolveWorldKind(
     return "hab";
   if (cls.includes("ammo")) return "ammo";
   if (cls.includes("repair")) return "repair";
+  if (cls.includes("mortar") || cls.includes("2b14") || cls.includes("podnos"))
+    return "mortar";
   return kind;
 }
 
@@ -642,6 +644,10 @@ export function ReplayViewer({ data }: Props) {
     () => data.fx?.projectiles || [],
     [data.fx?.projectiles]
   );
+  const mortarShots = useMemo(
+    () => data.fx?.mortars || [],
+    [data.fx?.mortars]
+  );
   const hits = useMemo(() => data.fx?.hits || [], [data.fx?.hits]);
   const shots = useMemo(() => data.fx?.shots || [], [data.fx?.shots]);
   // Killfeed: only NOK lines (killer · pulse · victim). Drop paired giveup duplicates.
@@ -1119,7 +1125,14 @@ export function ReplayViewer({ data }: Props) {
         if ((obj.t0 || 0) > t) continue;
         if (obj.t1 != null && t >= obj.t1) continue;
         const kind = resolveWorldKind(obj.kind, obj.class_name);
-        if (kind !== "hab" && kind !== "radio" && kind !== "rally" && kind !== "ammo" && kind !== "repair")
+        if (
+          kind !== "hab" &&
+          kind !== "radio" &&
+          kind !== "rally" &&
+          kind !== "ammo" &&
+          kind !== "repair" &&
+          kind !== "mortar"
+        )
           continue;
         const teamId = resolveWorldTeamId(obj.team, obj.class_name);
         const { mx, my } = worldToMapPixel(obj.x, obj.y, map, mw, mh);
@@ -1152,7 +1165,13 @@ export function ReplayViewer({ data }: Props) {
             ? habVis.unlockProgress
             : null,
         });
-        if (kind === "hab" || kind === "radio" || kind === "rally" || kind === "ammo") {
+        if (
+          kind === "hab" ||
+          kind === "radio" ||
+          kind === "rally" ||
+          kind === "ammo" ||
+          kind === "mortar"
+        ) {
           markers.push({
             kind: "world",
             id: `w:${wi}`,
@@ -1284,6 +1303,118 @@ export function ReplayViewer({ data }: Props) {
     }
 
     if (showFx) {
+      // Mortar inbound (purple) + impact boom (yellow pulse)
+      for (const m of mortarShots) {
+        const fireT = m.fire_t;
+        const impactT = m.impact_t;
+        if (t < fireT || t > impactT + 1800) continue;
+        const impact = worldToMapPixel(m.x, m.y, map, mw, mh);
+        const radiusM = m.radius_m || 20;
+        const { mx: edgeMx } = worldToMapPixel(
+          m.x + radiusM * 100,
+          m.y,
+          map,
+          mw,
+          mh
+        );
+        const radiusPx = Math.max(10, Math.abs(edgeMx - impact.mx));
+        const tube =
+          m.mx != null && m.my != null
+            ? worldToMapPixel(m.mx, m.my, map, mw, mh)
+            : null;
+
+        if (t < impactT) {
+          const left = impactT - t;
+          const progress = 1 - left / Math.max(1, impactT - fireT);
+          ctx.save();
+          if (tube) {
+            ctx.beginPath();
+            ctx.strokeStyle = `rgba(168, 85, 247, ${0.35 + 0.35 * progress})`;
+            ctx.lineWidth = Math.max(1.4, 2 * inv);
+            ctx.setLineDash([6 * inv, 5 * inv]);
+            ctx.moveTo(tube.mx, tube.my);
+            ctx.lineTo(impact.mx, impact.my);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            // muzzle flash while just fired
+            if (t - fireT < 400) {
+              const a = 1 - (t - fireT) / 400;
+              ctx.beginPath();
+              ctx.fillStyle = `rgba(196, 120, 255, ${0.55 * a})`;
+              ctx.arc(tube.mx, tube.my, Math.max(6, 10 * inv) * (1 + (1 - a)), 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+          ctx.beginPath();
+          ctx.fillStyle = `rgba(140, 60, 220, ${0.16 + 0.14 * progress})`;
+          ctx.strokeStyle = `rgba(192, 132, 252, ${0.55 + 0.3 * progress})`;
+          ctx.lineWidth = Math.max(1.8, 2.4 * inv);
+          ctx.arc(impact.mx, impact.my, radiusPx, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          // countdown
+          const sec = Math.max(0, left / 1000);
+          const fontPx = Math.max(11, 13 * inv);
+          ctx.font = `800 ${fontPx}px Manrope, sans-serif`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.lineWidth = Math.max(2.5, 3.2 * inv);
+          ctx.strokeStyle = "rgba(0,0,0,0.75)";
+          ctx.fillStyle = "rgba(233, 213, 255, 0.98)";
+          const label = sec >= 1 ? `${sec.toFixed(1)}с` : `${Math.ceil(sec * 10) / 10}с`;
+          ctx.strokeText(label, impact.mx, impact.my);
+          ctx.fillText(label, impact.mx, impact.my);
+          ctx.textAlign = "start";
+          ctx.textBaseline = "alphabetic";
+          ctx.restore();
+        } else {
+          // yellow explosion pulse after impact
+          const age = (t - impactT) / 1800;
+          const ease = 1 - Math.pow(1 - Math.min(1, age), 2);
+          ctx.save();
+          for (let i = 0; i < 3; i++) {
+            const local = age - i * 0.12;
+            if (local < 0 || local > 1) continue;
+            const rr = radiusPx * (0.55 + local * 1.65);
+            const alpha = 0.7 * (1 - local) * (1 - local * 0.3);
+            ctx.beginPath();
+            ctx.globalAlpha = Math.max(0, alpha);
+            const grad = ctx.createRadialGradient(
+              impact.mx,
+              impact.my,
+              rr * 0.12,
+              impact.mx,
+              impact.my,
+              rr
+            );
+            grad.addColorStop(0, "rgba(255, 236, 120, 0.7)");
+            grad.addColorStop(0.45, "rgba(250, 204, 21, 0.35)");
+            grad.addColorStop(1, "rgba(234, 179, 8, 0)");
+            ctx.fillStyle = grad;
+            ctx.arc(impact.mx, impact.my, rr, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.strokeStyle = `rgba(253, 224, 71, ${0.75 * (1 - local)})`;
+            ctx.lineWidth = Math.max(1.6, 2.2 * inv);
+            ctx.arc(impact.mx, impact.my, rr, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          // core flash
+          ctx.globalAlpha = Math.max(0, 0.85 * (1 - ease));
+          ctx.beginPath();
+          ctx.fillStyle = "rgba(255, 250, 200, 0.95)";
+          ctx.arc(
+            impact.mx,
+            impact.my,
+            Math.max(4, 7 * inv) * (1 + ease * 0.8),
+            0,
+            Math.PI * 2
+          );
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
       for (const fx of projectiles) {
         if (fx.t > t || t - fx.t > 2500) continue;
         const age = (t - fx.t) / 2500;
@@ -1536,6 +1667,7 @@ export function ReplayViewer({ data }: Props) {
     vehicles,
     world,
     projectiles,
+    mortarShots,
     caps,
     t,
     showTrails,
@@ -1897,6 +2029,19 @@ export function ReplayViewer({ data }: Props) {
                     Патроны:{" "}
                     {hoverWorldAmmo != null ? Math.round(hoverWorldAmmo) : "—"}
                   </div>
+                </>
+              )}
+              {hoverWorldKind === "mortar" && (
+                <>
+                  <div className="replay-tooltip-line">
+                    Команда:{" "}
+                    {worldTeamLabel(
+                      hoverWorld.team,
+                      hoverWorld.class_name,
+                      factionByTeam
+                    )}
+                  </div>
+                  <div className="replay-tooltip-line">Миномёт 2Б14</div>
                 </>
               )}
               {hoverWorldKind === "hab" && (

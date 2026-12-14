@@ -30,6 +30,7 @@ order=(
   _enrich_replay_combat.py
   _enrich_killfeed.py
   _enrich_hab_bleed_shots.py
+  _enrich_mortars.py
   _enrich_tickets.py
 )
 
