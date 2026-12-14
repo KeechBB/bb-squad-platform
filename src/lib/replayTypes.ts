@@ -12,12 +12,26 @@ export type ReplayVehicleSeat = {
   occ: Array<{ t: number; name: string | null }>;
 };
 
+export type ReplayVehicleComponent = {
+  id: string;
+  name?: string | null;
+  class_name?: string | null;
+  /** Schematic slot: trackL/R, wheelL/R, engine, ammo, turret, rotor… */
+  slot?: string | null;
+  idx?: number | null;
+  label?: string | null;
+  max_hp?: number | null;
+  health?: Array<{ t: number; hp: number }>;
+};
+
 export type ReplayVehicle = ReplayTrack & {
   label?: string | null;
   team_id?: number | null;
   actor_guid?: number | null;
   health?: Array<{ t: number; hp: number }>;
   seats?: ReplayVehicleSeat[];
+  /** Per-module HP (tracks / wheels / engine / ammo) when demorec has it. */
+  components?: ReplayVehicleComponent[];
   t0?: number;
   t1?: number | null;
 };

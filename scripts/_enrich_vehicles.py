@@ -6,6 +6,7 @@ import os
 
 import json
 import math
+import re
 from collections import defaultdict
 from decimal import Decimal
 from pathlib import Path
@@ -86,6 +87,68 @@ SKIP_HEALTH_LEAVES = {
     "SQVehicleTrack",
     "SQVehicleAmmoBox",
 }
+
+# Module actors / classes that carry per-part HP in demorec.
+COMP_HEALTH_LEAVES = {
+    "SQVehicleWheel",
+    "SQVehicleTrack",
+    "SQVehicleAmmoBox",
+    "SQVehicleEngine",
+}
+
+COMP_HINT_SLOTS = {
+    "TrackLeftComponent": ("trackL", "Левая гусеница"),
+    "TrackRightComponent": ("trackR", "Правая гусеница"),
+    "AmmoRackComponent": ("ammo", "Боеукладка"),
+    "EngineComponent": ("engine", "Двигатель"),
+    "MainRotorComponent": ("rotorMain", "Несущий винт"),
+    "TailRotorComponent": ("rotorTail", "Хвостовой винт"),
+}
+
+
+def classify_comp_slot(
+    path_hint: str | None, class_name: str | None
+) -> tuple[str, int, str]:
+    """Return (slot, idx, label) for schematic layout."""
+    n = (path_hint or "").strip()
+    cls = (class_name or "").strip()
+    if n in COMP_HINT_SLOTS:
+        slot, label = COMP_HINT_SLOTS[n]
+        return slot, 0, label
+    if cls == "SQVehicleEngine" or re.search(r"engine", n, re.I):
+        return "engine", 0, "Двигатель"
+    if cls == "SQVehicleAmmoBox" or re.search(r"ammo", n, re.I):
+        return "ammo", 0, "Боеукладка"
+    m = re.match(r"wheel_([LR])(\d+)", n, re.I)
+    if m:
+        side = m.group(1).upper()
+        idx = int(m.group(2))
+        slot = "wheelL" if side == "L" else "wheelR"
+        return slot, idx, f"Колесо {side}{idx}"
+    if re.search(r"TrackRight|track_?r", n, re.I):
+        return "trackR", 0, "Правая гусеница"
+    if re.search(r"TrackLeft|track_?l", n, re.I) or cls == "SQVehicleTrack":
+        return "trackL", 0, "Левая гусеница"
+    if re.search(r"Main.?Rotor|MainBlade", n, re.I):
+        return "rotorMain", 0, "Несущий винт"
+    if re.search(r"Tail.?Rotor|TailBlade", n, re.I):
+        return "rotorTail", 0, "Хвостовой винт"
+    if re.search(r"turret", n, re.I):
+        return "turret", 0, "Башня"
+    label = n.replace("Component", "") or cls or "Модуль"
+    return "other", 0, label
+
+
+def is_veh_module_meta(path_hint: str | None, class_name: str | None) -> bool:
+    n = (path_hint or "").strip()
+    cls = (class_name or "").strip()
+    if cls in COMP_HEALTH_LEAVES:
+        return True
+    if n in COMP_HINT_SLOTS:
+        return True
+    if n.startswith("wheel_"):
+        return True
+    return False
 
 
 def num(v):
@@ -292,6 +355,7 @@ def static_spawns(existing: list[dict]) -> list[dict]:
                 "samples": [{"t": s["t0"], "x": s["x"], "y": s["y"], "z": s["z"]}],
                 "health": [],
                 "seats": [],
+                "components": [],
                 "t0": s["t0"],
                 "t1": s["t1"],
             }
@@ -466,6 +530,19 @@ def short_class(cls: str) -> str:
     return c
 
 
+def _nearest_channel_veh(channel_veh: dict[int, int], ch: int, max_dist: int = 2) -> int | None:
+    if ch in channel_veh:
+        return channel_veh[ch]
+    best: int | None = None
+    best_d = max_dist + 1
+    for vch, actor in channel_veh.items():
+        d = abs(vch - ch)
+        if d < best_d:
+            best_d = d
+            best = actor
+    return best if best_d <= max_dist else None
+
+
 def main() -> None:
     # player_state_guid -> name
     ps_name: dict[int, str] = {}
@@ -475,6 +552,33 @@ def main() -> None:
             ps = jint(p.get("player_state_guid"))
             if name and ps is not None:
                 ps_name[ps] = str(name)
+
+    # Module catalog from actors.components (path_hint + optional owner).
+    comp_meta: dict[int, dict] = {}
+    with SQRJ.open("rb") as fh:
+        actors = next(ijson.items(fh, "actors"))
+    for row in actors.get("components") or []:
+        guid = jint(row.get("component_guid"))
+        if guid is None:
+            continue
+        path_hint = (row.get("path_hint") or "").strip() or None
+        cls = (row.get("component_class") or "").strip() or None
+        if not is_veh_module_meta(path_hint, cls):
+            continue
+        comp_meta[guid] = {
+            "path_hint": path_hint,
+            "class_name": cls,
+            "owner": jint(row.get("owner_actor_guid")),
+        }
+    for bucket in ("vehicles", "helicopters"):
+        for row in actors.get(bucket) or []:
+            ag = jint(row.get("actor_guid"))
+            ch = jint(row.get("channel_index"))
+            cls = row.get("class_name")
+            if ag is None or not cls:
+                continue
+            # Seed chassis map from actor table (helps ±1 channel wheel link).
+            pass  # filled below once channel_veh exists
 
     samples: dict[int, list[dict]] = defaultdict(list)
     health: dict[int, list[dict]] = defaultdict(list)
@@ -486,11 +590,31 @@ def main() -> None:
     seat_by_sub: dict[int, tuple[int, str, str]] = {}  # sub -> (veh, id, label)
     channel_veh: dict[int, int] = {}
 
+    # Module HP: sub_guid -> [{t, hp}]
+    comp_health: dict[int, list[dict]] = defaultdict(list)
+    comp_channel: dict[int, int] = {}
+
     # occupancy events: (veh, seat_id) -> [{t, name}]
     occ: dict[tuple[int, str], list[dict]] = defaultdict(list)
     # Seats on hulls the parser never gave a chassis (BTR / Tigr / ZBL).
     loose_occ: dict[int, list[dict]] = defaultdict(list)
     loose_leaf: dict[int, str] = {}
+
+    for bucket in ("vehicles", "helicopters"):
+        for row in actors.get(bucket) or []:
+            ag = jint(row.get("actor_guid"))
+            ch = jint(row.get("channel_index"))
+            cls = str(row.get("class_name") or "")
+            if ag is None or ch is None:
+                continue
+            if is_chassis_leaf(cls) or any(
+                k in cls.lower() for k in _VEH_KEYS if " " not in k
+            ):
+                if "destroy" in cls.lower() or "ammocook" in cls.lower():
+                    continue
+                channel_veh[ch] = ag
+                if is_chassis_leaf(cls) or cls.startswith("BP_"):
+                    class_of.setdefault(ag, cls)
 
     n = 0
     with SQRJ.open("rb") as fh:
@@ -544,6 +668,30 @@ def main() -> None:
                 arr = health[actor]
                 if not arr or abs(arr[-1]["hp"] - hp) >= 0.5 or t - arr[-1]["t"] > 5000:
                     arr.append({"t": t, "hp": round1(hp)})
+
+            # Per-module HP (wheels / tracks / ammo / engine).
+            if pn == "Health" and sub is not None and (
+                leaf in COMP_HEALTH_LEAVES or sub in comp_meta
+            ):
+                hp = num(dec.get("float32"))
+                if hp is not None:
+                    arr = comp_health[sub]
+                    if (
+                        not arr
+                        or abs(arr[-1]["hp"] - hp) >= 0.5
+                        or t - arr[-1]["t"] > 5000
+                    ):
+                        arr.append({"t": t, "hp": round1(hp)})
+                    if ch is not None:
+                        comp_channel[sub] = ch
+                    if sub not in comp_meta:
+                        comp_meta[sub] = {
+                            "path_hint": None,
+                            "class_name": leaf or None,
+                            "owner": None,
+                        }
+                    elif not comp_meta[sub].get("class_name") and leaf:
+                        comp_meta[sub]["class_name"] = leaf
 
             # Seat discovery via SeatAttachSocket or AttachSocketName
             if pn in ("SeatAttachSocket", "AttachSocketName") and sub is not None:
@@ -695,10 +843,87 @@ def main() -> None:
                 "samples": samp,
                 "health": hp,
                 "seats": seats_out,
+                "components": [],
                 "t0": samp[0]["t"],
                 "t1": t1,
             }
         )
+
+    # Attach module HP timelines onto chassis (owner → channel → ±2 channel).
+    veh_by_guid = {
+        int(v["actor_guid"]): v
+        for v in vehicles
+        if v.get("actor_guid") is not None
+    }
+    for sub, meta in comp_meta.items():
+        hp_arr = list(comp_health.get(sub) or [])
+        owner = meta.get("owner")
+        # Skip orphans with neither HP samples nor a chassis owner.
+        if not hp_arr and owner not in veh_by_guid:
+            continue
+        veh = veh_by_guid.get(owner) if owner is not None else None
+        if veh is None:
+            ch = comp_channel.get(sub)
+            if ch is not None:
+                linked = _nearest_channel_veh(channel_veh, ch, max_dist=2)
+                if linked is not None:
+                    veh = veh_by_guid.get(linked)
+        if veh is None:
+            continue
+        slot, idx, label = classify_comp_slot(
+            meta.get("path_hint"), meta.get("class_name")
+        )
+        if slot == "other" and not hp_arr:
+            continue
+        max_hp = None
+        for row in hp_arr:
+            hpv = float(row["hp"])
+            if hpv > 0:
+                max_hp = hpv if max_hp is None else max(max_hp, hpv)
+        # Defaults when demorec only replicates the destroy frame (0 HP).
+        if max_hp is None or max_hp <= 0:
+            if slot in ("trackL", "trackR"):
+                max_hp = 600.0
+            elif slot == "ammo":
+                max_hp = 2000.0
+            elif slot == "engine":
+                max_hp = 1000.0
+            elif slot in ("wheelL", "wheelR"):
+                max_hp = 300.0
+            else:
+                max_hp = 100.0
+        # Seed full HP at hull spawn if first sample is already damaged/late.
+        t0 = int(veh.get("t0") or 0)
+        if hp_arr:
+            if int(hp_arr[0]["t"]) > t0 + 2000 and float(hp_arr[0]["hp"]) < max_hp:
+                hp_arr = [{"t": t0, "hp": round1(max_hp)}] + hp_arr
+            elif int(hp_arr[0]["t"]) > t0 + 2000:
+                hp_arr = [{"t": t0, "hp": round1(float(hp_arr[0]["hp"]))}] + hp_arr
+        else:
+            hp_arr = [{"t": t0, "hp": round1(max_hp)}]
+        veh.setdefault("components", []).append(
+            {
+                "id": f"c{sub}",
+                "name": meta.get("path_hint") or label,
+                "class_name": meta.get("class_name"),
+                "slot": slot,
+                "idx": idx,
+                "label": label,
+                "max_hp": round1(max_hp),
+                "health": hp_arr,
+            }
+        )
+
+    for veh in vehicles:
+        comps = veh.get("components") or []
+        comps.sort(
+            key=lambda c: (
+                str(c.get("slot") or ""),
+                int(c.get("idx") or 0),
+                str(c.get("label") or ""),
+            )
+        )
+        veh["components"] = comps
 
     player_samples = _load_player_samples()
     vehicles.extend(static_spawns(vehicles))

@@ -7,6 +7,7 @@ import type {
   ReplayPlayer,
   ReplayStatus,
   ReplayVehicle,
+  ReplayVehicleComponent,
   ReplayWorldObj,
 } from "@/lib/replayTypes";
 import { formatDuration, formatRecordedAt } from "@/lib/replayFormat";
@@ -387,6 +388,293 @@ function vehicleRespawnMs(className?: string | null): number {
   return 180_000;
 }
 
+function moduleHpAt(
+  c: ReplayVehicleComponent,
+  t: number
+): { hp: number; max: number; pct: number } {
+  const max = Math.max(1, c.max_hp || 100);
+  const row = valueAt(c.health, t);
+  const hp = row?.hp != null ? Math.max(0, row.hp) : max;
+  const pct = Math.max(0, Math.min(100, (hp / max) * 100));
+  return { hp, max, pct };
+}
+
+function moduleFillColor(pct: number, known: boolean): string {
+  if (!known) return "rgba(148, 163, 184, 0.35)";
+  if (pct <= 0) return "rgba(185, 28, 28, 0.92)";
+  if (pct < 25) return "rgba(239, 68, 68, 0.88)";
+  if (pct < 55) return "rgba(245, 158, 11, 0.85)";
+  if (pct < 85) return "rgba(132, 204, 22, 0.75)";
+  return "rgba(34, 197, 94, 0.78)";
+}
+
+type ModuleLive = {
+  id: string;
+  slot: string;
+  idx: number;
+  label: string;
+  pct: number;
+  hp: number;
+  max: number;
+  known: boolean;
+};
+
+function liveModulesAt(vt: ReplayVehicle, t: number): ModuleLive[] {
+  const out: ModuleLive[] = [];
+  for (const c of vt.components || []) {
+    const slot = (c.slot || "other").trim() || "other";
+    const { hp, max, pct } = moduleHpAt(c, t);
+    const known = (c.health || []).length > 0;
+    out.push({
+      id: c.id,
+      slot,
+      idx: c.idx ?? 0,
+      label: (c.label || c.name || slot).trim(),
+      pct: known ? pct : -1,
+      hp,
+      max,
+      known,
+    });
+  }
+  out.sort(
+    (a, b) =>
+      a.slot.localeCompare(b.slot) || a.idx - b.idx || a.label.localeCompare(b.label)
+  );
+  return out;
+}
+
+function VehicleModulesSchematic({
+  vt,
+  t,
+}: {
+  vt: ReplayVehicle;
+  t: number;
+}) {
+  const mods = liveModulesAt(vt, t);
+  const bySlot = (slot: string) => mods.filter((m) => m.slot === slot);
+  const one = (slot: string) => bySlot(slot)[0] || null;
+  const kind = vehicleKind(vt.class_name);
+  const isHeli = kind === "heli";
+  const tracked =
+    kind === "tank" || kind === "ifv" || bySlot("trackL").length + bySlot("trackR").length > 0;
+  const wheelsL = bySlot("wheelL");
+  const wheelsR = bySlot("wheelR");
+  const trackL = one("trackL");
+  const trackR = one("trackR");
+  const engine = one("engine");
+  const ammo = one("ammo");
+  const turret = one("turret");
+  const rotorMain = one("rotorMain");
+  const rotorTail = one("rotorTail");
+  const hullHp = valueAt(vt.health, t)?.hp;
+  const hullMax = (() => {
+    let m = 0;
+    for (const row of vt.health || []) {
+      if (row.hp > m) m = row.hp;
+    }
+    return m > 0 ? m : null;
+  })();
+  const hullPct =
+    hullHp != null && hullMax
+      ? Math.max(0, Math.min(100, (hullHp / hullMax) * 100))
+      : hullHp != null
+        ? hullHp <= 0
+          ? 0
+          : 100
+        : null;
+
+  const chip = (m: ModuleLive | null, fallback: string) => {
+    if (!m) {
+      return (
+        <div className="replay-mod-chip is-unknown" title="Нет данных в демо">
+          <span className="nm">{fallback}</span>
+          <span className="pc">—</span>
+        </div>
+      );
+    }
+    const pctLabel = m.known ? `${Math.round(m.pct)}%` : "—";
+    return (
+      <div
+        className={`replay-mod-chip${m.known && m.pct <= 0 ? " is-dead" : ""}`}
+        style={{
+          background: moduleFillColor(m.known ? m.pct : -1, m.known),
+        }}
+        title={`${m.label}: ${m.known ? `${Math.round(m.hp)}/${Math.round(m.max)}` : "нет HP в демо"}`}
+      >
+        <span className="nm">{m.label}</span>
+        <span className="pc">{pctLabel}</span>
+      </div>
+    );
+  };
+
+  return (
+    <div className="replay-mod-schematic">
+      <svg viewBox="0 0 280 360" className="replay-mod-svg" aria-hidden>
+        {/* Hull */}
+        <rect
+          x="70"
+          y="70"
+          width="140"
+          height={isHeli ? 160 : 220}
+          rx="18"
+          fill={
+            hullPct == null
+              ? "rgba(100,116,139,0.35)"
+              : moduleFillColor(hullPct, true)
+          }
+          stroke="rgba(226,232,240,0.55)"
+          strokeWidth="2"
+        />
+        <text x="140" y="185" textAnchor="middle" className="replay-mod-svg-lab">
+          Корпус
+          {hullPct != null ? ` ${Math.round(hullPct)}%` : ""}
+        </text>
+
+        {isHeli ? (
+          <>
+            <ellipse
+              cx="140"
+              cy="55"
+              rx="70"
+              ry="18"
+              fill={moduleFillColor(rotorMain?.known ? rotorMain.pct : -1, !!rotorMain?.known)}
+              stroke="rgba(226,232,240,0.5)"
+            />
+            <rect
+              x="200"
+              y="120"
+              width="60"
+              height="14"
+              rx="4"
+              fill={moduleFillColor(rotorTail?.known ? rotorTail.pct : -1, !!rotorTail?.known)}
+              stroke="rgba(226,232,240,0.5)"
+            />
+          </>
+        ) : (
+          <>
+            {/* Turret */}
+            <circle
+              cx="140"
+              cy="120"
+              r="36"
+              fill={moduleFillColor(turret?.known ? turret.pct : -1, !!turret?.known)}
+              stroke="rgba(226,232,240,0.55)"
+              strokeWidth="2"
+            />
+            <line
+              x1="140"
+              y1="120"
+              x2="140"
+              y2="55"
+              stroke="rgba(226,232,240,0.7)"
+              strokeWidth="6"
+              strokeLinecap="round"
+            />
+            {/* Tracks / wheels */}
+            {tracked ? (
+              <>
+                <rect
+                  x="28"
+                  y="90"
+                  width="28"
+                  height="180"
+                  rx="10"
+                  fill={moduleFillColor(trackL?.known ? trackL.pct : -1, !!trackL?.known)}
+                  stroke="rgba(226,232,240,0.45)"
+                />
+                <rect
+                  x="224"
+                  y="90"
+                  width="28"
+                  height="180"
+                  rx="10"
+                  fill={moduleFillColor(trackR?.known ? trackR.pct : -1, !!trackR?.known)}
+                  stroke="rgba(226,232,240,0.45)"
+                />
+              </>
+            ) : (
+              <>
+                {(wheelsL.length ? wheelsL : [null, null, null, null]).map((w, i) => (
+                  <circle
+                    key={`L${i}`}
+                    cx="42"
+                    cy={100 + i * 48}
+                    r="16"
+                    fill={moduleFillColor(w?.known ? w.pct : -1, !!w?.known)}
+                    stroke="rgba(226,232,240,0.45)"
+                  />
+                ))}
+                {(wheelsR.length ? wheelsR : [null, null, null, null]).map((w, i) => (
+                  <circle
+                    key={`R${i}`}
+                    cx="238"
+                    cy={100 + i * 48}
+                    r="16"
+                    fill={moduleFillColor(w?.known ? w.pct : -1, !!w?.known)}
+                    stroke="rgba(226,232,240,0.45)"
+                  />
+                ))}
+              </>
+            )}
+            {/* Engine rear */}
+            <rect
+              x="95"
+              y="255"
+              width="90"
+              height="28"
+              rx="6"
+              fill={moduleFillColor(engine?.known ? engine.pct : -1, !!engine?.known)}
+              stroke="rgba(226,232,240,0.5)"
+            />
+            {/* Ammo */}
+            <rect
+              x="110"
+              y="175"
+              width="60"
+              height="36"
+              rx="6"
+              fill={moduleFillColor(ammo?.known ? ammo.pct : -1, !!ammo?.known)}
+              stroke="rgba(226,232,240,0.5)"
+            />
+          </>
+        )}
+      </svg>
+
+      <div className="replay-mod-list">
+        {tracked ? (
+          <>
+            {chip(trackL, "Левая гусеница")}
+            {chip(trackR, "Правая гусеница")}
+          </>
+        ) : (
+          <>
+            {[...wheelsL, ...wheelsR].map((w) => chip(w, w.label))}
+            {!wheelsL.length && !wheelsR.length && chip(null, "Колёса")}
+          </>
+        )}
+        {chip(engine, "Двигатель")}
+        {chip(ammo, "Боеукладка")}
+        {chip(turret, "Башня")}
+        {isHeli && (
+          <>
+            {chip(rotorMain, "Несущий винт")}
+            {chip(rotorTail, "Хвостовой винт")}
+          </>
+        )}
+        {mods
+          .filter((m) => m.slot === "other")
+          .map((m) => (
+            <div key={m.id}>{chip(m, m.label)}</div>
+          ))}
+      </div>
+      <p className="replay-muted replay-rail-hint">
+        Зелёный → жёлтый → красный по % HP модуля. Серое = модуль не пришёл в
+        демо (часто башня). 0% = выбит.
+      </p>
+    </div>
+  );
+}
+
 function drawLookCone(
   ctx: CanvasRenderingContext2D,
   mx: number,
@@ -765,6 +1053,10 @@ export function ReplayViewer({ data }: Props) {
   /** Vehicle spawn board: pick team → list hulls + respawn ETA. */
   const [vicBoardOpen, setVicBoardOpen] = useState(false);
   const [vicBoardTeam, setVicBoardTeam] = useState<1 | 2 | null>(null);
+  const [vicModulesOpen, setVicModulesOpen] = useState(false);
+  useEffect(() => {
+    if (!selectedVehicle) setVicModulesOpen(false);
+  }, [selectedVehicle]);
   const [selectedCap, setSelectedCap] = useState<string | null>(null);
   const [showDead, setShowDead] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -2587,7 +2879,10 @@ export function ReplayViewer({ data }: Props) {
                 <button
                   type="button"
                   className="replay-cap-panel-close"
-                  onClick={() => setSelectedVehicle(null)}
+                  onClick={() => {
+                    setSelectedVehicle(null);
+                    setVicModulesOpen(false);
+                  }}
                 >
                   ×
                 </button>
@@ -2612,6 +2907,19 @@ export function ReplayViewer({ data }: Props) {
                     : "—"}
                 </span>
               </div>
+              <div className="replay-cap-panel-row">
+                <span>Модули</span>
+                <button
+                  type="button"
+                  className="replay-btn"
+                  onClick={() => setVicModulesOpen(true)}
+                >
+                  Схема
+                  {(selectedVeh.components || []).length
+                    ? ` · ${selectedVeh.components!.length}`
+                    : ""}
+                </button>
+              </div>
               {(selectedVeh.seats || []).length ? (
                 (selectedVeh.seats || []).map((seat) => (
                   <div key={seat.id} className="replay-cap-panel-row">
@@ -2625,6 +2933,30 @@ export function ReplayViewer({ data }: Props) {
                   <span>пусто</span>
                 </div>
               )}
+            </div>
+          )}
+          {selectedVeh && vicModulesOpen && (
+            <div
+              className="replay-mod-modal"
+              role="dialog"
+              aria-label="Модули техники"
+            >
+              <div className="replay-mod-modal-card">
+                <div className="replay-cap-panel-head">
+                  <strong>
+                    Модули · {vehicleTypeRu(selectedVeh.class_name)}
+                    {selectedVeh.label ? ` · ${selectedVeh.label}` : ""}
+                  </strong>
+                  <button
+                    type="button"
+                    className="replay-cap-panel-close"
+                    onClick={() => setVicModulesOpen(false)}
+                  >
+                    ×
+                  </button>
+                </div>
+                <VehicleModulesSchematic vt={selectedVeh} t={t} />
+              </div>
             </div>
           )}
           {selectedAmmo && (
