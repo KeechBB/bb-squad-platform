@@ -5,9 +5,10 @@
  * Серверы в зачёт: PB1 / PB2 / TR1–TR5. Матч ≥80% времени.
  * После 25 — бесконечные уровни (повтор BBC).
  *
- * Награды (цикл с ур. 2):
- *   2 → 10 000 BBC · 3 → 1 000 B$ · 4 → нашивка · 5 → случайный фон
- *   … до 24; ур. 1 — пусто; ур. 25 — статуэтка на полку.
+ * Награды:
+ *   1 → 5 000 B$ (регистрация на сайте)
+ *   цикл с ур. 2: BBC 10 000 → B$ 1 000 → нашивка → случайный фон … до 24
+ *   ур. 25 — статуэтка на полку.
  */
 
 import type { BpLevel, BpReward } from "@/lib/battlePass";
@@ -26,6 +27,8 @@ export const BP_S3_XP = {
 
 export const BP_S3_BBC_AMOUNT = 10_000;
 export const BP_S3_BD_AMOUNT = 1_000;
+/** Ур. 1 — за регистрацию на сайте. */
+export const BP_S3_L1_BD_AMOUNT = 5_000;
 
 /** Нашивки на уровнях 4 / 8 / 12 / 16 / 20 / 24. */
 const S3_PATCHES: Array<{
@@ -95,10 +98,10 @@ export const BP_S3_LEVELS: BpLevel[] = [
   {
     level: 1,
     title: "Калитка смены",
-    task: "Сыграть 1 матч",
-    hint: "Зачёт при ≥80% времени в игре · SEED не считается",
+    task: "Пройти регистрацию на сайте",
+    hint: "Уже зарегистрирован — сразу ур. 2 · награда: 5 000 B$",
     target: 1,
-    unit: "матч",
+    unit: "регистрация",
   },
   {
     level: 2,
@@ -317,7 +320,19 @@ export const BP_S3_TROPHY_IMG =
   "/bp-ny/ny3-trophy-tree-podium-cutout.png?v=1";
 
 function buildS3Rewards(): BpReward[] {
-  const out: BpReward[] = [];
+  const out: BpReward[] = [
+    {
+      level: 1,
+      id: "ny3-bd-l1",
+      name: `${BP_S3_L1_BD_AMOUNT.toLocaleString("ru-RU")} B$`,
+      short: "B$",
+      kind: "bd",
+      amount: BP_S3_L1_BD_AMOUNT,
+      preview: `Черничные доллары на личный баланс · ${BP_S3_L1_BD_AMOUNT.toLocaleString("ru-RU")} B$`,
+      hover: `${BP_S3_L1_BD_AMOUNT.toLocaleString("ru-RU")} B$ · ур. 1 · регистрация на сайте`,
+      image: BD_IMG,
+    },
+  ];
   for (let level = 2; level <= 24; level++) {
     const slot = ((level - 2) % 4) + 1; // 1=BBC, 2=BD, 3=patch, 4=bg
     if (slot === 1) {

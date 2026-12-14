@@ -23,13 +23,28 @@ export function buildS3LevelFaq(
     progressTarget: number;
   }
 ): S3LevelFaq {
-  // Ур. 1 — пустой вход: без FAQ и без правого превью.
+  // Ур. 1 — регистрация на сайте (уже зареган → сразу ур. 2).
   if (level.level === 1) {
+    const statusLine =
+      opts.status === "current"
+        ? "Сейчас это твой активный уровень."
+        : opts.status === "done"
+          ? "Уровень уже закрыт."
+          : "Уровень ещё закрыт.";
     return {
-      title: "",
-      bullets: [],
-      howTitle: "",
-      how: [],
+      title: `Уровень ${level.level} · ${level.title}`,
+      bullets: [
+        `Задание: ${level.task}`,
+        statusLine,
+        reward
+          ? `Награда: ${reward.amount?.toLocaleString("ru-RU") ?? "5 000"} B$ на личный баланс.`
+          : "Награда: 5 000 B$ на личный баланс.",
+      ],
+      howTitle: "Как считается",
+      how: [
+        "Заполни анкету профиля (регистрация на сайте).",
+        "Уже зарегистрирован — уровень закрывается сразу, открывается ур. 2.",
+      ],
     };
   }
 

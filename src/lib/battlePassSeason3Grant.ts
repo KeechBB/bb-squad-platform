@@ -80,7 +80,6 @@ export async function grantS3LevelReward(opts: {
 }): Promise<S3GrantResult> {
   const reward = rewardAt(opts.level);
   if (!reward) {
-    if (opts.level === 1) return { ok: true, kind: "empty" };
     return { ok: false, error: "no_reward" };
   }
   if (reward.kind === "bbc") {

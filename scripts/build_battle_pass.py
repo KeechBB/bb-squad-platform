@@ -290,18 +290,21 @@ def is_winter_forest_map(map_name: str) -> bool:
 
 
 def empty_player(reg: dict) -> dict:
+    """Registered site users start at L2 — L1 is registration itself."""
     return {
         "nick": reg["nick"],
         "steamId": reg.get("steamId"),
         "avatarUrl": reg.get("avatarUrl"),
         "name": reg.get("name") or "",
-        "currentLevel": 1,
+        "currentLevel": 2,
         "current": 0,
-        "target": LEVEL_TARGETS[1],
+        "target": LEVEL_TARGETS[2],
         "streak": 0,
         "window": [],
         "finished": False,
         "updatedAt": _utc_now(),
+        # L1 completed by being in the registered roster.
+        "l1RegistrationDone": True,
     }
 
 
@@ -778,6 +781,35 @@ def advance_level(p: dict) -> None:
         p["finished"] = True
 
 
+def auto_complete_l1_registration(state: dict) -> int:
+    """Anyone already on the registered roster closes L1 → L2.
+
+    L1 = «пройти регистрацию на сайте». BP players are only registered users,
+    so anyone still sitting on L1 advances immediately.
+    """
+    n = 0
+    for p in (state.get("players") or {}).values():
+        if not isinstance(p, dict) or p.get("finished"):
+            continue
+        lvl = int(p.get("currentLevel") or 1)
+        if lvl != 1:
+            # Already past L1 (e.g. via old «play 1 match») — still mark done.
+            p["l1RegistrationDone"] = True
+            continue
+        p["current"] = LEVEL_TARGETS[1]
+        p["target"] = LEVEL_TARGETS[1]
+        p["l1RegistrationDone"] = True
+        advance_level(p)
+        p["updatedAt"] = _utc_now()
+        n += 1
+    return n
+
+
+S3_L1_BD_AMOUNT = 5_000
+S3_L1_REWARD_KIND = "bp_s3_l1"
+S3_L1_REWARD_REF = "ny3-bd-l1"
+
+
 def apply_level(p: dict, st: dict) -> bool:
     """Apply one match to current S3 level. Returns True if level completed."""
     lvl = int(p["currentLevel"])
@@ -801,9 +833,8 @@ def apply_level(p: dict, st: dict) -> bool:
     done = False
 
     if lvl == 1:
-        if played_ok:
-            p["current"] = 1
-            done = True
+        # L1 = site registration — never from a match. Auto-complete in finalize.
+        return False
     elif lvl == 2:
         tgt = LEVEL_TARGETS[2]
         p["current"] = max(int(p.get("current") or 0), min(tgt, noks))
@@ -1310,14 +1341,141 @@ def persist_s2_rewards(state: dict) -> None:
         print(f"BP S2 rewards skip ({exc})", flush=True)
 
 
+def persist_s3_l1_bd(state: dict) -> None:
+    """Grant 5 000 B$ once for completing L1 (registration). Idempotent via kind+ref."""
+    db = (os.environ.get("DATABASE_URL") or "").strip().strip("'").strip('"')
+    if not db:
+        env_path = ROOT / ".env"
+        if env_path.is_file():
+            for line in env_path.read_text(encoding="utf-8").splitlines():
+                if line.startswith("DATABASE_URL="):
+                    db = line.split("=", 1)[1].strip().strip("'").strip('"')
+                    break
+    if not db:
+        print("BP S3 L1: no DATABASE_URL — skip BD grant", flush=True)
+        return
+    connect = None
+    try:
+        import psycopg2
+
+        connect = psycopg2.connect
+    except ImportError:
+        try:
+            import psycopg
+
+            connect = psycopg.connect
+        except ImportError:
+            print("BP S3 L1: no psycopg — skip BD grant", flush=True)
+            return
+
+    steams: list[str] = []
+    nicks: list[str] = []
+    for p in (state.get("players") or {}).values():
+        if not isinstance(p, dict):
+            continue
+        lvl = MAX_LEVEL if p.get("finished") else int(p.get("currentLevel") or 1)
+        # L1 done ⇒ currentLevel ≥ 2 (or finished).
+        if lvl < 2 and not p.get("l1RegistrationDone"):
+            continue
+        steam = str(p.get("steamId") or "").strip()
+        nick = str(p.get("nick") or "").strip()
+        if steam:
+            steams.append(steam)
+        elif nick:
+            nicks.append(nick.casefold())
+    if not steams and not nicks:
+        print("BP S3 L1: nobody eligible for BD grant", flush=True)
+        return
+
+    try:
+        conn = connect(_psycopg_dsn(db))
+        cur = conn.cursor()
+        conds = []
+        params: list = []
+        if steams:
+            conds.append('"steamId" = ANY(%s)')
+            params.append(steams)
+        if nicks:
+            conds.append("lower(nick) = ANY(%s)")
+            params.append(nicks)
+        if not conds:
+            print("BP S3 L1: nobody eligible for BD grant", flush=True)
+            cur.close()
+            conn.close()
+            return
+        params.extend([S3_L1_REWARD_KIND, S3_L1_REWARD_REF])
+        cur.execute(
+            f"""
+            SELECT id, coalesce("blueberryBalance", 0) AS bal
+            FROM "User"
+            WHERE "profileComplete" = true
+              AND ({" OR ".join(conds)})
+              AND NOT EXISTS (
+                SELECT 1 FROM "PersonalBdTx" t
+                WHERE t."userId" = "User".id
+                  AND t.kind = %s
+                  AND t.ref = %s
+              )
+            """,
+            params,
+        )
+        rows = cur.fetchall()
+        granted = 0
+        for row in rows:
+            if isinstance(row, dict):
+                uid, bal = row["id"], int(row["bal"] or 0)
+            else:
+                uid, bal = row[0], int(row[1] or 0)
+            next_bal = bal + S3_L1_BD_AMOUNT
+            cur.execute(
+                """
+                UPDATE "User"
+                SET "blueberryBalance" = %s
+                WHERE id = %s
+                """,
+                (next_bal, uid),
+            )
+            cur.execute(
+                """
+                INSERT INTO "PersonalBdTx"(
+                  id, "userId", delta, "balanceAfter", kind, ref, note, "createdAt"
+                )
+                VALUES (
+                  md5(random()::text || clock_timestamp()::text),
+                  %s, %s, %s, %s, %s, %s, NOW()
+                )
+                ON CONFLICT ("userId", kind, ref) DO NOTHING
+                """,
+                (
+                    uid,
+                    S3_L1_BD_AMOUNT,
+                    next_bal,
+                    S3_L1_REWARD_KIND,
+                    S3_L1_REWARD_REF,
+                    f"BP S3 · ур.1 · регистрация · +{S3_L1_BD_AMOUNT} B$",
+                ),
+            )
+            if cur.rowcount:
+                granted += 1
+        conn.commit()
+        cur.close()
+        conn.close()
+        print(
+            f"BP S3 L1: granted {S3_L1_BD_AMOUNT} B$ to {granted} accounts "
+            f"(eligible scanned {len(rows)})",
+            flush=True,
+        )
+    except Exception as exc:
+        print(f"BP S3 L1 rewards skip ({exc})", flush=True)
+
+
 def persist_season_rewards(state: dict) -> None:
     sid = str(state.get("seasonId") or SEASON_ID)
     if sid.startswith("hw2"):
         persist_s2_rewards(state)
         return
     if sid.startswith("ny3"):
-        # S3 grants (BBC/B$/patches/bgs) — отдельный проход; пока не блокируем скоринг.
-        print(f"BP S3: rewards pass deferred for {sid!r}", flush=True)
+        persist_s3_l1_bd(state)
         return
     print(f"BP: skip rewards for season {sid!r}", flush=True)
 
@@ -1325,6 +1483,9 @@ def persist_season_rewards(state: dict) -> None:
 def finalize(state: dict, registered: dict[str, dict] | None = None) -> dict:
     if registered is not None:
         ensure_all_registered(state, registered)
+    l1 = auto_complete_l1_registration(state)
+    if l1:
+        print(f"BP: auto-completed L1 registration for {l1} players", flush=True)
     n = reconcile_level_targets(state)
     if n:
         print(f"BP: reconciled targets, advanced={n}", flush=True)
