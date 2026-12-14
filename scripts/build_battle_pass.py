@@ -29,12 +29,12 @@ from pathlib import Path
 
 # S1 ends 31.10.2026 23:59:59 Moscow — archive only.
 # S2 Halloween: 04.11.2026 — 30.11.2026 (archived).
-# S3 New Year: 14.12.2026 17:00 — 10.01.2027.
+# S3 New Year: 14.12.2026 17:55 — 10.01.2027 (wipe+reopen 17:55 MSK).
 MSK = timezone(timedelta(hours=3))
 S1_END = datetime(2026, 10, 31, 23, 59, 59, tzinfo=MSK)
 S2_START = datetime(2026, 11, 4, 0, 0, 0, tzinfo=MSK)
 S2_END = datetime(2026, 11, 30, 23, 59, 59, tzinfo=MSK)
-S3_START = datetime(2026, 12, 14, 17, 0, 0, tzinfo=MSK)
+S3_START = datetime(2026, 12, 14, 17, 55, 0, tzinfo=MSK)
 S3_END = datetime(2027, 1, 10, 23, 59, 59, tzinfo=MSK)
 
 HERE = Path(__file__).resolve().parent
