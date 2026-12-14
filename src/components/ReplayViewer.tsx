@@ -48,18 +48,47 @@ function rallyNextWaveMs(t0: number, t: number): number {
   return mod === 0 && age > 0 ? RALLY_WAVE_MS : RALLY_WAVE_MS - mod;
 }
 
-/** Team 1 red / Team 2 blue. Infer from role prefix when engine team_id is wrong. */
+/** Team 1 red / Team 2 blue. Prefer role/faction prefix when engine team_id is collapsed. */
 function resolvePlayerTeamId(pl?: ReplayPlayer | null): number | null {
   if (!pl) return null;
-  const role = (pl.role || "").trim();
-  const pref = role.split("_")[0]?.toUpperCase() || "";
-  // This Narva train: RGF = team 1, BAF = team 2 (teams meta id 0/1 flipped in raw)
-  if (pref === "RGF" || pref === "RUS" || pref === "VDV" || pref === "MEA") return 1;
-  if (pref === "BAF" || pref === "USA" || pref === "USMC" || pref === "ADF" || pref === "CAF")
-    return 2;
-  if (pl.team_id === 1 || pl.team_id === 2) return pl.team_id;
-  if (pl.team_id === 0) return 1;
-  return pl.team_id ?? null;
+  const rolePref = ((pl.role || "").split("_")[0] || "").toUpperCase();
+  const fac = (pl.faction || "").trim().toUpperCase();
+  const fromTag = (s: string): number | null => {
+    if (!s) return null;
+    // Team 1 (red)
+    if (
+      s === "RGF" ||
+      s === "RUS" ||
+      s === "VDV" ||
+      s === "MEA" ||
+      s === "IMF" ||
+      s === "CRF"
+    )
+      return 1;
+    // Team 2 (blue)
+    if (
+      s === "BAF" ||
+      s === "USA" ||
+      s === "USMC" ||
+      s === "ADF" ||
+      s === "CAF" ||
+      s === "PLA" ||
+      s === "WPMC" ||
+      s === "TLF" ||
+      s === "INS"
+    )
+      return 2;
+    return null;
+  };
+  return (
+    fromTag(rolePref) ??
+    fromTag(fac) ??
+    (pl.team_id === 1 || pl.team_id === 2
+      ? pl.team_id
+      : pl.team_id === 0
+        ? 1
+        : (pl.team_id ?? null))
+  );
 }
 
 function resolveWorldTeamId(
