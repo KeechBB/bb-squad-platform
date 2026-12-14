@@ -51,7 +51,7 @@ export default async function BattlePassPage() {
       statusNote={
         scoringEnabled
           ? battlePassStatusNote(state)
-          : "Подсчёт запускается — сетка уже живая. Зачёт: PB1 и PB2 (≥80% матча)."
+          : "Подсчёт запускается — сетка уже живая. Зачёт живой: PB1 и PB2 (≥80% матча)."
       }
       scoringEnabled={scoringEnabled}
       layout="season2"

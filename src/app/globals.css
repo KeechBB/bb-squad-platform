@@ -23558,6 +23558,15 @@ body:has(.replay-page-stage) {
   display: flex;
   flex-direction: column;
 }
+.bp-page.bp-s2.is-ny3 .bp-s2-faq.is-empty {
+  border: 1px dashed rgba(148, 163, 184, 0.28);
+  background: rgba(8, 10, 14, 0.72);
+  padding: 0;
+}
+.bp-page.bp-s2.is-ny3 .bp-s2-faq-empty {
+  flex: 1 1 auto;
+  min-height: 160px;
+}
 .bp-page.bp-s2.is-ny3 .bp-s2-faq-sheet {
   flex: 1 1 auto;
   min-height: 0;

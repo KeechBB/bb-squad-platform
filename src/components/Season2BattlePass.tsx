@@ -456,7 +456,7 @@ export function Season2BattlePass({
 
         {/* 5+6 — низ: FAQ (S3) / 5 кругов (S2) | превью награды */}
         <div className="bp-s2-bottom">
-          {isNy3 && faq ? (
+          {isNy3 && faq && (faq.bullets.length > 0 || faq.how.length > 0) ? (
             <section className="bp-s2-faq" aria-label="FAQ уровня">
               <article className="bp-s2-faq-sheet">
                 <h3 className="bp-s2-faq-title">{faq.title}</h3>
@@ -472,6 +472,10 @@ export function Season2BattlePass({
                   ))}
                 </ul>
               </article>
+            </section>
+          ) : isNy3 ? (
+            <section className="bp-s2-faq is-empty" aria-hidden>
+              <div className="bp-s2-faq-empty" />
             </section>
           ) : (
             <section className="bp-s2-milestones" aria-label="Награды сезона">
@@ -571,9 +575,7 @@ export function Season2BattlePass({
               // eslint-disable-next-line @next/next/no-img-element
               <img className="bp-s2-side-idle" src={idleArt} alt="" />
             ) : (
-              <div className="bp-s2-side-empty" aria-hidden>
-                <p>На этом уровне награды нет</p>
-              </div>
+              <div className="bp-s2-side-empty" aria-hidden />
             )}
           </aside>
         </div>

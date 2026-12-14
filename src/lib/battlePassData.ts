@@ -392,7 +392,7 @@ export function battlePassLeaderboardTop50(
 export function battlePassStatusNote(state: BpSeasonState | null): string {
   const base = "Участвуют только пользователи, прошедшие регистрацию.";
   if (isBattlePassSeason3State(state)) {
-    return `${base} Зачёт сейчас: PB1 и PB2 (≥80% матча, без SEED).`;
+    return `${base} Зачёт живой: PB1 и PB2 (≥80% матча, без SEED). TR1–TR5 — в продукте, feed подключаем отдельно.`;
   }
   if (isBattlePassSeason2State(state)) {
     return base;
