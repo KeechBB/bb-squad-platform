@@ -10259,7 +10259,7 @@ body:has(.home-page) {
   }
 }
 
-/* NY BP announce — полупрозрачное стекло + frost-текстура */
+/* NY BP announce — только frost-баннер (без второго «стеклянного» фона) */
 .home-bp-ny {
   flex: 0 0 auto;
   position: relative;
@@ -10274,21 +10274,11 @@ body:has(.home-page) {
   margin-top: 10px;
   padding: 0;
   border-radius: 14px;
-  border: 1px solid rgba(186, 230, 253, 0.38);
-  background:
-    radial-gradient(ellipse 80% 120% at 0% 50%, rgba(34, 197, 94, 0.12), transparent 55%),
-    linear-gradient(
-      115deg,
-      rgba(8, 14, 18, 0.82) 0%,
-      rgba(12, 22, 28, 0.72) 55%,
-      rgba(8, 12, 16, 0.78) 100%
-    );
-  backdrop-filter: blur(14px) saturate(1.12);
-  -webkit-backdrop-filter: blur(14px) saturate(1.12);
+  border: 1px solid rgba(186, 230, 253, 0.35);
+  background: transparent;
   box-shadow:
     0 0 0 1px rgba(255, 255, 255, 0.06),
-    0 12px 28px rgba(0, 0, 0, 0.38),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    0 12px 28px rgba(0, 0, 0, 0.38);
   text-decoration: none;
   color: #0f172a;
   transition:
@@ -10300,8 +10290,7 @@ body:has(.home-page) {
   border-color: rgba(253, 224, 71, 0.55);
   box-shadow:
     0 0 0 1px rgba(250, 204, 21, 0.18),
-    0 16px 34px rgba(0, 0, 0, 0.45),
-    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    0 16px 34px rgba(0, 0, 0, 0.45);
   transform: translateY(-1px);
 }
 .home-bp-ny:focus-visible {
@@ -10317,13 +10306,11 @@ body:has(.home-page) {
   object-fit: cover;
   object-position: center;
   display: block;
-  opacity: 0.48;
   transform: scale(1.02);
-  transition: transform 0.35s ease, opacity 0.2s ease;
+  transition: transform 0.35s ease;
 }
 .home-bp-ny:hover .home-bp-ny-bg {
   transform: scale(1.05);
-  opacity: 0.55;
 }
 .home-bp-ny-veil {
   position: absolute;
@@ -10333,8 +10320,8 @@ body:has(.home-page) {
   background:
     linear-gradient(
       90deg,
-      rgba(8, 14, 22, 0.42) 0%,
-      rgba(8, 14, 22, 0.22) 42%,
+      rgba(8, 14, 22, 0.55) 0%,
+      rgba(8, 14, 22, 0.28) 42%,
       rgba(8, 14, 22, 0.08) 68%,
       transparent 100%
     );
@@ -10348,13 +10335,13 @@ body:has(.home-page) {
   max-width: 62%;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   justify-content: center;
-  padding: 14px 16px 14px 18px;
+  padding: 10px 12px 10px 14px;
 }
 .home-bp-ny-eyebrow {
   margin: 0;
-  font-size: 0.62rem;
+  font-size: 0.58rem;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: #bbf7d0;
@@ -10365,16 +10352,16 @@ body:has(.home-page) {
 .home-bp-ny-title {
   margin: 0;
   font-family: var(--font-display);
-  font-size: clamp(1.15rem, 2.2vw, 1.45rem);
+  font-size: clamp(1rem, 1.8vw, 1.28rem);
   letter-spacing: 0.01em;
   color: #fffbeb;
   line-height: 1.12;
   text-shadow: 0 2px 12px rgba(0, 0, 0, 0.55);
 }
 .home-bp-ny-meta {
-  margin: 3px 0 0;
-  font-size: 0.84rem;
-  line-height: 1.3;
+  margin: 2px 0 0;
+  font-size: 0.78rem;
+  line-height: 1.25;
   color: #e2e8f0;
   text-shadow: 0 1px 8px rgba(0, 0, 0, 0.5);
 }
@@ -10383,9 +10370,9 @@ body:has(.home-page) {
   font-weight: 750;
 }
 .home-bp-ny-cta {
-  margin: 6px 0 0;
+  margin: 4px 0 0;
   font-family: var(--font-display);
-  font-size: 0.9rem;
+  font-size: 0.82rem;
   letter-spacing: 0.04em;
   color: #fde047;
   font-weight: 700;
@@ -10404,20 +10391,23 @@ body:has(.home-page) {
   min-height: 0;
   margin: 0;
   aspect-ratio: auto;
-  border-radius: 12px;
+  border-radius: 10px;
 }
 .home-bp-ny.is-fill .home-bp-ny-body {
-  max-width: 64%;
-  padding: clamp(8px, 1.2vw, 14px) clamp(10px, 1.4vw, 16px);
+  max-width: 68%;
+  padding: clamp(6px, 0.9vw, 10px) clamp(8px, 1.1vw, 12px);
+}
+.home-bp-ny.is-fill .home-bp-ny-eyebrow {
+  font-size: clamp(0.5rem, 0.72vw, 0.58rem);
 }
 .home-bp-ny.is-fill .home-bp-ny-title {
-  font-size: clamp(0.95rem, 1.6vw, 1.35rem);
+  font-size: clamp(0.82rem, 1.15vw, 1.05rem);
 }
 .home-bp-ny.is-fill .home-bp-ny-meta {
-  font-size: clamp(0.72rem, 1.05vw, 0.84rem);
+  font-size: clamp(0.62rem, 0.85vw, 0.74rem);
 }
 .home-bp-ny.is-fill .home-bp-ny-cta {
-  font-size: clamp(0.78rem, 1.1vw, 0.9rem);
+  font-size: clamp(0.68rem, 0.9vw, 0.8rem);
 }
 @media (max-width: 720px) {
   .home-bp-ny {

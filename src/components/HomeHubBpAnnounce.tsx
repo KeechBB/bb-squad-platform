@@ -115,9 +115,9 @@ export function HomeHubBpAnnounce({ canEdit, initialLayout }: Props) {
         const orig = drag.orig;
         let nextBox: HubTileBox;
         if (drag.mode === "scale") {
-          const width = Math.min(56, Math.max(12, orig.width + dxPct));
+          const width = Math.min(40, Math.max(10, orig.width + dxPct));
           const aspect = orig.height / Math.max(orig.width, 0.01);
-          const height = Math.min(36, Math.max(8, width * aspect));
+          const height = Math.min(20, Math.max(5, width * aspect));
           nextBox = { left: orig.left, top: orig.top, width, height };
         } else {
           nextBox = {
@@ -164,9 +164,9 @@ export function HomeHubBpAnnounce({ canEdit, initialLayout }: Props) {
       setLayout((prev) => {
         const cur = prev.widgets?.["bp-ny"] || box;
         const factor = e.deltaY > 0 ? 0.96 : 1.04;
-        const width = Math.min(56, Math.max(12, cur.width * factor));
+        const width = Math.min(40, Math.max(10, cur.width * factor));
         const aspect = cur.height / Math.max(cur.width, 0.01);
-        const height = Math.min(36, Math.max(8, width * aspect));
+        const height = Math.min(20, Math.max(5, width * aspect));
         const next = {
           ...prev,
           widgets: {

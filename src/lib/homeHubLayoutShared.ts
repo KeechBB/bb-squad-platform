@@ -44,5 +44,5 @@ export const DEFAULT_HUB_PREVIEWS: Record<HubPreviewId, HubTileBox> = {
 
 /** Стартовая позиция NY BP-анонса — потом Keech двигает в edit-режиме. */
 export const DEFAULT_HUB_WIDGETS: Record<HubWidgetId, HubTileBox> = {
-  "bp-ny": { left: 14, top: 3.5, width: 34, height: 16 },
+  "bp-ny": { left: 14, top: 3.5, width: 17, height: 8 },
 };

@@ -51,8 +51,8 @@ function clampPreviewBox(box: HubTileBox): HubTileBox {
 }
 
 function clampWidgetBox(box: HubTileBox): HubTileBox {
-  const width = Math.min(56, Math.max(12, Number(box.width) || 34));
-  const height = Math.min(36, Math.max(8, Number(box.height) || 16));
+  const width = Math.min(40, Math.max(10, Number(box.width) || 17));
+  const height = Math.min(20, Math.max(5, Number(box.height) || 8));
   const left = Math.min(100 - width, Math.max(0, Number(box.left) || 0));
   const top = Math.min(100 - height, Math.max(0, Number(box.top) || 0));
   return { left, top, width, height };
