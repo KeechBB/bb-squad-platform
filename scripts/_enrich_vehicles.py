@@ -194,7 +194,8 @@ def static_spawns(existing: list[dict]) -> list[dict]:
         actors = next(ijson.items(fh, "actors"))
 
     spawns: list[dict] = []
-    destroys: list[tuple[str, int]] = []
+    # (kind, t, x|None, y|None) — prefer nearest hull to the destroy actor
+    destroys: list[tuple[str, int, float | None, float | None]] = []
     for bucket in ("vehicles", "helicopters"):
         for row in actors.get(bucket) or []:
             cls = str(row.get("class_name") or "")
@@ -214,7 +215,7 @@ def static_spawns(existing: list[dict]) -> list[dict]:
                 elif "zbl" in low:
                     kind = "ifv"
                 if kind and t0:
-                    destroys.append((kind, t0))
+                    destroys.append((kind, t0, x, y))
                 continue
             if x is None or y is None or abs(x) + abs(y) < 1:
                 continue
@@ -253,11 +254,23 @@ def static_spawns(existing: list[dict]) -> list[dict]:
         by_kind[s["kind"]].append(s)
     for kind, rows in by_kind.items():
         rows.sort(key=lambda r: r["t0"])
-        deaths = sorted(t for k, t in destroys if k == kind)
-        for death in deaths:
+        deaths = sorted(
+            ((t, dx, dy) for k, t, dx, dy in destroys if k == kind),
+            key=lambda r: r[0],
+        )
+        for death, dx, dy in deaths:
             living = [r for r in rows if r["t1"] is None and r["t0"] <= death]
-            if living:
-                living[0]["t1"] = death
+            if not living:
+                continue
+            # Nearest pad to the destroy actor; fall back to oldest living.
+            if dx is not None and dy is not None:
+                living.sort(
+                    key=lambda r: (
+                        math.hypot(float(r["x"]) - dx, float(r["y"]) - dy),
+                        int(r["t0"]),
+                    )
+                )
+            living[0]["t1"] = death
 
     out = []
     for i, s in enumerate(spawns):
@@ -381,6 +394,65 @@ def attach_loose_seats(
     for veh in vehicles:
         for seat in veh.get("seats") or []:
             seat["occ"] = _debounce_occ(list(seat.get("occ") or []))
+
+    # Static pads: ride with crew samples so the hull leaves Main, and don't
+    # keep a destroy/t1 while someone is still seated (wrong pad got the death).
+    for veh in vehicles:
+        samp = list(veh.get("samples") or [])
+        if len(samp) > 3:
+            continue
+        crew_pts: list[dict] = []
+        last_occ_t = 0
+        for seat in veh.get("seats") or []:
+            occ = seat.get("occ") or []
+            for ev in occ:
+                name = ev.get("name")
+                t = int(ev.get("t") or 0)
+                if name:
+                    last_occ_t = max(last_occ_t, t)
+            for i, ev in enumerate(occ):
+                name = ev.get("name")
+                t0 = int(ev.get("t") or 0)
+                if not name:
+                    continue
+                t1 = int(occ[i + 1]["t"]) if i + 1 < len(occ) else None
+                ps = player_samples.get(str(name)) or []
+                for s in ps:
+                    st = int(s.get("t") or 0)
+                    if st < t0:
+                        continue
+                    if t1 is not None and st >= t1:
+                        break
+                    if crew_pts and st - int(crew_pts[-1]["t"]) < 2000:
+                        continue
+                    crew_pts.append(
+                        {
+                            "t": st,
+                            "x": round1(float(s["x"])),
+                            "y": round1(float(s["y"])),
+                            "z": round1(float(s.get("z") or 0)),
+                        }
+                    )
+        if crew_pts:
+            merged = {int(s["t"]): s for s in samp}
+            for s in crew_pts:
+                merged[int(s["t"])] = s
+            veh["samples"] = [merged[k] for k in sorted(merged)]
+        t1 = veh.get("t1")
+        if t1 is not None:
+            # Still occupied at/after destroy mark (wrong pad / early cook) → live.
+            still = False
+            for seat in veh.get("seats") or []:
+                who = None
+                for ev in seat.get("occ") or []:
+                    if int(ev.get("t") or 0) > int(t1) + 500:
+                        break
+                    who = ev.get("name")
+                if who:
+                    still = True
+                    break
+            if still or last_occ_t > int(t1):
+                veh["t1"] = None
 
 
 def short_class(cls: str) -> str:

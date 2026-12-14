@@ -269,9 +269,9 @@ function vehiclePosAt(
   const samples = vt.samples || [];
   const t0 = vt.t0 ?? samples[0]?.t;
   if (t0 == null || t < t0) return null;
-  if (vt.t1 != null && t >= vt.t1) return null;
 
   // Hulls without movement (BTR/CTM at Main): ride with the crew.
+  // Keep showing while occupied even if destroy/t1 fired early on the pad.
   const crew = vehicleCrewAt(vt, t);
   if (crew.length && posOf) {
     const driverSeat = findVehicleSeat(vt, "driver");
@@ -285,6 +285,8 @@ function vehiclePosAt(
     }
   }
 
+  if (vt.t1 != null && t >= vt.t1) return null;
+
   if (!samples.length) return null;
   // Hold last known position while alive (empty main vehicles stay put).
   let best = samples[0];
@@ -296,16 +298,43 @@ function vehiclePosAt(
   return { x: best.x, y: best.y };
 }
 
-/** Hide infantry while listed in any vehicle seat. */
+/** Hide infantry while listed in a seat of a vehicle that is still drawn. */
 function playerSeatedInVehicle(
   name: string,
   t: number,
-  vehicles: ReplayVehicle[]
+  vehicles: ReplayVehicle[],
+  posOf?: (name: string) => { x: number; y: number } | null
 ): boolean {
   for (const vt of vehicles) {
-    if ((vt.seats || []).some((s) => seatOccAt(s, t) === name)) return true;
+    if (!(vt.seats || []).some((s) => seatOccAt(s, t) === name)) continue;
+    // If the hull is gone and we can't place it, show the soldier again.
+    if (vehiclePosAt(vt, t, posOf)) return true;
   }
   return false;
+}
+
+/** ~80 m teleport after nok/dead → new life (status/HP often lag behind). */
+const RESPAWN_TELEPORT_UU = 8000;
+
+function dist2d(
+  a: { x: number; y: number },
+  b: { x: number; y: number }
+): number {
+  const dx = a.x - b.x;
+  const dy = a.y - b.y;
+  return Math.hypot(dx, dy);
+}
+
+/** True when samples jumped far from the freeze point → treat as respawned. */
+function respawnBreaksFreeze(
+  samples: { t: number; x: number; y: number }[],
+  freezeT: number,
+  t: number
+): boolean {
+  const frozen = sampleAt(samples, freezeT);
+  const cur = sampleAt(samples, t);
+  if (!frozen || !cur) return false;
+  return dist2d(frozen, cur) >= RESPAWN_TELEPORT_UU;
 }
 
 /** Driver hatch / Gunner (F2 main turret) — by seat label/id. */
@@ -529,7 +558,26 @@ function samplePlayerPos(
   t: number
 ): { x: number; y: number } | null {
   const freezeT = freezeSinceMs(pl, t);
+  if (freezeT != null && respawnBreaksFreeze(samples, freezeT, t)) {
+    return sampleAt(samples, t);
+  }
   return sampleAt(samples, freezeT != null ? freezeT : t);
+}
+
+/** Map badge status — unstick ghost corpses after HAB teleport. */
+function mapStatusAt(
+  p: ReplayPlayer | undefined,
+  t: number,
+  hp: number | null,
+  samples: { t: number; x: number; y: number }[]
+): ReplayStatus {
+  const st = statusAt(p, t, hp);
+  if (st !== "dead" && st !== "nok") return st;
+  const freezeT = freezeSinceMs(p, t);
+  if (freezeT != null && respawnBreaksFreeze(samples, freezeT, t)) {
+    return "alive";
+  }
+  return st;
 }
 
 function displayHp(hp: number | null, status: ReplayStatus): string {
@@ -911,9 +959,10 @@ export function ReplayViewer({ data }: Props) {
       if (p.squad_id !== sq) continue;
       if (teamId != null && resolvePlayerTeamId(p) !== teamId) continue;
       const hp = healthAt(p, t);
-      const status = statusAt(p, t, hp);
       const track = tracks.find((tr) => tr.key === name);
-      const pos = track ? samplePlayerPos(track.samples, p, t) : null;
+      const samples = track?.samples || [];
+      const status = mapStatusAt(p, t, hp, samples);
+      const pos = track ? samplePlayerPos(samples, p, t) : null;
       rows.push({
         name,
         kit: p.is_cmd
@@ -1652,9 +1701,9 @@ export function ReplayViewer({ data }: Props) {
       const teamStyle = teamBadgeStyle(teamId);
       const pos = samplePlayerPos(samples, pl, t);
       if (!pos) return;
-      if (playerSeatedInVehicle(track.key, t, vehicles)) return;
+      if (playerSeatedInVehicle(track.key, t, vehicles, posOfPlayer)) return;
       const hp = healthAt(pl, t);
-      const status = statusAt(pl, t, hp);
+      const status = mapStatusAt(pl, t, hp, samples);
       if (status === "dead" && !showDead) return;
 
       if (showTrails && samples.length > 1 && status === "alive") {
@@ -1707,8 +1756,14 @@ export function ReplayViewer({ data }: Props) {
 
       // Look yaw: UE/world 0°=+X/east, +90°=+Y/south (=screen down with flipY=false).
       // Canvas +angles are clockwise from +X → rad = yaw (matches movement atan2).
-      const yaw = yawAt(pl?.facing, t);
-      if (isSelected && yaw != null) {
+      // Freeze yaw on corpse — new-pawn facing used to spin the death icon.
+      const freezeT = freezeSinceMs(pl, t);
+      const frozenCorpse =
+        (status === "dead" || status === "nok") &&
+        freezeT != null &&
+        !respawnBreaksFreeze(samples, freezeT, t);
+      const yaw = yawAt(pl?.facing, frozenCorpse ? freezeT! : t);
+      if (isSelected && yaw != null && !frozenCorpse) {
         drawLookCone(
           ctx,
           mx,
@@ -2019,8 +2074,12 @@ export function ReplayViewer({ data }: Props) {
     : null;
   const hoverHp = hoverPlayer ? healthAt(hoverPlayer, t) : null;
   const hoverMags = hoverPlayer ? valueAt(hoverPlayer.mags, t)?.mags : null;
+  const hoverSamples =
+    hover?.kind === "player"
+      ? tracks.find((tr) => tr.key === hover.id)?.samples || []
+      : [];
   const hoverStatus = hoverPlayer
-    ? statusAt(hoverPlayer, t, hoverHp ?? null)
+    ? mapStatusAt(hoverPlayer, t, hoverHp ?? null, hoverSamples)
     : "alive";
   const hoverFobHp = hoverWorld
     ? valueAt(hoverWorld.health, t)?.hp ?? null

@@ -218,6 +218,55 @@ def main() -> None:
         if earlier_noks:
             status[vic].append({"t": t, "status": "dead"})
 
+    # Respawn often updates position before Health/status: big teleport while
+    # dead/nok → insert alive so the corpse icon does not stick at the kill spot.
+    tracks = {
+        str(tr.get("key")): (tr.get("samples") or [])
+        for tr in (viewer.get("tracks") or {}).get("players") or []
+        if tr.get("key")
+    }
+    TELEPORT_UU = 8000.0
+    for name, arr in list(status.items()):
+        samp = tracks.get(name) or []
+        if len(samp) < 2 or not arr:
+            continue
+
+        def pos_at(t: int):
+            best = None
+            for s in samp:
+                if int(s.get("t") or 0) > t:
+                    break
+                best = s
+            return best
+
+        extra: list[dict] = []
+        events = sorted(arr, key=lambda x: x["t"])
+        ei = 0
+        cur_st = "alive"
+        down_pos: tuple[float, float] | None = None
+        for s in samp:
+            t = int(s.get("t") or 0)
+            while ei < len(events) and int(events[ei]["t"]) <= t:
+                cur_st = events[ei]["status"]
+                if cur_st in ("dead", "nok", "wounded"):
+                    p0 = pos_at(int(events[ei]["t"]))
+                    down_pos = (
+                        (float(p0["x"]), float(p0["y"])) if p0 else down_pos
+                    )
+                else:
+                    down_pos = None
+                ei += 1
+            if cur_st not in ("dead", "nok", "wounded") or down_pos is None:
+                continue
+            dx = float(s["x"]) - down_pos[0]
+            dy = float(s["y"]) - down_pos[1]
+            if (dx * dx + dy * dy) ** 0.5 >= TELEPORT_UU:
+                extra.append({"t": t, "status": "alive"})
+                cur_st = "alive"
+                down_pos = None
+        if extra:
+            status[name] = slim_status(list(arr) + extra)
+
     counts = {"nok": 0, "dead": 0, "alive": 0}
     for p in viewer.get("players") or []:
         name = p.get("name")
