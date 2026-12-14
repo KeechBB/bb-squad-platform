@@ -1,14 +1,12 @@
 import Link from "next/link";
 import { type HomeCwCard } from "@/components/HomeCwAnnounce";
 import { HomeEventDay } from "@/components/HomeEventDay";
-import { HomeBattlePassNyAnnounce } from "@/components/HomeBattlePassNyAnnounce";
 import { HomeFruitGardenOnline } from "@/components/HomeFruitGardenOnline";
 import { HomeHubCwDock } from "@/components/HomeHubCwDock";
 import { HomeHubTiles } from "@/components/HomeHubTiles";
 import { HOME_HUB_SHOW_TILES, type HomeHubTile } from "@/lib/homeHub";
 import type { HubTileLayout } from "@/lib/homeHubLayoutShared";
 import type { EventDayProgress } from "@/lib/eventDay";
-import { isBattlePassNyAnnounceVisible } from "@/lib/battlePassSchedule";
 
 type Props = {
   showCw: boolean;
@@ -75,11 +73,7 @@ export function HomeHub({
         </Link>
       ) : null}
 
-      {isBattlePassNyAnnounceVisible() ? (
-        <HomeBattlePassNyAnnounce />
-      ) : (
-        <HomeEventDay progress={eventDay} loggedIn={eventDayLoggedIn} />
-      )}
+      <HomeEventDay progress={eventDay} loggedIn={eventDayLoggedIn} />
 
       <HomeFruitGardenOnline />
 
