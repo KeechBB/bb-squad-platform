@@ -2,7 +2,6 @@ import Link from "next/link";
 import { type HomeCwCard } from "@/components/HomeCwAnnounce";
 import { HomeEventDay } from "@/components/HomeEventDay";
 import { HomeFruitGardenOnline } from "@/components/HomeFruitGardenOnline";
-import { HomeHubBpAnnounce } from "@/components/HomeHubBpAnnounce";
 import { HomeHubCwDock } from "@/components/HomeHubCwDock";
 import { HomeHubTiles } from "@/components/HomeHubTiles";
 import { HOME_HUB_SHOW_TILES, type HomeHubTile } from "@/lib/homeHub";
@@ -11,9 +10,7 @@ import type { EventDayProgress } from "@/lib/eventDay";
 
 type Props = {
   showCw: boolean;
-  showBpNy: boolean;
   cwCards: HomeCwCard[];
-  canEditTiles: boolean;
   tileLayout: HubTileLayout;
   tiles: HomeHubTile[];
   eventDay: EventDayProgress;
@@ -24,9 +21,7 @@ const HUB_SNOW = Array.from({ length: 28 }, (_, i) => i);
 
 export function HomeHub({
   showCw,
-  showBpNy,
   cwCards,
-  canEditTiles,
   tileLayout,
   tiles,
   eventDay,
@@ -59,16 +54,9 @@ export function HomeHub({
       <HomeHubCwDock
         showCw={showCw}
         cwCards={cwCards}
-        canEdit={canEditTiles}
+        canEdit={false}
         initialLayout={tileLayout}
       />
-
-      {showBpNy ? (
-        <HomeHubBpAnnounce
-          canEdit={canEditTiles}
-          initialLayout={tileLayout}
-        />
-      ) : null}
 
       {showCw ? (
         <Link
@@ -92,7 +80,7 @@ export function HomeHub({
           <HomeHubTiles
             tiles={tiles}
             initialLayout={tileLayout}
-            canEdit={canEditTiles}
+            canEdit={false}
           />
         ) : null}
       </div>

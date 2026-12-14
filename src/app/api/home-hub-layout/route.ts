@@ -42,7 +42,7 @@ export async function POST(req: Request) {
   }
 
   const next = defaultHubTileLayout();
-  next.locked = false;
+  next.locked = true;
   for (const tile of HOME_HUB_TILES) {
     const box = (body.tiles?.[tile.id] ?? current.tiles[tile.id]) as HubTileBox;
     next.tiles[tile.id] = box;

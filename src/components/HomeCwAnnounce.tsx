@@ -148,6 +148,7 @@ export function HomeCwAnnounce({ cards: initial, singleStack }: Props) {
 
   if (singleStack) {
     const card = cards.find((c) => c.stack === singleStack) || null;
+    if (!card) return null;
     return (
       <div className="home-cw-slot home-cw-slot--single">
         <CwFace
@@ -227,31 +228,23 @@ export function HomeCwAnnounce({ cards: initial, singleStack }: Props) {
     );
   }
 
+  // Нет ближайших КВ — ничего не рисуем (без «матчей нет»).
+  if (!cards.length) return null;
+
   return (
     <div className="home-cw-slot">
     <div className="home-cw-pair" aria-label="Ближайшие клановые войны">
-      {column.length ? (
-        column.map((card) => (
-          <CwFace
-            key={card.id}
-            card={card}
-            stack={card.stack}
-            busy={busy}
-            onOpen={() => setOpenId(card.id)}
-            onToggle={toggle}
-            onForecast={() => setForecastId(card.id)}
-          />
-        ))
-      ) : (
+      {column.map((card) => (
         <CwFace
-          card={null}
-          stack="Main"
-          busy={null}
-          onOpen={() => {}}
+          key={card.id}
+          card={card}
+          stack={card.stack}
+          busy={busy}
+          onOpen={() => setOpenId(card.id)}
           onToggle={toggle}
-          onForecast={() => {}}
+          onForecast={() => setForecastId(card.id)}
         />
-      )}
+      ))}
       {err ? <p className="home-cw-err">{err}</p> : null}
     </div>
     {clan.length ? (

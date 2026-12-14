@@ -26,7 +26,7 @@ const LAYOUT_PATH = path.join(process.cwd(), "data", "home-hub-tile-layout.json"
 
 export function defaultHubTileLayout(): HubTileLayout {
   return {
-    locked: false,
+    locked: true,
     updatedAt: null,
     tiles: { ...DEFAULT_HUB_TILES },
     previews: { ...DEFAULT_HUB_PREVIEWS },
