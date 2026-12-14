@@ -28,6 +28,7 @@ import {
   drawWorldBadge,
   kitShortLabel,
   teamBadgeStyle,
+  vehicleKind,
   vehicleTypeRu,
   worldShortLabel,
 } from "@/lib/replayMapIcons";
@@ -337,13 +338,27 @@ function respawnBreaksFreeze(
   return dist2d(frozen, cur) >= RESPAWN_TELEPORT_UU;
 }
 
-/** Driver hatch / Gunner (F2 main turret) — by seat label/id. */
-function findVehicleSeat(vt: ReplayVehicle, kind: "driver" | "gunner") {
+/** Driver (= механик) / Gunner / Commander — by seat label/id. */
+function findVehicleSeat(
+  vt: ReplayVehicle,
+  kind: "driver" | "gunner" | "commander"
+) {
   const seats = vt.seats || [];
   if (kind === "driver") {
     return (
       seats.find(
         (s) => /driver/i.test(s.label || "") || /driver/i.test(s.id || "")
+      ) || null
+    );
+  }
+  if (kind === "commander") {
+    return (
+      seats.find(
+        (s) =>
+          /commander/i.test(s.label || "") ||
+          /commander/i.test(s.id || "") ||
+          /cupola/i.test(s.id || "") ||
+          /citv/i.test(s.id || "")
       ) || null
     );
   }
@@ -361,6 +376,16 @@ function findVehicleSeat(vt: ReplayVehicle, kind: "driver" | "gunner") {
       );
     }) || null
   );
+}
+
+/** Estimated main-base respawn after wreck (ms). Demo has no claim timer. */
+function vehicleRespawnMs(className?: string | null): number {
+  const kind = vehicleKind(className);
+  if (kind === "tank") return 600_000;
+  if (kind === "heli") return 360_000;
+  if (kind === "ifv" || kind === "btr") return 360_000;
+  if (kind === "aa") return 300_000;
+  return 180_000;
 }
 
 function drawLookCone(
@@ -402,6 +427,11 @@ const GUNNER_LOOK_CONE = {
   fill: "rgba(251, 146, 60, 0.24)",
   stroke: "rgba(251, 146, 60, 0.78)",
   line: "rgba(255, 190, 120, 0.95)",
+};
+const COMMANDER_LOOK_CONE = {
+  fill: "rgba(167, 139, 250, 0.22)",
+  stroke: "rgba(167, 139, 250, 0.75)",
+  line: "rgba(196, 181, 253, 0.95)",
 };
 
 function sampleAt(
@@ -727,6 +757,9 @@ export function ReplayViewer({ data }: Props) {
   const [selected, setSelected] = useState<string | null>(null);
   const [selectedVehicle, setSelectedVehicle] = useState<string | null>(null);
   const [selectedWorld, setSelectedWorld] = useState<string | null>(null);
+  /** Vehicle spawn board: pick team → list hulls + respawn ETA. */
+  const [vicBoardOpen, setVicBoardOpen] = useState(false);
+  const [vicBoardTeam, setVicBoardTeam] = useState<1 | 2 | null>(null);
   const [selectedCap, setSelectedCap] = useState<string | null>(null);
   const [showDead, setShowDead] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -769,16 +802,87 @@ export function ReplayViewer({ data }: Props) {
   );
   const hits = useMemo(() => data.fx?.hits || [], [data.fx?.hits]);
   const shots = useMemo(() => data.fx?.shots || [], [data.fx?.shots]);
-  // Killfeed: NOK lines + medic revives. Drop paired giveup duplicates.
+  // Killfeed: NOK + revives + rally/FOB burns + vehicle HP pens.
   const feed = useMemo(() => {
+    type FeedRow = NonNullable<
+      NonNullable<ReplayPayload["events"]>["feed"]
+    >[number];
     const raw = data.events?.feed || [];
     const hasExplicitIncap = raw.some((e) => e.incap === true);
-    const rows = raw.filter((e) => {
-      if (e.revive) return true;
+    const rows: FeedRow[] = raw.filter((e) => {
+      if (e.revive || e.world) return true;
       if (hasExplicitIncap) return e.incap === true;
       return e.incap !== false;
     });
-    const slim: typeof rows = [];
+
+    // Rally / FOB burns from world.t1 (no separate enrich needed).
+    for (const obj of data.world || []) {
+      const kind = resolveWorldKind(obj.kind, obj.class_name);
+      if (obj.t1 == null) continue;
+      const team =
+        obj.team === 1 || obj.team === 2
+          ? obj.team
+          : resolveWorldTeamId(obj.team, obj.class_name);
+      if (kind === "rally") {
+        const sq = obj.squad_id != null ? String(obj.squad_id) : "?";
+        const who = (obj.placed_by || "").trim() || null;
+        rows.push({
+          t: obj.t1,
+          killer: who,
+          victim: `Rally ${sq}`,
+          weapon: "RALLY",
+          incap: false,
+          revive: false,
+          world: "rally",
+          team,
+          squad_id: obj.squad_id ?? null,
+          label: `Rally ${sq}`,
+        });
+      } else if (kind === "radio") {
+        rows.push({
+          t: obj.t1,
+          killer: null,
+          victim:
+            team === 1 || team === 2 ? `FOB Team ${team}` : "FOB",
+          weapon: "FOB",
+          incap: false,
+          revive: false,
+          world: "fob",
+          team,
+          label: "FOB",
+        });
+      }
+    }
+
+    // Vehicle HP drops = penetrated hits (demo has no explicit non-pen flag).
+    for (const vt of data.tracks?.vehicles || []) {
+      const hp = vt.health || [];
+      for (let i = 1; i < hp.length; i++) {
+        const prev = hp[i - 1];
+        const cur = hp[i];
+        const dmg = (prev.hp || 0) - (cur.hp || 0);
+        if (dmg < 5) continue;
+        const label =
+          (vt.label || "").trim() ||
+          vehicleTypeRu(vt.class_name) ||
+          "Техника";
+        rows.push({
+          t: cur.t,
+          killer: null,
+          victim: label,
+          damage: Math.round(dmg),
+          weapon: "PEN",
+          incap: false,
+          revive: false,
+          world: "vic_pen",
+          team: vt.team_id ?? null,
+          label,
+        });
+      }
+    }
+
+    rows.sort((a, b) => a.t - b.t);
+    const slim: FeedRow[] = [];
     for (const e of rows) {
       const prev = slim[slim.length - 1];
       if (
@@ -786,14 +890,15 @@ export function ReplayViewer({ data }: Props) {
         prev.t === e.t &&
         prev.victim === e.victim &&
         (prev.killer || "") === (e.killer || "") &&
-        !!prev.revive === !!e.revive
+        !!prev.revive === !!e.revive &&
+        (prev.world || "") === (e.world || "")
       ) {
         continue;
       }
       slim.push(e);
     }
     return slim;
-  }, [data.events?.feed]);
+  }, [data.events?.feed, data.world, data.tracks?.vehicles]);
   const [animTick, setAnimTick] = useState(0);
   useEffect(() => {
     // ~8 fps overlay breath — smooth enough, not epileptic
@@ -898,6 +1003,7 @@ export function ReplayViewer({ data }: Props) {
         if (e.killer === selected) resGiven += 1;
         continue;
       }
+      if (e.world) continue;
       if (e.killer === selected) {
         nokGiven += 1;
         if (e.weapon) lastWeapon = e.weapon;
@@ -1376,18 +1482,24 @@ export function ReplayViewer({ data }: Props) {
           ctx.fill();
           ctx.restore();
 
-          // Yellow = driver look; orange = F2 gunner (slightly longer).
+          // Yellow = механик/driver; orange = gunner; violet = commander.
           const driverLen = Math.max(52, 120 * inv);
           const gunnerLen = driverLen * 1.35;
+          const cmdLen = driverLen * 1.15;
           const driverSeat = findVehicleSeat(vt, "driver");
           const gunnerSeat = findVehicleSeat(vt, "gunner");
+          const cmdSeat = findVehicleSeat(vt, "commander");
           const driverName = driverSeat ? seatOccAt(driverSeat, t) : null;
           const gunnerName = gunnerSeat ? seatOccAt(gunnerSeat, t) : null;
+          const cmdName = cmdSeat ? seatOccAt(cmdSeat, t) : null;
           const driverYaw = driverName
             ? yawAt(playerByName.get(driverName)?.facing, t)
             : null;
           const gunnerYaw = gunnerName
             ? yawAt(playerByName.get(gunnerName)?.facing, t)
+            : null;
+          const cmdYaw = cmdName
+            ? yawAt(playerByName.get(cmdName)?.facing, t)
             : null;
           if (driverYaw != null) {
             drawLookCone(
@@ -1409,6 +1521,17 @@ export function ReplayViewer({ data }: Props) {
               gunnerLen,
               inv,
               GUNNER_LOOK_CONE
+            );
+          }
+          if (cmdYaw != null) {
+            drawLookCone(
+              ctx,
+              mx,
+              my,
+              cmdYaw,
+              cmdLen,
+              inv,
+              COMMANDER_LOOK_CONE
             );
           }
         }
@@ -1458,6 +1581,32 @@ export function ReplayViewer({ data }: Props) {
           my,
           r: badgeR,
         });
+
+        // Penetrating hits = HP drops (demo has no ricochet / non-pen flag).
+        const PEN_FLASH_MS = 900;
+        const hp = vt.health || [];
+        for (let i = 1; i < hp.length; i++) {
+          const prev = hp[i - 1];
+          const cur = hp[i];
+          const dmg = (prev.hp || 0) - (cur.hp || 0);
+          if (dmg < 5) continue;
+          if (cur.t > t || t - cur.t > PEN_FLASH_MS) continue;
+          const u = (t - cur.t) / PEN_FLASH_MS;
+          const a = 1 - u;
+          const rr = badgeR + Math.max(8, 14 * inv) * (0.55 + u * 1.35);
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, 0.9 * a);
+          ctx.beginPath();
+          ctx.strokeStyle = "rgba(248, 113, 113, 0.95)";
+          ctx.lineWidth = Math.max(2.2, 3.2 * inv);
+          ctx.arc(mx, my, rr, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.fillStyle = `rgba(239, 68, 68, ${0.22 * a})`;
+          ctx.arc(mx, my, rr * 0.72, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
       }
     }
 
@@ -2770,6 +2919,7 @@ export function ReplayViewer({ data }: Props) {
         </div>
 
         <div className="replay-settings">
+          <div className="replay-settings-row">
           <button
             type="button"
             className={`replay-settings-toggle${settingsOpen ? " is-open" : ""}`}
@@ -2781,6 +2931,132 @@ export function ReplayViewer({ data }: Props) {
               {settingsOpen ? "▴" : "▾"}
             </span>
           </button>
+          <button
+            type="button"
+            className={`replay-settings-toggle${vicBoardOpen ? " is-open" : ""}`}
+            onClick={() => {
+              setVicBoardOpen((v) => !v);
+              if (vicBoardOpen) setVicBoardTeam(null);
+            }}
+            aria-expanded={vicBoardOpen}
+            title="Спавн / статус техники по командам"
+          >
+            <span>Техника</span>
+            <span className="replay-settings-chevron" aria-hidden>
+              {vicBoardOpen ? "▴" : "▾"}
+            </span>
+          </button>
+          </div>
+          {vicBoardOpen && (
+            <div className="replay-vic-board">
+              {vicBoardTeam == null ? (
+                <div className="replay-vic-board-teams">
+                  <button
+                    type="button"
+                    className="replay-vic-board-team is-t1"
+                    onClick={() => setVicBoardTeam(1)}
+                  >
+                    <span className="flag">Team 1</span>
+                    <span className="fac">{factionByTeam.get(1) || "—"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="replay-vic-board-team is-t2"
+                    onClick={() => setVicBoardTeam(2)}
+                  >
+                    <span className="flag">Team 2</span>
+                    <span className="fac">{factionByTeam.get(2) || "—"}</span>
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="replay-vic-board-head">
+                    <button
+                      type="button"
+                      className="replay-btn"
+                      onClick={() => setVicBoardTeam(null)}
+                    >
+                      ←
+                    </button>
+                    <strong className={vicBoardTeam === 1 ? "is-t1" : "is-t2"}>
+                      Team {vicBoardTeam}
+                      {factionByTeam.get(vicBoardTeam)
+                        ? ` · ${factionByTeam.get(vicBoardTeam)}`
+                        : ""}
+                    </strong>
+                  </div>
+                  <div className="replay-vic-board-list">
+                    {vehicles
+                      .filter((vt) => {
+                        const crew = vehicleCrewAt(vt, t);
+                        const tid =
+                          vt.team_id ??
+                          (crew[0]
+                            ? resolvePlayerTeamId(playerByName.get(crew[0]))
+                            : null);
+                        return tid === vicBoardTeam;
+                      })
+                      .map((vt) => {
+                        const label =
+                          (vt.label || "").trim() ||
+                          vehicleTypeRu(vt.class_name) ||
+                          "Техника";
+                        const t0 = vt.t0 ?? 0;
+                        const t1 = vt.t1 ?? null;
+                        const hpRow = valueAt(vt.health, t);
+                        let status: string;
+                        let detail: string;
+                        if (t < t0) {
+                          status = "ожидание";
+                          detail = `спавн через ${formatDuration(t0 - t)}`;
+                        } else if (t1 != null && t >= t1) {
+                          const eta = t1 + vehicleRespawnMs(vt.class_name) - t;
+                          status = "мертва";
+                          detail =
+                            eta > 0
+                              ? `до спавна ~${formatDuration(eta)}`
+                              : "ожидает слот";
+                        } else {
+                          status = "жива";
+                          detail =
+                            hpRow?.hp != null
+                              ? `HP ${Math.round(hpRow.hp)}`
+                              : "на карте";
+                        }
+                        return (
+                          <button
+                            key={vt.key}
+                            type="button"
+                            className={`replay-vic-board-row st-${status === "жива" ? "live" : status === "мертва" ? "dead" : "wait"}`}
+                            onClick={() => {
+                              setSelectedVehicle(vt.key);
+                              setSelected(null);
+                            }}
+                          >
+                            <span className="name">{label}</span>
+                            <span className="st">{status}</span>
+                            <span className="eta">{detail}</span>
+                          </button>
+                        );
+                      })}
+                    {!vehicles.some((vt) => {
+                      const crew = vehicleCrewAt(vt, t);
+                      const tid =
+                        vt.team_id ??
+                        (crew[0]
+                          ? resolvePlayerTeamId(playerByName.get(crew[0]))
+                          : null);
+                      return tid === vicBoardTeam;
+                    }) && (
+                      <p className="replay-muted replay-rail-hint">
+                        Нет техники у этой команды…
+                      </p>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
           {settingsOpen && (
             <div className="replay-settings-body">
               <div className="replay-rail-row">
@@ -2903,45 +3179,135 @@ export function ReplayViewer({ data }: Props) {
               const killerTeam = resolvePlayerTeamId(killerPl);
               const victimTeam = resolvePlayerTeamId(victimPl);
               const isRevive = !!e.revive;
+              const worldKind = e.world || null;
+              const worldTeam =
+                e.team === 1 || e.team === 2
+                  ? e.team
+                  : killerTeam ?? victimTeam;
+              const rowCls = isRevive
+                ? "replay-killfeed-row is-revive"
+                : worldKind === "rally"
+                  ? "replay-killfeed-row is-rally"
+                  : worldKind === "fob"
+                    ? "replay-killfeed-row is-fob"
+                    : worldKind === "vic_pen"
+                      ? "replay-killfeed-row is-pen"
+                      : "replay-killfeed-row is-nok";
+              const title =
+                isRevive
+                  ? "Рес"
+                  : worldKind === "rally"
+                    ? "Раллик сгорел"
+                    : worldKind === "fob"
+                      ? "FOB сгорела"
+                      : worldKind === "vic_pen"
+                        ? "Пробитие техники"
+                        : "Нок";
               return (
               <div
-                key={`${e.t}-${e.killer}-${e.victim}-${isRevive ? "r" : "n"}-${i}`}
-                className={
-                  isRevive
-                    ? "replay-killfeed-row is-revive"
-                    : "replay-killfeed-row is-nok"
-                }
-                title={isRevive ? "Рес" : "Нок"}
+                key={`${e.t}-${e.killer}-${e.victim}-${worldKind || (isRevive ? "r" : "n")}-${i}`}
+                className={rowCls}
+                title={title}
               >
                 <span className="kf-time">{formatDuration(e.t)}</span>
-                <span
-                  className={
-                    killerTeam === 1
-                      ? "kf-killer is-t1"
-                      : killerTeam === 2
-                        ? "kf-killer is-t2"
-                        : "kf-killer"
-                  }
-                >
-                  {e.killer || "—"}
-                </span>
-                <span
-                  className={isRevive ? "kf-state is-revive" : "kf-state"}
-                  aria-label={isRevive ? "рес" : "нок"}
-                >
-                  {isRevive ? <KfMedkitIcon /> : <KfPulseIcon />}
-                </span>
-                <span
-                  className={
-                    victimTeam === 1
-                      ? "kf-victim is-t1"
-                      : victimTeam === 2
-                        ? "kf-victim is-t2"
-                        : "kf-victim"
-                  }
-                >
-                  {e.victim || "—"}
-                </span>
+                {worldKind === "fob" ? (
+                  <>
+                    <span
+                      className={
+                        worldTeam === 1
+                          ? "kf-killer is-t1"
+                          : worldTeam === 2
+                            ? "kf-killer is-t2"
+                            : "kf-killer"
+                      }
+                    >
+                      {e.victim || "FOB"}
+                    </span>
+                    <span className="kf-state is-burn" aria-label="сгорела">
+                      🔥
+                    </span>
+                    <span className="kf-victim">Сгорела</span>
+                  </>
+                ) : worldKind === "rally" ? (
+                  <>
+                    <span
+                      className={
+                        worldTeam === 1
+                          ? "kf-killer is-t1"
+                          : worldTeam === 2
+                            ? "kf-killer is-t2"
+                            : "kf-killer"
+                      }
+                    >
+                      {e.killer || e.label || "Rally"}
+                    </span>
+                    <span className="kf-state is-burn" aria-label="раллик">
+                      RP
+                    </span>
+                    <span
+                      className={
+                        worldTeam === 1
+                          ? "kf-victim is-t1"
+                          : worldTeam === 2
+                            ? "kf-victim is-t2"
+                            : "kf-victim"
+                      }
+                    >
+                      {e.victim || e.label || "Rally"}
+                    </span>
+                  </>
+                ) : worldKind === "vic_pen" ? (
+                  <>
+                    <span
+                      className={
+                        worldTeam === 1
+                          ? "kf-killer is-t1"
+                          : worldTeam === 2
+                            ? "kf-killer is-t2"
+                            : "kf-killer"
+                      }
+                    >
+                      {e.victim || e.label || "Техника"}
+                    </span>
+                    <span className="kf-state is-pen" aria-label="пробитие">
+                      PEN
+                    </span>
+                    <span className="kf-victim is-pen">
+                      −{e.damage != null ? e.damage : "?"} HP
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span
+                      className={
+                        killerTeam === 1
+                          ? "kf-killer is-t1"
+                          : killerTeam === 2
+                            ? "kf-killer is-t2"
+                            : "kf-killer"
+                      }
+                    >
+                      {e.killer || "—"}
+                    </span>
+                    <span
+                      className={isRevive ? "kf-state is-revive" : "kf-state"}
+                      aria-label={isRevive ? "рес" : "нок"}
+                    >
+                      {isRevive ? <KfMedkitIcon /> : <KfPulseIcon />}
+                    </span>
+                    <span
+                      className={
+                        victimTeam === 1
+                          ? "kf-victim is-t1"
+                          : victimTeam === 2
+                            ? "kf-victim is-t2"
+                            : "kf-victim"
+                      }
+                    >
+                      {e.victim || "—"}
+                    </span>
+                  </>
+                )}
               </div>
               );
             })}

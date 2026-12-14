@@ -155,6 +155,11 @@ export type ReplayPayload = {
       incap?: boolean;
       /** Medic / bandage revive (left = medic, right = patient). */
       revive?: boolean;
+      /** World / vehicle feed lines (rally burn, FOB burn, vehicle pen). */
+      world?: "rally" | "fob" | "vic_pen" | null;
+      team?: number | null;
+      squad_id?: number | null;
+      label?: string | null;
     }>;
   };
   /** Live ticket timelines keyed by viewer team id ("1" / "2"). */

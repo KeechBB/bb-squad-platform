@@ -21511,6 +21511,11 @@ body:has(.replay-page-stage) {
   flex-direction: column;
   gap: 8px;
 }
+.replay-settings-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
 .replay-settings-toggle {
   display: flex;
   align-items: center;
@@ -21531,6 +21536,115 @@ body:has(.replay-page-stage) {
 .replay-settings-toggle.is-open {
   border-color: rgba(167, 139, 250, 0.35);
   background: rgba(30, 22, 48, 0.55);
+}
+.replay-vic-board {
+  display: grid;
+  gap: 8px;
+  padding: 6px 2px 2px;
+}
+.replay-vic-board-teams {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.replay-vic-board-team {
+  display: grid;
+  gap: 2px;
+  padding: 10px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(0, 0, 0, 0.28);
+  color: #e2e8f0;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.replay-vic-board-team .flag {
+  font-weight: 800;
+  font-size: 0.88rem;
+}
+.replay-vic-board-team .fac {
+  font-size: 0.72rem;
+  opacity: 0.8;
+}
+.replay-vic-board-team.is-t1 {
+  border-color: rgba(248, 113, 113, 0.4);
+}
+.replay-vic-board-team.is-t1 .flag {
+  color: #fca5a5;
+}
+.replay-vic-board-team.is-t2 {
+  border-color: rgba(96, 165, 250, 0.4);
+}
+.replay-vic-board-team.is-t2 .flag {
+  color: #93c5fd;
+}
+.replay-vic-board-team:hover {
+  background: rgba(30, 22, 48, 0.55);
+}
+.replay-vic-board-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.replay-vic-board-head .is-t1 {
+  color: #fca5a5;
+}
+.replay-vic-board-head .is-t2 {
+  color: #93c5fd;
+}
+.replay-vic-board-list {
+  display: grid;
+  gap: 4px;
+  max-height: 220px;
+  overflow: auto;
+}
+.replay-vic-board-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) auto minmax(0, 1fr);
+  gap: 6px;
+  align-items: center;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.03);
+  color: #e2e8f0;
+  font: inherit;
+  font-size: 0.74rem;
+  cursor: pointer;
+  text-align: left;
+}
+.replay-vic-board-row:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+.replay-vic-board-row .name {
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.replay-vic-board-row .st {
+  font-weight: 800;
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+.replay-vic-board-row .eta {
+  text-align: right;
+  opacity: 0.85;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.replay-vic-board-row.st-live .st {
+  color: #4ade80;
+}
+.replay-vic-board-row.st-dead .st {
+  color: #f87171;
+}
+.replay-vic-board-row.st-wait .st {
+  color: #fbbf24;
 }
 .replay-settings-chevron {
   color: rgba(148, 163, 184, 0.95);
@@ -21863,8 +21977,34 @@ body:has(.replay-page-stage) {
 .replay-killfeed-row.is-revive {
   background: rgba(34, 197, 94, 0.12);
 }
+.replay-killfeed-row.is-rally {
+  background: rgba(248, 113, 113, 0.12);
+}
+.replay-killfeed-row.is-fob {
+  background: rgba(251, 146, 60, 0.14);
+}
+.replay-killfeed-row.is-pen {
+  background: rgba(239, 68, 68, 0.14);
+}
 .kf-state.is-revive {
   color: #4ade80;
+}
+.kf-state.is-burn {
+  color: #fb923c;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1;
+}
+.kf-state.is-pen {
+  color: #f87171;
+  font-size: 0.62rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  line-height: 1;
+}
+.kf-victim.is-pen {
+  color: #fca5a5;
 }
 .kf-time {
   color: rgba(148, 163, 184, 0.95);
