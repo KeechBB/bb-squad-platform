@@ -21,6 +21,7 @@ export REPLAY_STEM="$STEM"
 cd "$ROOT"
 
 order=(
+  _enrich_player_tracks.py
   _enrich_vehicles.py
   _enrich_world_hover.py
   _enrich_map_markers.py
