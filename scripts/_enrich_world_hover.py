@@ -1,0 +1,361 @@
+#!/usr/bin/env python3
+"""Enrich viewer world with FOB HP, HAB ammo+placer, rally age/TTL/squad."""
+from __future__ import annotations
+
+import json
+from collections import defaultdict
+from decimal import Decimal
+from pathlib import Path
+
+import ijson
+
+STEM = "bb_20261213_232238_Narva_AAS_v1"
+SQRJ = Path(f"/opt/bb-replay/archive/{STEM}/match.sqrj.json")
+PATHS = [
+    Path(f"/var/www/bb-squad-platform/data/replays/{STEM}.json"),
+    Path(f"/opt/bb-replay/archive/{STEM}/viewer.json"),
+]
+
+
+def num(v):
+    if isinstance(v, Decimal):
+        return float(v)
+    if isinstance(v, (int, float)):
+        return float(v)
+    return None
+
+
+def jint(v):
+    n = num(v)
+    return int(n) if n is not None else None
+
+
+def round1(v: float) -> float:
+    return round(float(v), 1)
+
+
+def classify(cls: str) -> str | None:
+    low = (cls or "").lower()
+    if "rally" in low:
+        return "rally"
+    if "radio" in low:
+        return "radio"
+    if any(x in low for x in ("hab", "bunker", "hescobunker", "forwardbase")) and "radio" not in low:
+        return "hab"
+    if "ammo" in low:
+        return "ammo"
+    if "repair" in low:
+        return "repair"
+    return None
+
+
+def team_from_class(cls: str | None, team) -> int | None:
+    c = (cls or "").upper()
+    if "_RGF" in c or "RGF_" in c:
+        return 1
+    if "_BAF" in c or "BAF_" in c or "WOODLAND" in c or "_US_" in c or "US_" in c:
+        return 2
+    if team in (1, 2):
+        return int(team)
+    if team == 0:
+        return 1
+    return None
+
+
+def team_from_role(role: str | None, team_id) -> int | None:
+    pref = ((role or "").split("_")[0] or "").upper()
+    if pref in {"RGF", "RUS", "VDV", "MEA"}:
+        return 1
+    if pref in {"BAF", "USA", "USMC", "ADF", "CAF", "IMF"}:
+        return 2
+    if team_id in (1, 2):
+        return int(team_id)
+    if team_id == 0:
+        return 1
+    return team_id
+
+
+def radius_for(kind: str) -> int:
+    if kind == "radio":
+        return 150
+    if kind == "hab":
+        return 100
+    return 0
+
+
+def slim_series(arr, key, min_dt=400, min_d=None):
+    arr = sorted(arr, key=lambda x: x["t"])
+    out = []
+    for s in arr:
+        if not out:
+            out.append(s)
+            continue
+        if s["t"] - out[-1]["t"] < min_dt and (
+            min_d is None or abs(s[key] - out[-1][key]) < min_d
+        ):
+            out[-1] = s
+            continue
+        out.append(s)
+    return out
+
+
+def main() -> None:
+    with SQRJ.open("rb") as fh:
+        players_raw = list(ijson.items(fh, "players.item"))
+    by_ps: dict[int, str] = {}
+    by_name_squad: dict[str, int | None] = {}
+    by_name_team: dict[str, int | None] = {}
+    actor_to_name: dict[int, str] = {}
+    for p in players_raw:
+        name = (p.get("name") or "").strip()
+        if not name:
+            continue
+        ps = jint(p.get("player_state_guid"))
+        if ps is not None:
+            by_ps[ps] = name
+        role = p.get("current_role_name") or p.get("deploy_role_name")
+        by_name_squad[name] = jint(p.get("squad_id"))
+        by_name_team[name] = team_from_role(role, jint(p.get("team_id")))
+        for key in ("soldier_guid", "current_pawn_guid"):
+            g = jint(p.get(key))
+            if g is not None:
+                actor_to_name[g] = name
+
+    with SQRJ.open("rb") as fh:
+        actors = next(ijson.items(fh, "actors"))
+    deps = actors.get("deployables") or []
+
+    world_meta = []
+    guids: set[int] = set()
+    for dep in deps:
+        cls = dep.get("class_name") or ""
+        kind = classify(cls)
+        if not kind:
+            continue
+        loc = dep.get("initial_location") or {}
+        if not isinstance(loc, dict):
+            continue
+        guid = jint(dep.get("actor_guid"))
+        if guid is not None:
+            guids.add(guid)
+        world_meta.append(
+            {
+                "kind": kind,
+                "class_name": cls,
+                "team": team_from_class(cls, jint(dep.get("team"))),
+                "x": round1(num(loc.get("x")) or 0),
+                "y": round1(num(loc.get("y")) or 0),
+                "z": round1(num(loc.get("z")) or 0),
+                "t0": jint(dep.get("open_time_ms")) or 0,
+                "t1": jint(dep.get("close_time_ms")),
+                "radius_m": radius_for(kind),
+                "actor_guid": guid,
+                "health0": num(dep.get("health")),
+            }
+        )
+
+    health: dict[int, list] = defaultdict(list)
+    ammo: dict[int, list] = defaultdict(list)
+    owning_fob: dict[int, int] = {}
+    instigator: dict[int, list] = defaultdict(list)
+    squad_state: dict[int, list] = defaultdict(list)
+
+    print("scan properties...")
+    with SQRJ.open("rb") as fh:
+        for ev in ijson.items(fh, "events.properties.item"):
+            actor = jint(ev.get("actor_guid"))
+            pn = ev.get("property_name") or ""
+            t = jint(ev.get("t_ms")) or 0
+            dec = ev.get("decoded") or {}
+            if not isinstance(dec, dict):
+                continue
+
+            # Keep expanding player actor map (Owner / Soldier)
+            if actor is not None and actor in by_ps and pn in ("Soldier", "CurrentPawn"):
+                pawn = jint(dec.get("int_packed"))
+                if pawn:
+                    actor_to_name[pawn] = by_ps[actor]
+            if actor is not None and pn == "Owner":
+                owner = jint(dec.get("int_packed"))
+                if owner in by_ps:
+                    leaf = ((ev.get("group_path") or "").rsplit(".", 1)[-1] or "").lower()
+                    if "soldier" in leaf or "pawn" in leaf or "character" in leaf:
+                        actor_to_name[actor] = by_ps[owner]
+
+            if actor not in guids:
+                continue
+
+            if pn == "Health":
+                hp = num(dec.get("float32"))
+                if hp is not None:
+                    health[actor].append({"t": t, "hp": round1(hp)})
+            elif pn == "Ammo":
+                a = num(dec.get("float32"))
+                if a is None:
+                    a = num(dec.get("int32"))
+                if a is not None and 0 <= a <= 20000:
+                    ammo[actor].append({"t": t, "ammo": round1(a)})
+            elif pn == "OwningFob":
+                fob = jint(dec.get("int_packed"))
+                if fob:
+                    owning_fob[actor] = fob
+            elif pn == "Instigator":
+                inst = jint(dec.get("int_packed"))
+                if inst:
+                    instigator[actor].append({"t": t, "actor": inst})
+            elif pn == "SquadState":
+                ss = jint(dec.get("int_packed"))
+                if ss is not None:
+                    squad_state[actor].append({"t": t, "squad_state": ss})
+
+    with SQRJ.open("rb") as fh:
+        squads = list(ijson.items(fh, "squads.item"))
+    ss_to_squad: dict[int, int] = {}
+    ss_to_team: dict[int, int] = {}
+    for s in squads:
+        sid = jint(s.get("id"))
+        g = jint(s.get("squad_state_guid"))
+        if g is None:
+            continue
+        if sid is not None:
+            ss_to_squad[g] = sid
+        # squad.team_id/faction in sqrj are often wrong — use SL/creator role
+        lead = (s.get("leader_name") or s.get("creator_name") or "").strip()
+        tid = by_name_team.get(lead) if lead else None
+        if tid not in (1, 2):
+            # raw_team_id: on this match 2=RGF(Team1), 1=BAF(Team2)
+            raw = jint(s.get("raw_team_id"))
+            if raw == 2:
+                tid = 1
+            elif raw == 1:
+                tid = 2
+        if tid in (1, 2):
+            ss_to_team[g] = tid
+
+    # resolve placer names from instigator actors
+    placer_by_guid: dict[int, str] = {}
+    for guid, events in instigator.items():
+        for ev in events:
+            name = actor_to_name.get(ev["actor"])
+            if name:
+                placer_by_guid[guid] = name
+                break
+
+    print(
+        "actor_to_name",
+        len(actor_to_name),
+        "placers",
+        len(placer_by_guid),
+        "owning_fob",
+        len(owning_fob),
+    )
+
+    # Build radio ammo lookup by guid
+    ammo_slim = {g: slim_series(arr, "ammo", min_dt=800, min_d=5) for g, arr in ammo.items()}
+
+    world = []
+    for meta in world_meta:
+        guid = meta["actor_guid"]
+        row = {
+            "kind": meta["kind"],
+            "class_name": meta["class_name"],
+            "team": meta["team"],
+            "x": meta["x"],
+            "y": meta["y"],
+            "z": meta["z"],
+            "t0": meta["t0"],
+            "t1": meta["t1"],
+            "radius_m": meta["radius_m"],
+            "actor_guid": guid,
+        }
+        if guid is not None and health.get(guid):
+            row["health"] = slim_series(health[guid], "hp", min_dt=500, min_d=3)
+        elif meta["health0"] is not None:
+            row["health"] = [{"t": meta["t0"], "hp": round1(meta["health0"])}]
+
+        # Ammo: on FOB directly; HAB inherits from OwningFob
+        ammo_src = None
+        if guid is not None:
+            if meta["kind"] == "radio" and guid in ammo_slim:
+                ammo_src = ammo_slim[guid]
+            elif meta["kind"] == "hab":
+                fob = owning_fob.get(guid)
+                if fob and fob in ammo_slim:
+                    ammo_src = ammo_slim[fob]
+                    row["fob_guid"] = fob
+        if ammo_src:
+            row["ammo"] = ammo_src
+
+        placer = placer_by_guid.get(guid) if guid is not None else None
+        if placer:
+            row["placed_by"] = placer
+            if row["team"] not in (1, 2):
+                tid = by_name_team.get(placer)
+                if tid in (1, 2):
+                    row["team"] = tid
+
+        squad_id = None
+        squad_team = None
+        if guid is not None:
+            for ss in squad_state.get(guid) or []:
+                sid = ss_to_squad.get(ss["squad_state"])
+                if sid is not None:
+                    squad_id = sid
+                tid = ss_to_team.get(ss["squad_state"])
+                if tid in (1, 2):
+                    squad_team = tid
+            if squad_id is None and placer:
+                squad_id = by_name_squad.get(placer)
+            if squad_team is None and placer:
+                tid = by_name_team.get(placer)
+                if tid in (1, 2):
+                    squad_team = tid
+        if squad_id is not None:
+            row["squad_id"] = squad_id
+        if row.get("team") not in (1, 2) and squad_team in (1, 2):
+            row["team"] = squad_team
+
+        world.append(row)
+
+    for kind in ("hab", "radio", "rally"):
+        items = [w for w in world if w["kind"] == kind]
+        print(
+            kind,
+            "n",
+            len(items),
+            "hp",
+            sum(1 for w in items if w.get("health")),
+            "ammo",
+            sum(1 for w in items if w.get("ammo")),
+            "placer",
+            sum(1 for w in items if w.get("placed_by")),
+            "squad",
+            sum(1 for w in items if w.get("squad_id") is not None),
+        )
+        if items:
+            s = items[0]
+            print(
+                "  sample",
+                {
+                    "placed_by": s.get("placed_by"),
+                    "squad_id": s.get("squad_id"),
+                    "hp_n": len(s.get("health") or []),
+                    "ammo_n": len(s.get("ammo") or []),
+                    "ammo0": (s.get("ammo") or [{}])[0],
+                },
+            )
+
+    for path in PATHS:
+        if not path.exists():
+            continue
+        d = json.loads(path.read_text(encoding="utf-8"))
+        d["world"] = world
+        path.write_text(
+            json.dumps(d, ensure_ascii=False, separators=(",", ":")),
+            encoding="utf-8",
+        )
+        print("wrote", path, path.stat().st_size)
+
+
+if __name__ == "__main__":
+    main()
