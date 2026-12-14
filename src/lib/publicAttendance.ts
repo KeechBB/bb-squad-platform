@@ -232,18 +232,36 @@ export async function buildPublicAttendanceLeaderboard(
   }
 
   const steamIds = [...bySteam.keys()];
-  const [users, eosMaps] = await Promise.all([
-    prisma.user.findMany({
-      where: { steamId: { in: steamIds }, profileComplete: true },
-      select: { id: true, steamId: true, nick: true, avatarUrl: true },
-    }),
-    prisma.squadEosSteamMap.findMany({
-      where: { steamId: { in: steamIds } },
-      select: { steamId: true, nick: true },
-    }),
-  ]);
+  // Postgres bind limit is 32767 — we already have 30k+ distinct public Steams.
+  const IN_CHUNK = 8000;
+  type UserRow = {
+    id: string;
+    steamId: string | null;
+    nick: string | null;
+    avatarUrl: string | null;
+  };
+  type EosRow = { steamId: string; nick: string | null };
+  const users: UserRow[] = [];
+  const eosMaps: EosRow[] = [];
+  for (let i = 0; i < steamIds.length; i += IN_CHUNK) {
+    const chunk = steamIds.slice(i, i + IN_CHUNK);
+    const [uChunk, eChunk] = await Promise.all([
+      prisma.user.findMany({
+        where: { steamId: { in: chunk }, profileComplete: true },
+        select: { id: true, steamId: true, nick: true, avatarUrl: true },
+      }),
+      prisma.squadEosSteamMap.findMany({
+        where: { steamId: { in: chunk } },
+        select: { steamId: true, nick: true },
+      }),
+    ]);
+    users.push(...uChunk);
+    eosMaps.push(...eChunk);
+  }
 
-  const userBySteam = new Map(users.map((u) => [u.steamId, u]));
+  const userBySteam = new Map(
+    users.filter((u) => u.steamId).map((u) => [u.steamId as string, u])
+  );
   const eosNickBySteam = new Map<string, string>();
   for (const m of eosMaps) {
     if (m.nick?.trim()) eosNickBySteam.set(m.steamId, m.nick.trim());
