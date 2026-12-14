@@ -75,9 +75,11 @@ export function HomeHub({
         </Link>
       ) : null}
 
-      <HomeEventDay progress={eventDay} loggedIn={eventDayLoggedIn} />
-
-      {isBattlePassNyAnnounceVisible() ? <HomeBattlePassNyAnnounce /> : null}
+      {isBattlePassNyAnnounceVisible() ? (
+        <HomeBattlePassNyAnnounce />
+      ) : (
+        <HomeEventDay progress={eventDay} loggedIn={eventDayLoggedIn} />
+      )}
 
       <HomeFruitGardenOnline />
 

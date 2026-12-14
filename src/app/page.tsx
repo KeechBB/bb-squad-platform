@@ -207,16 +207,20 @@ export default async function HomePage() {
                   </p>
                 </aside>
               </div>
-              <HomeEventDay
-                progress={eventDay}
-                loggedIn={eventDayLoggedIn}
-              />
               {isBattlePassNyAnnounceVisible() ? (
                 <HomeBattlePassNyAnnounce />
-              ) : isBattlePassIntermission() ? (
-                <HomeBattlePassTeaser />
               ) : (
-                <HomeTournamentAnnounce />
+                <>
+                  <HomeEventDay
+                    progress={eventDay}
+                    loggedIn={eventDayLoggedIn}
+                  />
+                  {isBattlePassIntermission() ? (
+                    <HomeBattlePassTeaser />
+                  ) : (
+                    <HomeTournamentAnnounce />
+                  )}
+                </>
               )}
               <HomePanels
                 publicTop={publicTop}

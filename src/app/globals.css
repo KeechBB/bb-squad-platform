@@ -10259,31 +10259,32 @@ body:has(.home-page) {
   }
 }
 
-/* Halloween BP teaser — home slot during S1→S2 intermission */
+/* NY BP announce — компактная плашка как на макете */
 .home-bp-ny {
   flex: 0 0 auto;
   position: relative;
   isolation: isolate;
   overflow: hidden;
   display: grid;
-  grid-template-columns: minmax(120px, 180px) minmax(0, 1fr);
-  gap: 12px 18px;
+  grid-template-columns: 118px minmax(0, 1fr);
+  gap: 10px 14px;
   align-items: center;
   width: 100%;
+  max-width: 560px;
   min-width: 0;
+  height: 108px;
+  max-height: 108px;
   margin-top: 10px;
-  padding: 18px 18px 16px 14px;
-  border-radius: 18px;
-  border: 1px solid rgba(253, 230, 138, 0.42);
+  padding: 8px 14px 8px 8px;
+  border-radius: 14px;
+  border: 1px solid rgba(253, 230, 138, 0.32);
   background:
-    radial-gradient(ellipse 70% 80% at 8% 20%, rgba(254, 249, 195, 0.16), transparent 55%),
-    radial-gradient(ellipse 55% 70% at 95% 90%, rgba(56, 189, 248, 0.14), transparent 58%),
-    radial-gradient(ellipse 40% 50% at 55% 0%, rgba(34, 197, 94, 0.12), transparent 55%),
-    linear-gradient(155deg, rgba(10, 18, 28, 0.96) 0%, rgba(16, 32, 28, 0.92) 48%, rgba(8, 12, 18, 0.97) 100%);
+    radial-gradient(ellipse 80% 120% at 0% 50%, rgba(34, 197, 94, 0.1), transparent 55%),
+    linear-gradient(115deg, rgba(8, 14, 18, 0.97) 0%, rgba(12, 22, 20, 0.94) 55%, rgba(8, 12, 16, 0.98) 100%);
   box-shadow:
-    0 0 0 1px rgba(245, 197, 24, 0.12),
-    0 16px 40px rgba(0, 0, 0, 0.48),
-    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    0 0 0 1px rgba(245, 197, 24, 0.08),
+    0 10px 28px rgba(0, 0, 0, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
   text-decoration: none;
   color: #f8fafc;
   transition:
@@ -10292,156 +10293,104 @@ body:has(.home-page) {
     transform 0.18s ease;
 }
 .home-bp-ny:hover {
-  border-color: rgba(253, 224, 71, 0.72);
+  border-color: rgba(253, 224, 71, 0.58);
   box-shadow:
-    0 0 0 1px rgba(250, 204, 21, 0.22),
-    0 20px 48px rgba(0, 0, 0, 0.55),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    0 0 0 1px rgba(250, 204, 21, 0.16),
+    0 14px 32px rgba(0, 0, 0, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
   transform: translateY(-1px);
 }
 .home-bp-ny:focus-visible {
   outline: 2px solid #fde047;
   outline-offset: 3px;
 }
-.home-bp-ny-garland {
-  position: absolute;
-  top: 8px;
-  left: 14px;
-  right: 14px;
-  z-index: 3;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 2px;
-  height: 10px;
-  pointer-events: none;
-  background:
-    repeating-linear-gradient(
-      90deg,
-      transparent 0 10px,
-      rgba(34, 197, 94, 0.45) 10px 12px
-    );
-  background-position: center 4px;
-  background-size: 100% 2px;
-  background-repeat: no-repeat;
-}
-.home-bp-ny-bulb {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex: 0 0 auto;
-  box-shadow: 0 0 8px currentColor;
-  animation: home-event-bulb-twinkle 1.4s ease-in-out infinite;
-}
-.home-bp-ny-bulb.is-c1 { color: #f87171; background: #f87171; }
-.home-bp-ny-bulb.is-c2 { color: #fbbf24; background: #fbbf24; }
-.home-bp-ny-bulb.is-c3 { color: #4ade80; background: #4ade80; }
-.home-bp-ny-bulb.is-c4 { color: #60a5fa; background: #60a5fa; }
-.home-bp-ny-bulb.is-c5 { color: #f472b6; background: #f472b6; }
-.home-bp-ny-snow {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  pointer-events: none;
-  overflow: hidden;
-}
-.home-bp-ny-flake {
-  position: absolute;
-  top: -10%;
-  color: rgba(248, 250, 252, 0.72);
-  animation-name: home-event-flake-fall;
-  animation-timing-function: linear;
-  animation-iteration-count: infinite;
-}
 .home-bp-ny-art {
   position: relative;
   z-index: 1;
-  margin-top: 10px;
-  border-radius: 12px;
+  width: 118px;
+  height: 92px;
+  border-radius: 10px;
   overflow: hidden;
-  aspect-ratio: 16 / 10;
   background: #0a0e14;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
 }
 .home-bp-ny-img {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center 35%;
+  object-position: center 32%;
   display: block;
-  transform: scale(1.04);
-  transition: transform 0.35s ease;
+  transform: scale(1.03);
+  transition: transform 0.3s ease;
 }
 .home-bp-ny:hover .home-bp-ny-img {
-  transform: scale(1.08);
-}
-.home-bp-ny-art-veil {
-  position: absolute;
-  inset: 0;
-  background:
-    linear-gradient(90deg, transparent 40%, rgba(8, 12, 18, 0.35) 100%),
-    linear-gradient(180deg, transparent 55%, rgba(8, 12, 18, 0.55) 100%);
-  pointer-events: none;
+  transform: scale(1.07);
 }
 .home-bp-ny-body {
   position: relative;
   z-index: 1;
-  margin-top: 8px;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 1px;
+  justify-content: center;
 }
 .home-bp-ny-eyebrow {
   margin: 0;
-  font-size: 0.72rem;
-  letter-spacing: 0.12em;
+  font-size: 0.62rem;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
   color: #86efac;
   font-weight: 700;
+  line-height: 1.2;
 }
 .home-bp-ny-title {
   margin: 0;
   font-family: var(--font-display);
-  font-size: clamp(1.35rem, 2.4vw, 1.85rem);
-  letter-spacing: 0.02em;
+  font-size: 1.22rem;
+  letter-spacing: 0.01em;
   color: #fffbeb;
-  text-shadow: 0 0 18px rgba(253, 224, 71, 0.25);
   line-height: 1.15;
 }
 .home-bp-ny-meta {
   margin: 2px 0 0;
-  font-size: 0.92rem;
-  line-height: 1.4;
-  color: #cbd5e1;
+  font-size: 0.82rem;
+  line-height: 1.3;
+  color: #94a3b8;
 }
 .home-bp-ny-meta strong {
   color: #fde047;
   font-weight: 750;
 }
 .home-bp-ny-cta {
-  margin: 8px 0 0;
+  margin: 4px 0 0;
   font-family: var(--font-display);
-  font-size: 0.95rem;
-  letter-spacing: 0.06em;
-  color: #bbf7d0;
+  font-size: 0.88rem;
+  letter-spacing: 0.04em;
+  color: #fde047;
   font-weight: 700;
-  transition: color 0.15s ease, letter-spacing 0.15s ease;
+  transition: letter-spacing 0.15s ease;
 }
 .home-bp-ny:hover .home-bp-ny-cta {
-  color: #fde047;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
 }
 @media (max-width: 720px) {
   .home-bp-ny {
-    grid-template-columns: 1fr;
-    padding: 16px 14px 14px;
+    max-width: none;
+    height: auto;
+    max-height: none;
+    grid-template-columns: 96px minmax(0, 1fr);
+    padding: 8px 12px 8px 8px;
   }
   .home-bp-ny-art {
-    max-height: 140px;
+    width: 96px;
+    height: 76px;
   }
   .home-bp-ny-title {
-    font-size: 1.35rem;
+    font-size: 1.05rem;
+  }
+  .home-bp-ny-meta {
+    font-size: 0.76rem;
   }
 }
 
