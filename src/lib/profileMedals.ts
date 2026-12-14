@@ -9,6 +9,10 @@ import {
   type BpSeasonState,
 } from "@/lib/battlePassData";
 import { BP_S2_REWARDS } from "@/lib/battlePassSeason2";
+import {
+  BP_S3_TROPHY_ID,
+  BP_S3_TROPHY_IMG,
+} from "@/lib/battlePassSeason3";
 import { prisma } from "@/lib/prisma";
 import {
   isProfileShelfAward,
@@ -69,6 +73,17 @@ const KEECH_HALLOWEEN_TROPHY: ProfileMedalItem = {
   source: "site",
 };
 
+const KEECH_NY3_TROPHY: ProfileMedalItem = {
+  id: BP_S3_TROPHY_ID,
+  name: "Ёлка «Ночная смена»",
+  short: "S3 финал",
+  kind: "medal",
+  level: 25,
+  hover: "Ёлка «Ночная смена» · Финал Battle Pass Season 3",
+  icon: BP_S3_TROPHY_IMG,
+  source: "bp",
+};
+
 /** Медаль лучшему прогнозеру FSSC #1. Keech видит её и как превью. */
 const KEECH_FSSC_PREDICTIONS_MEDAL: ProfileMedalItem = {
   id: "keech-fssc-predictions-medal-v1",
@@ -102,6 +117,7 @@ const BP_ICONS: Record<string, string> = {
   "pb1-best-tester": "/awards/bp-s1-l20-pink-strawberry.png",
   "pb1-gold-bg": "/bp-previews/l5-iskra.png",
   "hw2-trophy": "/bp-halloween/pomegranate-relic-v1-cutout.png?v=3",
+  [BP_S3_TROPHY_ID]: BP_S3_TROPHY_IMG,
 };
 
 function iconFor(r: BpReward): string {
@@ -152,6 +168,12 @@ export async function buildPlayerMedalInventory(
 ): Promise<ProfileMedalItem[]> {
   const clean = String(nick || "").trim();
   if (!clean) return [];
+  const { collisionBySiteNick, resolveProfileAccountNick } = await import(
+    "@/lib/nickCollisions"
+  );
+  const collision = collisionBySiteNick(clean);
+  const accountNick = resolveProfileAccountNick(clean);
+  const bpNick = collision?.siteNick || clean;
   const live = await loadBattlePassState().catch(() => null);
   const s1 =
     isBattlePassSeason2State(live)
@@ -165,7 +187,7 @@ export async function buildPlayerMedalInventory(
     finaleL20: boolean
   ) => {
     if (!state) return [] as ProfileMedalItem[];
-    const prog = progressForNick(state, clean);
+    const prog = progressForNick(state, bpNick, collision?.steamId);
     return rewards
       .filter((r) => r.kind === "medal")
       .filter((r) => {
@@ -191,12 +213,6 @@ export async function buildPlayerMedalInventory(
     ...medalRows(s2, BP_S2_REWARDS, false),
   ];
 
-  // Exact nick first: angel ≠ Angel. URL-слаг AngelBB → аккаунт angel.
-  const { collisionBySiteNick, resolveProfileAccountNick } = await import(
-    "@/lib/nickCollisions"
-  );
-  const collision = collisionBySiteNick(clean);
-  const accountNick = resolveProfileAccountNick(clean);
   const registered =
     (collision?.steamId
       ? await prisma.user.findFirst({
@@ -227,10 +243,12 @@ export async function buildPlayerMedalInventory(
   if (award.trophy || keech) cups.push(KEECH_FRUIT_STRIKE_TROPHY);
   if (award.mvp) cups.push(FRUIT_STRIKE_MVP);
   if (award.prediction || keech) cups.push(KEECH_FSSC_PREDICTIONS_MEDAL);
-  const s2Prog = s2 ? progressForNick(s2, clean) : null;
+  const s2Prog = s2 ? progressForNick(s2, bpNick, collision?.steamId) : null;
   const s2Finished =
     Boolean(s2Prog?.completedAt) || (s2Prog?.currentLevel || 0) >= 25;
   if (keech || s2Finished) cups.push(KEECH_HALLOWEEN_TROPHY);
+  // S3 статуэтка: Keech (превью полки). Live-грант по уровню — при открытии сезона.
+  if (keech) cups.push(KEECH_NY3_TROPHY);
   if (kroasawn) cups.push(KROASAWN_BDAY_MEDAL);
   return [...cups, ...signs, ...bp].filter(isProfileShelfAward);
 }

@@ -20,7 +20,9 @@ export type BpRewardKind =
   | "nick"
   | "medal"
   | "bg"
-  | "customize";
+  | "customize"
+  | "bbc"
+  | "bd";
 
 export type BpReward = {
   level: number;
@@ -34,6 +36,8 @@ export type BpReward = {
   hover?: string;
   /** Своя картинка награды (превью сезонов); без неё — стандартные ассеты PB1 */
   image?: string;
+  /** Сумма валюты (kind bbc / bd). */
+  amount?: number;
 };
 
 export type BpLevel = {

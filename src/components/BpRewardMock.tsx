@@ -258,6 +258,34 @@ export function BpRewardMock({
         <RatingPatchMock player={player} reward={reward} compact={compact} />
       ) : kind === "medal" ? (
         <ShelfMedalMock reward={reward} compact={compact} />
+      ) : kind === "bbc" || kind === "bd" ? (
+        <div className={`bp-mock-rating${compact ? " is-compact" : ""}`}>
+          {!compact ? (
+            <p className="bp-mock-rating-label">
+              {kind === "bbc" ? "BB Coins" : "Черничные доллары"}
+            </p>
+          ) : null}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={
+              reward.image ||
+              (kind === "bbc"
+                ? "/market-cases/case-loot-bbc-20k.png"
+                : "/market-cases/case-loot-bd-1m.png")
+            }
+            alt={reward.name}
+            style={{
+              width: "100%",
+              maxWidth: compact ? 120 : 220,
+              height: "auto",
+              display: "block",
+              margin: "0 auto",
+            }}
+          />
+          {!compact ? (
+            <p className="bp-mock-rating-hint">{reward.preview}</p>
+          ) : null}
+        </div>
       ) : kind === "bg" && bgUrl ? (
         <div
           className="bp-mock-bg"

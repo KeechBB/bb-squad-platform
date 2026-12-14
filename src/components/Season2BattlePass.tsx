@@ -387,7 +387,9 @@ export function Season2BattlePass({
                   className={[
                     "bp-s2-mile",
                     isBg ? "is-bg" : "is-clean",
-                    r.id === "hw2-trophy" ? "is-relic" : "",
+                    r.id === "hw2-trophy" || r.id === "ny3-trophy-tree"
+                      ? "is-relic"
+                      : "",
                     r.id === "hw2-nick" ? "is-nick" : "",
                     r.id === "hw2-knife" || r.id === "hw2-gun"
                       ? "is-blood-knife"
@@ -449,7 +451,12 @@ export function Season2BattlePass({
                 <div
                   className={`bp-s2-side-preview-art${
                     sideReward.kind === "bg" ? " is-bg" : ""
-                  }${sideReward.id === "hw2-trophy" ? " is-relic" : ""}${
+                  }${
+                    sideReward.id === "hw2-trophy" ||
+                    sideReward.id === "ny3-trophy-tree"
+                      ? " is-relic"
+                      : ""
+                  }${
                     sideReward.id === "hw2-knife" || sideReward.id === "hw2-gun"
                       ? " is-blood-knife"
                       : ""
