@@ -18,6 +18,7 @@ import {
   s3RewardFullImage,
   s3RewardMileImage,
 } from "@/lib/battlePassSeason3";
+import { buildS3LevelFaq } from "@/lib/battlePassSeason3Faq";
 import {
   normalizeProfileNickStyle,
   profileNickStyleCssClass,
@@ -78,12 +79,13 @@ export function Season2BattlePass({
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [hoverId, setHoverId] = useState<string | null>(null);
   const [boardPage, setBoardPage] = useState(0);
+  const isNy3 = seasonSkin === "ny3";
   const mileImage =
-    seasonSkin === "ny3" ? s3RewardMileImage : s2RewardMileImage;
+    isNy3 ? s3RewardMileImage : s2RewardMileImage;
   const fullImage =
-    seasonSkin === "ny3" ? s3RewardFullImage : s2RewardFullImage;
-  const idleArt = seasonSkin === "ny3" ? BP_S3_IDLE_ART : BP_S2_IDLE_ART;
-  const heroArt = seasonSkin === "ny3" ? BP_S3_HERO_ART : BP_S2_HERO_ART;
+    isNy3 ? s3RewardFullImage : s2RewardFullImage;
+  const idleArt = isNy3 ? BP_S3_IDLE_ART : BP_S2_IDLE_ART;
+  const heroArt = isNy3 ? BP_S3_HERO_ART : BP_S2_HERO_ART;
 
   const milestoneRewards = useMemo(
     () =>
@@ -98,6 +100,11 @@ export function Season2BattlePass({
     [selected, levels]
   );
 
+  const selectedReward = useMemo(
+    () => rewards.find((r) => r.level === selected),
+    [rewards, selected]
+  );
+
   const previewReward = useMemo(
     () => (previewId ? rewards.find((r) => r.id === previewId) || null : null),
     [previewId, rewards]
@@ -106,7 +113,7 @@ export function Season2BattlePass({
     () => (hoverId ? rewards.find((r) => r.id === hoverId) || null : null),
     [hoverId, rewards]
   );
-  /** Правое окно: ховер → клик-превью → idle-арт */
+  /** Правое окно: ховер → клик-превью → idle-арт (Halloween S2) */
   const sideReward = hoverReward || previewReward;
 
   const cur = selfProgress.currentLevel;
@@ -117,6 +124,36 @@ export function Season2BattlePass({
     100,
     Math.round((progressCurrent / Math.max(1, progressTarget)) * 100)
   );
+
+  const faqBlocks = useMemo(() => {
+    if (!isNy3) return [];
+    const status =
+      selected === cur ? "current" : selected < cur ? "done" : "locked";
+    return buildS3LevelFaq(level, selectedReward, {
+      status,
+      progressCurrent,
+      progressTarget,
+    });
+  }, [
+    isNy3,
+    level,
+    selectedReward,
+    selected,
+    cur,
+    progressCurrent,
+    progressTarget,
+  ]);
+
+  /** Доля заполненной полоски трека: закрытые уровни + доля текущего. */
+  const trackFillPct = useMemo(() => {
+    const n = Math.max(1, levels.length - 1);
+    const done = Math.max(0, Math.min(cur - 1, levels.length - 1));
+    const curFrac =
+      cur >= 1 && cur <= levels.length
+        ? Math.min(1, selfProgress.current / Math.max(1, selfProgress.target))
+        : 0;
+    return Math.min(100, ((done + curFrac) / n) * 100);
+  }, [cur, levels.length, selfProgress.current, selfProgress.target]);
 
   const boardRows = useMemo(
     () => leaderboard.slice(0, TOP_CAP),
@@ -145,7 +182,7 @@ export function Season2BattlePass({
 
   return (
     <CanvasScaleStage contentWidth="full" className="is-bp">
-      <main className="bp-page bp-s2">
+      <main className={`bp-page bp-s2${isNy3 ? " is-ny3" : ""}`}>
         {/* 1 — шапка */}
         <header className="bp-s2-hero">
           <p className="bp-s2-hero-eyebrow">{seasonSubtitle}</p>
@@ -156,9 +193,19 @@ export function Season2BattlePass({
           {statusNote ? <p className="bp-s2-hero-status">{statusNote}</p> : null}
         </header>
 
-        {/* 2 — 25 уровней: круги + плашки наград как на BP1 (зелёные, поверх шапки) */}
-        <section className="bp-s2-track" aria-label="Уровни Season 2">
+        {/* 2 — трек уровней */}
+        <section
+          className="bp-s2-track"
+          aria-label={isNy3 ? "Уровни Season 3" : "Уровни Season 2"}
+        >
           <div className="bp-s2-track-line" aria-hidden />
+          {isNy3 ? (
+            <div
+              className="bp-s2-track-line-fill"
+              style={{ width: `${trackFillPct}%` }}
+              aria-hidden
+            />
+          ) : null}
           {levels.map((l) => {
             const rew = rewards.find((r) => r.level === l.level);
             return (
@@ -171,69 +218,81 @@ export function Season2BattlePass({
                   l.level > cur ? "is-locked" : "",
                   l.level < cur ? "is-done" : "",
                   l.level === cur ? "is-current" : "",
-                  rew ? "has-reward" : "",
+                  !isNy3 && rew ? "has-reward" : "",
                 ]
                   .filter(Boolean)
                   .join(" ")}
-                title={rew ? `${l.title} · ${rew.name}` : l.title}
+                title={
+                  rew
+                    ? `${l.title} · ${rew.name}`
+                    : `${l.title} · ${l.task}`
+                }
                 onClick={() => pickLevel(l.level)}
               >
-                {rew ? (
-                  <span className="bp-s2-node-reward">
-                    <span
-                      className={`bp-s2-reward-mark kind-${rew.kind}`}
-                      title={rew.name}
-                    >
-                      <span className="bp-s2-reward-mark-short">
-                        {rew.short}
+                {!isNy3 ? (
+                  rew ? (
+                    <span className="bp-s2-node-reward">
+                      <span
+                        className={`bp-s2-reward-mark kind-${rew.kind}`}
+                        title={rew.name}
+                      >
+                        <span className="bp-s2-reward-mark-short">
+                          {rew.short}
+                        </span>
+                        <span className="bp-s2-reward-mark-name">
+                          {rew.name}
+                        </span>
                       </span>
-                      <span className="bp-s2-reward-mark-name">{rew.name}</span>
                     </span>
-                  </span>
-                ) : (
-                  <span
-                    className="bp-s2-node-reward bp-s2-node-reward-empty"
-                    aria-hidden
-                  />
-                )}
+                  ) : (
+                    <span
+                      className="bp-s2-node-reward bp-s2-node-reward-empty"
+                      aria-hidden
+                    />
+                  )
+                ) : null}
                 <span className="bp-s2-node-disc">{l.level}</span>
               </button>
             );
           })}
         </section>
 
-        {/* 3+4 — середина: задание+арт | рейтинг */}
+        {/* 3+4 — середина: арт (+задание на S2) | рейтинг */}
         <div className="bp-s2-mid">
           <section className="bp-s2-stage" aria-live="polite">
-            <div className="bp-s2-task">
-              <div className="bp-s2-task-head">
-                <span>Уровень {level.level}</span>
-                <h2>{level.title}</h2>
-              </div>
-              <p className="bp-s2-task-body">{level.task}</p>
-              <div className="bp-s2-task-progress">
-                <div className="bp-s2-task-meta">
-                  <span>
-                    {selected === cur
-                      ? "Текущее задание"
-                      : selected < cur
-                        ? "Выполнено"
-                        : "Ещё не открыто"}
-                  </span>
-                  <span>
-                    {progressCurrent}/{progressTarget} {level.unit}
-                  </span>
-                </div>
-                <div
-                  className="bp-s2-task-bar"
-                  role="progressbar"
-                  aria-valuenow={progressCurrent}
-                  aria-valuemin={0}
-                  aria-valuemax={progressTarget}
-                >
-                  <i style={{ width: `${pct}%` }} />
-                </div>
-              </div>
+            <div className={`bp-s2-task${isNy3 ? " is-art-only" : ""}`}>
+              {!isNy3 ? (
+                <>
+                  <div className="bp-s2-task-head">
+                    <span>Уровень {level.level}</span>
+                    <h2>{level.title}</h2>
+                  </div>
+                  <p className="bp-s2-task-body">{level.task}</p>
+                  <div className="bp-s2-task-progress">
+                    <div className="bp-s2-task-meta">
+                      <span>
+                        {selected === cur
+                          ? "Текущее задание"
+                          : selected < cur
+                            ? "Выполнено"
+                            : "Ещё не открыто"}
+                      </span>
+                      <span>
+                        {progressCurrent}/{progressTarget} {level.unit}
+                      </span>
+                    </div>
+                    <div
+                      className="bp-s2-task-bar"
+                      role="progressbar"
+                      aria-valuenow={progressCurrent}
+                      aria-valuemin={0}
+                      aria-valuemax={progressTarget}
+                    >
+                      <i style={{ width: `${pct}%` }} />
+                    </div>
+                  </div>
+                </>
+              ) : null}
               <div className="bp-s2-task-art">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={heroArt} alt="" />
@@ -374,103 +433,159 @@ export function Season2BattlePass({
           </aside>
         </div>
 
-        {/* 5+6 — низ: 5 кругов | правое окно награды */}
+        {/* 5+6 — S3: FAQ · S2: 5 кругов + превью */}
         <div className="bp-s2-bottom">
-          <section className="bp-s2-milestones" aria-label="Награды сезона">
-            {milestoneRewards.map((r) => {
-              const isBg = r.kind === "bg";
-              const iconSrc = mileImage(r);
-              return (
-                <button
-                  key={r.id}
-                  type="button"
-                  className={[
-                    "bp-s2-mile",
-                    isBg ? "is-bg" : "is-clean",
-                    r.id === "hw2-trophy" || r.id === "ny3-trophy-tree"
-                      ? "is-relic"
-                      : "",
-                    r.id === "hw2-nick" ? "is-nick" : "",
-                    r.id === "hw2-knife" || r.id === "hw2-gun"
-                      ? "is-blood-knife"
-                      : "",
-                    previewId === r.id ? "is-on" : "",
-                    hoverId === r.id ? "is-hover" : "",
-                  ]
-                    .filter(Boolean)
-                    .join(" ")}
-                  onClick={() => openReward(r)}
-                  onMouseEnter={() => setHoverId(r.id)}
-                  onMouseLeave={() => setHoverId(null)}
-                  onFocus={() => setHoverId(r.id)}
-                  onBlur={() => setHoverId(null)}
-                  title={`Уровень ${r.level} · ${r.name}`}
-                >
-                  <span className="bp-s2-mile-lvl" data-text={`Уровень ${r.level}`}>
-                    Уровень {r.level}
+          {isNy3 ? (
+            <section className="bp-s2-faq" aria-label="FAQ уровня">
+              <header className="bp-s2-faq-head">
+                <p className="bp-s2-faq-eyebrow">FAQ уровня</p>
+                <h3>
+                  Ур. {level.level} · {level.title}
+                </h3>
+                <p className="bp-s2-faq-task">{level.task}</p>
+                <div className="bp-s2-faq-progress">
+                  <span>
+                    {selected === cur
+                      ? "Текущее задание"
+                      : selected < cur
+                        ? "Выполнено"
+                        : "Ещё не открыто"}
                   </span>
-                  <span className="bp-s2-mile-ring">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={iconSrc} alt="" />
+                  <span>
+                    {progressCurrent}/{progressTarget} {level.unit}
                   </span>
-                </button>
-              );
-            })}
-          </section>
-
-          <aside
-            className={`bp-s2-side-art${sideReward ? " has-preview" : ""}${
-              hoverReward ? " is-hovering" : ""
-            }`}
-            aria-label="Превью награды"
-          >
-            {sideReward ? (
-              <div className="bp-s2-side-preview">
-                {previewReward && !hoverReward ? (
-                  <button
-                    type="button"
-                    className="bp-s2-preview-close"
-                    aria-label="Закрыть"
-                    onClick={() => setPreviewId(null)}
+                  <div
+                    className="bp-s2-task-bar"
+                    role="progressbar"
+                    aria-valuenow={progressCurrent}
+                    aria-valuemin={0}
+                    aria-valuemax={progressTarget}
                   >
-                    ×
-                  </button>
-                ) : null}
-                <p className="bp-s2-side-preview-lvl">
-                  Уровень {sideReward.level} · {sideReward.short}
-                </p>
-                <strong className="bp-s2-side-preview-name">
-                  {sideReward.name}
-                </strong>
-                <p className="bp-s2-side-preview-desc">
-                  <span className="bp-s2-side-preview-desc-label">
-                    За что награда
-                  </span>
-                  {sideReward.preview || sideReward.hover}
-                </p>
-                <div
-                  className={`bp-s2-side-preview-art${
-                    sideReward.kind === "bg" ? " is-bg" : ""
-                  }${
-                    sideReward.id === "hw2-trophy" ||
-                    sideReward.id === "ny3-trophy-tree"
-                      ? " is-relic"
-                      : ""
-                  }${
-                    sideReward.id === "hw2-knife" || sideReward.id === "hw2-gun"
-                      ? " is-blood-knife"
-                      : ""
-                  }`}
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={fullImage(sideReward)} alt="" />
+                    <i style={{ width: `${pct}%` }} />
+                  </div>
                 </div>
+              </header>
+              <div className="bp-s2-faq-grid">
+                {faqBlocks.map((block) => (
+                  <article key={block.title} className="bp-s2-faq-card">
+                    <h4>{block.title}</h4>
+                    <ul>
+                      {block.bullets.map((b, i) => (
+                        <li key={`${block.title}-${i}`}>{b}</li>
+                      ))}
+                    </ul>
+                  </article>
+                ))}
+                {selectedReward?.image ? (
+                  <aside className="bp-s2-faq-reward-art">
+                    <p>Награда</p>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={fullImage(selectedReward)}
+                      alt={selectedReward.name}
+                    />
+                  </aside>
+                ) : null}
               </div>
-            ) : (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img className="bp-s2-side-idle" src={idleArt} alt="" />
-            )}
-          </aside>
+            </section>
+          ) : (
+            <>
+              <section className="bp-s2-milestones" aria-label="Награды сезона">
+                {milestoneRewards.map((r) => {
+                  const isBg = r.kind === "bg";
+                  const iconSrc = mileImage(r);
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      className={[
+                        "bp-s2-mile",
+                        isBg ? "is-bg" : "is-clean",
+                        r.id === "hw2-trophy" ? "is-relic" : "",
+                        r.id === "hw2-nick" ? "is-nick" : "",
+                        r.id === "hw2-knife" || r.id === "hw2-gun"
+                          ? "is-blood-knife"
+                          : "",
+                        previewId === r.id ? "is-on" : "",
+                        hoverId === r.id ? "is-hover" : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" ")}
+                      onClick={() => openReward(r)}
+                      onMouseEnter={() => setHoverId(r.id)}
+                      onMouseLeave={() => setHoverId(null)}
+                      onFocus={() => setHoverId(r.id)}
+                      onBlur={() => setHoverId(null)}
+                      title={`Уровень ${r.level} · ${r.name}`}
+                    >
+                      <span
+                        className="bp-s2-mile-lvl"
+                        data-text={`Уровень ${r.level}`}
+                      >
+                        Уровень {r.level}
+                      </span>
+                      <span className="bp-s2-mile-ring">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={iconSrc} alt="" />
+                      </span>
+                    </button>
+                  );
+                })}
+              </section>
+
+              <aside
+                className={`bp-s2-side-art${sideReward ? " has-preview" : ""}${
+                  hoverReward ? " is-hovering" : ""
+                }`}
+                aria-label="Превью награды"
+              >
+                {sideReward ? (
+                  <div className="bp-s2-side-preview">
+                    {previewReward && !hoverReward ? (
+                      <button
+                        type="button"
+                        className="bp-s2-preview-close"
+                        aria-label="Закрыть"
+                        onClick={() => setPreviewId(null)}
+                      >
+                        ×
+                      </button>
+                    ) : null}
+                    <p className="bp-s2-side-preview-lvl">
+                      Уровень {sideReward.level} · {sideReward.short}
+                    </p>
+                    <strong className="bp-s2-side-preview-name">
+                      {sideReward.name}
+                    </strong>
+                    <p className="bp-s2-side-preview-desc">
+                      <span className="bp-s2-side-preview-desc-label">
+                        За что награда
+                      </span>
+                      {sideReward.preview || sideReward.hover}
+                    </p>
+                    <div
+                      className={`bp-s2-side-preview-art${
+                        sideReward.kind === "bg" ? " is-bg" : ""
+                      }${
+                        sideReward.id === "hw2-trophy" ? " is-relic" : ""
+                      }${
+                        sideReward.id === "hw2-knife" ||
+                        sideReward.id === "hw2-gun"
+                          ? " is-blood-knife"
+                          : ""
+                      }`}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={fullImage(sideReward)} alt="" />
+                    </div>
+                  </div>
+                ) : (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img className="bp-s2-side-idle" src={idleArt} alt="" />
+                )}
+              </aside>
+            </>
+          )}
         </div>
       </main>
     </CanvasScaleStage>

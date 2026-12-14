@@ -23436,7 +23436,7 @@ body:has(.replay-page-stage) {
   color: #f0b27a;
 }
 
-/* === Season 2 Halloween layout (wireframe) � only .bp-s2, live BP untouched === */
+/* === Season 2 Halloween layout (wireframe) — only .bp-s2, live BP untouched === */
 .bp-page.bp-s2 {
   --s2-green: #4ade80;
   --s2-orange: #fb923c;
@@ -23454,11 +23454,212 @@ body:has(.replay-page-stage) {
   min-height: 0;
   height: 100%;
   max-height: 100%;
-  /* visible: ?????? ?????? ????? ??????????? ????? */
+  /* visible: плашки наград могут вылезать вверх */
   overflow: visible;
   width: 100%;
   padding: 0;
   box-sizing: border-box;
+}
+
+/* Season 3 NY: кружки без плашек · FAQ внизу · арт крупнее */
+.bp-page.bp-s2.is-ny3 {
+  grid-template-rows: auto auto minmax(0, 1.55fr) minmax(210px, 0.78fr);
+  grid-template-areas:
+    "hero hero"
+    "track track"
+    "stage board"
+    "faq faq";
+}
+.bp-page.bp-s2.is-ny3 .bp-s2-track {
+  --s2-reward-h: 0px;
+  min-height: var(--s2-disc);
+  margin-top: -6px;
+  padding-top: 4px;
+  padding-bottom: 10px;
+}
+.bp-page.bp-s2.is-ny3 .bp-s2-track-line {
+  top: calc(4px + var(--s2-disc) / 2);
+  height: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 4px;
+}
+.bp-page.bp-s2.is-ny3 .bp-s2-track-line-fill {
+  position: absolute;
+  left: calc(10px + 100% / var(--s2-levels) / 2);
+  top: calc(4px + var(--s2-disc) / 2);
+  height: 4px;
+  max-width: calc(100% - 20px - 100% / var(--s2-levels));
+  border-radius: 4px;
+  background: linear-gradient(
+    90deg,
+    #16a34a 0%,
+    #4ade80 55%,
+    #f97316 100%
+  );
+  box-shadow: 0 0 12px rgba(74, 222, 128, 0.45);
+  pointer-events: none;
+  z-index: 0;
+  transition: width 0.35s ease;
+}
+.bp-page.bp-s2.is-ny3 .bp-s2-node {
+  gap: 0;
+}
+.bp-page.bp-s2.is-ny3 .bp-s2-node-disc {
+  border-width: 2px;
+  border-color: rgba(148, 163, 184, 0.4);
+  background: linear-gradient(160deg, #12161a, #07090c);
+  color: #94a3b8;
+}
+.bp-page.bp-s2.is-ny3 .bp-s2-node.is-done .bp-s2-node-disc {
+  border-color: #4ade80;
+  color: #ecfdf5;
+  background: linear-gradient(160deg, #166534, #14532d);
+  box-shadow:
+    0 0 0 2px rgba(74, 222, 128, 0.25),
+    0 0 14px rgba(74, 222, 128, 0.4);
+}
+.bp-page.bp-s2.is-ny3 .bp-s2-node.is-current .bp-s2-node-disc {
+  border-color: #fb923c;
+  color: #fff7ed;
+  background: linear-gradient(160deg, #15803d, #c2410c);
+  box-shadow:
+    0 0 0 3px rgba(249, 115, 22, 0.35),
+    0 0 18px rgba(249, 115, 22, 0.45);
+}
+.bp-page.bp-s2.is-ny3 .bp-s2-node.is-on:not(.is-current) .bp-s2-node-disc {
+  border-color: #86efac;
+  box-shadow: 0 0 0 2px rgba(134, 239, 172, 0.35);
+}
+.bp-page.bp-s2.is-ny3 .bp-s2-node.is-locked .bp-s2-node-disc {
+  opacity: 0.55;
+}
+.bp-page.bp-s2.is-ny3 .bp-s2-task.is-art-only {
+  padding: 0;
+  gap: 0;
+}
+.bp-page.bp-s2.is-ny3 .bp-s2-task.is-art-only .bp-s2-task-art {
+  flex: 1 1 auto;
+  border-radius: 14px;
+  border: 0;
+  min-height: 100%;
+}
+.bp-page.bp-s2.is-ny3 .bp-s2-task.is-art-only .bp-s2-task-art img {
+  object-position: center 35%;
+}
+.bp-page.bp-s2.is-ny3 .bp-s2-faq {
+  grid-area: faq;
+  min-height: 0;
+  overflow: auto;
+  border-radius: 14px;
+  border: 1px solid rgba(74, 222, 128, 0.28);
+  background:
+    linear-gradient(180deg, rgba(10, 18, 14, 0.95), rgba(8, 10, 14, 0.92));
+  padding: 12px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.bp-page.bp-s2.is-ny3 .bp-s2-faq-head {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 16px;
+  align-items: end;
+}
+.bp-page.bp-s2.is-ny3 .bp-s2-faq-eyebrow {
+  margin: 0;
+  grid-column: 1 / -1;
+  font-family: var(--font-display);
+  font-size: 0.68rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--s2-green);
+}
+.bp-page.bp-s2.is-ny3 .bp-s2-faq-head h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  color: #ecfdf5;
+}
+.bp-page.bp-s2.is-ny3 .bp-s2-faq-task {
+  margin: 0;
+  grid-column: 1 / -1;
+  font-size: 0.92rem;
+  color: #d1fae5;
+}
+.bp-page.bp-s2.is-ny3 .bp-s2-faq-progress {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 12px;
+  font-size: 0.78rem;
+  color: #bbf7d0;
+}
+.bp-page.bp-s2.is-ny3 .bp-s2-faq-progress .bp-s2-task-bar {
+  grid-column: 1 / -1;
+}
+.bp-page.bp-s2.is-ny3 .bp-s2-faq-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px;
+  min-height: 0;
+}
+.bp-page.bp-s2.is-ny3 .bp-s2-faq-card {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(74, 222, 128, 0.18);
+  background: rgba(0, 0, 0, 0.28);
+  min-height: 0;
+}
+.bp-page.bp-s2.is-ny3 .bp-s2-faq-card h4 {
+  margin: 0 0 6px;
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+  color: #86efac;
+}
+.bp-page.bp-s2.is-ny3 .bp-s2-faq-card ul {
+  margin: 0;
+  padding: 0 0 0 1.1em;
+  font-size: 0.78rem;
+  line-height: 1.35;
+  color: #e2e8f0;
+}
+.bp-page.bp-s2.is-ny3 .bp-s2-faq-card li + li {
+  margin-top: 4px;
+}
+.bp-page.bp-s2.is-ny3 .bp-s2-faq-reward-art {
+  border-radius: 10px;
+  border: 1px solid rgba(167, 139, 250, 0.28);
+  background: #050608;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-height: 0;
+}
+.bp-page.bp-s2.is-ny3 .bp-s2-faq-reward-art p {
+  margin: 0;
+  font-size: 0.7rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #c4b5fd;
+}
+.bp-page.bp-s2.is-ny3 .bp-s2-faq-reward-art img {
+  width: 100%;
+  max-height: 140px;
+  object-fit: contain;
+  display: block;
+}
+@media (max-width: 1100px) {
+  .bp-page.bp-s2.is-ny3 .bp-s2-faq-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+  .bp-page.bp-s2.is-ny3 .bp-s2-faq-reward-art {
+    grid-column: 1 / -1;
+    max-height: 160px;
+  }
 }
 
 .bp-s2-hero {
@@ -36588,7 +36789,7 @@ body:has(.faction-page--nora) .shell {
   }
 }
 
-/* ��� ���������� � ������ 14� ��� */
+/* ��� ���������� � ������ 14� ��� */
 .faction-online-panel {
   display: flex;
   flex-direction: column;
@@ -37299,7 +37500,7 @@ body:has(.faction-page--nora) .shell {
   background: rgba(250, 204, 21, 0.14);
 }
 
-/* Full-hub winter snow overlay (pointer-events none � clicks stay on CW/tiles) */
+/* Full-hub winter snow overlay (pointer-events none � clicks stay on CW/tiles) */
 .home-hub-snow {
   position: absolute;
   inset: 0;
