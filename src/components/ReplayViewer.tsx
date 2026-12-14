@@ -621,6 +621,34 @@ function KfSkullIcon() {
   );
 }
 
+/** Green medkit / field dressing mark for revive rows. */
+function KfMedkitIcon() {
+  return (
+    <svg
+      className="kf-icon kf-medkit"
+      viewBox="0 0 16 16"
+      width="14"
+      height="14"
+      aria-hidden
+    >
+      <rect
+        x="1.5"
+        y="3.5"
+        width="13"
+        height="10"
+        rx="1.6"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.6"
+      />
+      <path
+        fill="currentColor"
+        d="M7.15 5.2h1.7v2.1h2.1v1.7h-2.1v2.1h-1.7v-2.1h-2.1V7.3h2.1V5.2z"
+      />
+    </svg>
+  );
+}
+
 export function ReplayViewer({ data }: Props) {
   const map = useMemo(
     () => resolveReplayMap(data.mapKey, data.layer),
@@ -693,22 +721,24 @@ export function ReplayViewer({ data }: Props) {
   );
   const hits = useMemo(() => data.fx?.hits || [], [data.fx?.hits]);
   const shots = useMemo(() => data.fx?.shots || [], [data.fx?.shots]);
-  // Killfeed: only NOK lines (killer · pulse · victim). Drop paired giveup duplicates.
+  // Killfeed: NOK lines + medic revives. Drop paired giveup duplicates.
   const feed = useMemo(() => {
     const raw = data.events?.feed || [];
-    const noks = raw.filter((e) => e.incap !== false);
-    // Prefer explicit incap=true; if flag missing, keep row
-    const onlyNok = raw.some((e) => e.incap === true)
-      ? raw.filter((e) => e.incap === true)
-      : noks;
-    const slim: typeof onlyNok = [];
-    for (const e of onlyNok) {
+    const hasExplicitIncap = raw.some((e) => e.incap === true);
+    const rows = raw.filter((e) => {
+      if (e.revive) return true;
+      if (hasExplicitIncap) return e.incap === true;
+      return e.incap !== false;
+    });
+    const slim: typeof rows = [];
+    for (const e of rows) {
       const prev = slim[slim.length - 1];
       if (
         prev &&
         prev.t === e.t &&
         prev.victim === e.victim &&
-        (prev.killer || "") === (e.killer || "")
+        (prev.killer || "") === (e.killer || "") &&
+        !!prev.revive === !!e.revive
       ) {
         continue;
       }
@@ -815,6 +845,7 @@ export function ReplayViewer({ data }: Props) {
     let lastWeapon: string | null = null;
     for (const e of feed) {
       if (e.t > t) break;
+      if (e.revive) continue;
       if (e.killer === selected) {
         nokGiven += 1;
         if (e.weapon) lastWeapon = e.weapon;
@@ -2808,11 +2839,16 @@ export function ReplayViewer({ data }: Props) {
                 : undefined;
               const killerTeam = resolvePlayerTeamId(killerPl);
               const victimTeam = resolvePlayerTeamId(victimPl);
+              const isRevive = !!e.revive;
               return (
               <div
-                key={`${e.t}-${e.killer}-${e.victim}-${i}`}
-                className="replay-killfeed-row is-nok"
-                title="Нок"
+                key={`${e.t}-${e.killer}-${e.victim}-${isRevive ? "r" : "n"}-${i}`}
+                className={
+                  isRevive
+                    ? "replay-killfeed-row is-revive"
+                    : "replay-killfeed-row is-nok"
+                }
+                title={isRevive ? "Рес" : "Нок"}
               >
                 <span className="kf-time">{formatDuration(e.t)}</span>
                 <span
@@ -2826,8 +2862,11 @@ export function ReplayViewer({ data }: Props) {
                 >
                   {e.killer || "—"}
                 </span>
-                <span className="kf-state" aria-label="нок">
-                  <KfPulseIcon />
+                <span
+                  className={isRevive ? "kf-state is-revive" : "kf-state"}
+                  aria-label={isRevive ? "рес" : "нок"}
+                >
+                  {isRevive ? <KfMedkitIcon /> : <KfPulseIcon />}
                 </span>
                 <span
                   className={

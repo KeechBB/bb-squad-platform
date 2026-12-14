@@ -153,6 +153,8 @@ export type ReplayPayload = {
       damage?: number | null;
       weapon?: string | null;
       incap?: boolean;
+      /** Medic / bandage revive (left = medic, right = patient). */
+      revive?: boolean;
     }>;
   };
   /** Live ticket timelines keyed by viewer team id ("1" / "2"). */

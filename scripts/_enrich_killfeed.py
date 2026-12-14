@@ -69,6 +69,8 @@ def main() -> None:
 
     pawn_name: dict[int, str] = {}
     actor_class: dict[int, str] = {}
+    dressing_owner: dict[int, int] = {}  # field dressing actor → medic pawn
+    revives_raw: list[dict] = []
 
     # chronological combat-ish stream
     stream: list[dict] = []
@@ -102,6 +104,25 @@ def main() -> None:
                 owner = jint(dec.get("int_packed"))
                 if owner in ps_name and "soldier" in low:
                     pawn_name[actor] = ps_name[owner]
+                if owner and "fielddressing" in low:
+                    dressing_owner[actor] = owner
+
+            if pn == "Instigator" and actor is not None and "fielddressing" in low:
+                inst = jint(dec.get("int_packed"))
+                if inst:
+                    dressing_owner[actor] = inst
+
+            if pn == "HealedTarget" and actor is not None and "fielddressing" in low:
+                tgt = jint(dec.get("int_packed"))
+                if tgt:
+                    revives_raw.append(
+                        {
+                            "t": t,
+                            "owner": dressing_owner.get(actor),
+                            "target": tgt,
+                            "medic_kit": "medic" in low,
+                        }
+                    )
 
             if pn == "PawnInstigator" and actor is not None:
                 stream.append(
@@ -281,6 +302,42 @@ def main() -> None:
     # Also add high-damage resolved hits that never got an official kill row
     # (optional) — skip to avoid spam; official kills cover NOK/KILL pairs.
 
+    # Revives from medkit / field dressing HealedTarget
+    revive_rows: list[dict] = []
+    for r in revives_raw:
+        owner = r.get("owner")
+        tgt = r.get("target")
+        if not owner or not tgt:
+            continue
+        medic = pawn_name.get(owner)
+        patient = pawn_name.get(tgt)
+        if not medic or not patient or medic == patient:
+            continue
+        revive_rows.append(
+            {
+                "t": r["t"],
+                "killer": medic,
+                "victim": patient,
+                "weapon": "REVIVE",
+                "damage": None,
+                "incap": False,
+                "revive": True,
+            }
+        )
+    revive_rows.sort(key=lambda x: x["t"])
+    revive_slim: list[dict] = []
+    for row in revive_rows:
+        prev = revive_slim[-1] if revive_slim else None
+        if (
+            prev
+            and row["t"] - prev["t"] < 2500
+            and row["killer"] == prev["killer"]
+            and row["victim"] == prev["victim"]
+        ):
+            continue
+        revive_slim.append(row)
+    feed.extend(revive_slim)
+
     feed.sort(key=lambda x: x["t"])
     # dedupe identical rows within 50ms
     slim: list[dict] = []
@@ -290,6 +347,7 @@ def main() -> None:
             and row["t"] - slim[-1]["t"] < 50
             and row.get("victim") == slim[-1].get("victim")
             and row.get("incap") == slim[-1].get("incap")
+            and row.get("revive") == slim[-1].get("revive")
             and row.get("killer") == slim[-1].get("killer")
         ):
             continue
@@ -320,6 +378,7 @@ def main() -> None:
 
     with_killer = sum(1 for x in slim if x.get("killer"))
     with_weapon = sum(1 for x in slim if x.get("weapon"))
+    with_revive = sum(1 for x in slim if x.get("revive"))
     print(
         "feed",
         len(slim),
@@ -327,6 +386,8 @@ def main() -> None:
         with_killer,
         "weapon",
         with_weapon,
+        "revive",
+        with_revive,
         "hits_traced",
         len(slim_hits),
     )
