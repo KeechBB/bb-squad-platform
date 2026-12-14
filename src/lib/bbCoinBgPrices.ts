@@ -50,12 +50,13 @@ export const BG_BUY_PRICES_BBC: Record<MarketBgId, number> = {
   "ny2027-bg-side-trees": 15_000,
   "ny2027-bg-velvet-fir": 15_000,
   "ny2027-bg-frost-lanterns": 15_000,
-  "bd-faction-uley-bg": 8_500,
-  "bd-faction-orda-bg": 8_500,
-  "bd-faction-staya-bg": 8_500,
-  "bd-faction-legion-bg": 8_500,
-  "bd-faction-sbord-bg": 8_500,
-  "bd-faction-tabor-bg": 8_500,
+  /** B$ через override валюты; номинал без ×10. */
+  "bd-faction-uley-bg": 850,
+  "bd-faction-orda-bg": 850,
+  "bd-faction-staya-bg": 850,
+  "bd-faction-legion-bg": 850,
+  "bd-faction-sbord-bg": 850,
+  "bd-faction-tabor-bg": 850,
 };
 
 export function bgBuyPriceBbc(id: MarketBgId): number {
