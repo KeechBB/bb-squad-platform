@@ -284,44 +284,12 @@ export function getMarketCase(id: string): MarketCaseDef | null {
   return MARKET_CASES.find((c) => c.id === id) || null;
 }
 
-/**
- * Орг. стримеры (не игроки BB) — кейсы/банк закрыты.
- * Канон: docs/BB-ORG-STREAMERS.md
- */
-export const CASE_ORG_STREAMER_STEAM_IDS = new Set([
-  "76561199421997729", // Shmeliys
-]);
-
-/** Текст заглушки для вкладок «Кейсы» / «Банк» вне [BB]. */
-export const BB_CLAN_MARKET_EXTRAS_STUB =
-  "Этот контент доступен только участникам клана BlackBerry";
-
-/**
- * Кейсы + Банк: только ClanMember [BB].
- * Орг. стримерам — нет. Нашивки/фон/шрифт открыты всем.
- */
-export async function canAccessBbClanMarketExtras(
-  steamId: string | null | undefined
-): Promise<boolean> {
-  const sid = String(steamId || "").trim();
-  if (!sid) return false;
-  if (CASE_ORG_STREAMER_STEAM_IDS.has(sid)) return false;
-  const row = await prisma.clanMember.findFirst({
-    where: {
-      user: { steamId: sid },
-      clan: { tag: "BB", isExternal: false },
-    },
-    select: { id: true },
-  });
-  return Boolean(row);
-}
-
-/** @deprecated alias — то же, что canAccessBbClanMarketExtras */
-export async function canAccessMarketCases(
-  steamId: string | null | undefined
-): Promise<boolean> {
-  return canAccessBbClanMarketExtras(steamId);
-}
+export {
+  CASE_ORG_STREAMER_STEAM_IDS,
+  canAccessBbClanMarketExtras,
+  canAccessBbClanMarketExtras as canAccessMarketCases,
+} from "@/lib/marketBbClanAccess";
+export { BB_CLAN_MARKET_EXTRAS_STUB } from "@/lib/marketBbClanStubText";
 
 type RawItem = {
   key: string;

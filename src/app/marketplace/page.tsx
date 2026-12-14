@@ -1,7 +1,7 @@
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { MarketplaceClient } from "@/components/MarketplaceClient";
-import { canAccessBbClanMarketExtras } from "@/lib/marketCases";
+import { canAccessBbClanMarketExtras } from "@/lib/marketBbClanAccess";
 
 export const dynamic = "force-dynamic";
 

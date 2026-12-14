@@ -20,7 +20,7 @@ import {
   openBankDeposit,
   saveDepositPresetRates,
 } from "@/lib/bankDeposits";
-import { canAccessBbClanMarketExtras } from "@/lib/marketCases";
+import { canAccessBbClanMarketExtras } from "@/lib/marketBbClanAccess";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";

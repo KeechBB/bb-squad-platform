@@ -1,4 +1,4 @@
-import { BB_CLAN_MARKET_EXTRAS_STUB } from "@/lib/marketCases";
+import { BB_CLAN_MARKET_EXTRAS_STUB } from "@/lib/marketBbClanStubText";
 
 type Props = {
   title: string;
