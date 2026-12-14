@@ -23534,6 +23534,9 @@ body:has(.replay-page-stage) {
   border-color: #86efac;
   box-shadow: 0 0 0 2px rgba(134, 239, 172, 0.35);
 }
+.bp-page.bp-s2.is-ny3 .bp-s2-node.is-locked {
+  opacity: 1;
+}
 .bp-page.bp-s2.is-ny3 .bp-s2-node.is-locked .bp-s2-node-disc {
   opacity: 1;
   border-color: #cbd5e1;
