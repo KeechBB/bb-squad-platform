@@ -1,13 +1,13 @@
 /**
  * Центробанк шрифтов ника (BB Coins).
- * Продать = 80% от купить. Дневные акции — bbCoinFontDailyDeals.ts
+ * BBC: продать = 10% от купить. Дневные акции — bbCoinFontDailyDeals.ts
  */
 import {
   PROFILE_NICK_STYLE_OPTIONS,
   type ProfileNickStyleId,
 } from "@/lib/profileNickStyles";
 import { MARKET_FONT_ORDER, type MarketFontId } from "@/lib/marketFontIds";
-import { PATCH_SELL_OF_BUY } from "@/lib/bbCoinPatchPrices";
+import { PATCH_SELL_OF_BUY_BBC } from "@/lib/bbCoinPatchPrices";
 
 export { MARKET_FONT_ORDER } from "@/lib/marketFontIds";
 
@@ -21,10 +21,10 @@ export const FONT_MARKET_SOURCE: Record<MarketFontId, string> = {
   "hw2-violet-gothic": "Halloween BP S2 · L15",
 };
 
-/** Цены купить. */
+/** Цены купить (BBC уже ×10, 2026-12-14). */
 export const FONT_BUY_PRICES_BBC: Record<MarketFontId, number> = {
-  "bp-l10-aurum-clean": 3000,
-  "hw2-violet-gothic": 2500,
+  "bp-l10-aurum-clean": 30_000,
+  "hw2-violet-gothic": 25_000,
 };
 
 export function fontBuyPriceBbc(id: MarketFontId): number {
@@ -32,7 +32,7 @@ export function fontBuyPriceBbc(id: MarketFontId): number {
 }
 
 export function fontSellPriceBbc(id: MarketFontId): number {
-  return Math.round(fontBuyPriceBbc(id) * PATCH_SELL_OF_BUY);
+  return Math.round(fontBuyPriceBbc(id) * PATCH_SELL_OF_BUY_BBC);
 }
 
 export type MarketFontCard = {

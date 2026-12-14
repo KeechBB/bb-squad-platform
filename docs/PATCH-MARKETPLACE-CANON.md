@@ -38,18 +38,18 @@
 3. Экипировка ≠ владение.
 4. Сделки атомарны (списание продавцу / зачисление покупателю).
 5. Рейтинг RP паблика за деньги не продаём.
-6. **Центробанк:** продать = **80%** от цены «купить» (`PATCH_SELL_OF_BUY`). Прайс — `src/lib/bbCoinPatchPrices.ts`.
+6. **Центробанк:** BBC — продать = **10%** от «купить»; B$ — продать = **80%** (`patchSellOfBuy`). Прайс — `src/lib/bbCoinPatchPrices.ts`.
 7. **Battle Pass age:** номинал в коде = **100% текущего** сезона. Предыдущий BP → **×2**, предпредыдущий → **×3**… (`marketBpEconomy.ts`). Плюс редкость: мало копий у игроков → до **×2** (референс 20 шт.).
 
 | id | Номинал BBC | Примечание |
 |----|-------------|------------|
-| `bp-l15-keech` | 4000 | classic → ×2 при текущем hw2 |
-| `creator-orange-phantom` | 4500 | не BP |
-| `creator-fruit-strike-ak-v2` | 1800 | не BP |
-| `hw2-knife-hook` | 300 | текущий BP ×1 |
-| `hw2-ak-pumpkin` | 1200 | текущий BP ×1 |
-| `creator-event-scar-lemon` | 500 | не BP |
-| `creator-event-saiga-apple` | 500 | не BP |
+| `bp-l15-keech` | 40 000 | classic → ×2 при текущем hw2 |
+| `creator-orange-phantom` | 45 000 | не BP |
+| `creator-fruit-strike-ak-v2` | 18 000 | не BP |
+| `hw2-knife-hook` | 3 000 | текущий BP ×1 |
+| `hw2-ak-pumpkin` | 12 000 | текущий BP ×1 |
+| `creator-event-scar-lemon` | 5 000 | не BP |
+| `creator-event-saiga-apple` | 5 000 | не BP |
 
 ## Фоны профиля (фаза 1.2)
 

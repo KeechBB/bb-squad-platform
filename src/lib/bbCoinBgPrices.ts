@@ -1,11 +1,11 @@
 /**
  * Центробанк фонов профиля (BB Coins).
- * Продать = 80% от купить. Дневные акции — bbCoinBgDailyDeals.ts
+ * BBC: продать = 10% от купить. Дневные акции — bbCoinBgDailyDeals.ts
  */
 import type { ProfileBgId } from "@/lib/profileBg";
 import { PROFILE_BG_OPTIONS, profileBgUrl } from "@/lib/profileBg";
 import { MARKET_BG_ORDER, type MarketBgId } from "@/lib/marketBgIds";
-import { PATCH_SELL_OF_BUY } from "@/lib/bbCoinPatchPrices";
+import { PATCH_SELL_OF_BUY_BBC } from "@/lib/bbCoinPatchPrices";
 
 export { MARKET_BG_ORDER } from "@/lib/marketBgIds";
 
@@ -41,21 +41,21 @@ export const BG_MARKET_SOURCE: Record<MarketBgId, string> = {
   "bd-faction-tabor-bg": "B$ · Фракция Табор",
 };
 
-/** Цены купить — редкость / способ получения. */
+/** Цены купить — редкость / способ получения (BBC уже ×10, 2026-12-14). */
 export const BG_BUY_PRICES_BBC: Record<MarketBgId, number> = {
-  "bp-l5-gold": 600,
-  "hw2-night-harvest": 900,
-  "creator-fruit-strike-place3-v3": 1200,
-  "creator-royal-core": 2800,
-  "ny2027-bg-side-trees": 1500,
-  "ny2027-bg-velvet-fir": 1500,
-  "ny2027-bg-frost-lanterns": 1500,
-  "bd-faction-uley-bg": 850,
-  "bd-faction-orda-bg": 850,
-  "bd-faction-staya-bg": 850,
-  "bd-faction-legion-bg": 850,
-  "bd-faction-sbord-bg": 850,
-  "bd-faction-tabor-bg": 850,
+  "bp-l5-gold": 6_000,
+  "hw2-night-harvest": 9_000,
+  "creator-fruit-strike-place3-v3": 12_000,
+  "creator-royal-core": 28_000,
+  "ny2027-bg-side-trees": 15_000,
+  "ny2027-bg-velvet-fir": 15_000,
+  "ny2027-bg-frost-lanterns": 15_000,
+  "bd-faction-uley-bg": 8_500,
+  "bd-faction-orda-bg": 8_500,
+  "bd-faction-staya-bg": 8_500,
+  "bd-faction-legion-bg": 8_500,
+  "bd-faction-sbord-bg": 8_500,
+  "bd-faction-tabor-bg": 8_500,
 };
 
 export function bgBuyPriceBbc(id: MarketBgId): number {
@@ -63,7 +63,7 @@ export function bgBuyPriceBbc(id: MarketBgId): number {
 }
 
 export function bgSellPriceBbc(id: MarketBgId): number {
-  return Math.round(bgBuyPriceBbc(id) * PATCH_SELL_OF_BUY);
+  return Math.round(bgBuyPriceBbc(id) * PATCH_SELL_OF_BUY_BBC);
 }
 
 export type MarketBgCard = {

@@ -4,7 +4,7 @@
  * (скидка / наценка / продажа+); третий вид отпадает.
  */
 import { MARKET_FONT_ORDER, type MarketFontId } from "@/lib/marketFontIds";
-import { PATCH_SELL_OF_BUY } from "@/lib/bbCoinPatchPrices";
+import { PATCH_SELL_OF_BUY_BBC } from "@/lib/bbCoinPatchPrices";
 import { fontBuyPriceBbc } from "@/lib/bbCoinFontPrices";
 import { mskYmd } from "@/lib/eventDay";
 
@@ -101,7 +101,7 @@ export function fontSellPriceBbcToday(
   id: MarketFontId,
   day = mskYmd()
 ): number {
-  let sell = Math.round(fontBuyPriceBbcToday(id, day) * PATCH_SELL_OF_BUY);
+  let sell = Math.round(fontBuyPriceBbcToday(id, day) * PATCH_SELL_OF_BUY_BBC);
   if (dailyFontDealKindFor(id, day) === "sellboost") {
     sell = Math.round(sell * FONT_DAILY_SELL_BOOST_MULT);
   }

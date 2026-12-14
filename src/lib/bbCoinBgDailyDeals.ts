@@ -2,7 +2,7 @@
  * Ежедневные акции фонов (МСК 00:00) — те же правила, что у нашивок.
  */
 import { MARKET_BG_ORDER, type MarketBgId } from "@/lib/marketBgIds";
-import { PATCH_SELL_OF_BUY } from "@/lib/bbCoinPatchPrices";
+import { PATCH_SELL_OF_BUY_BBC } from "@/lib/bbCoinPatchPrices";
 import { bgBuyPriceBbc } from "@/lib/bbCoinBgPrices";
 import { mskYmd } from "@/lib/eventDay";
 
@@ -78,7 +78,7 @@ export function bgBuyPriceBbcToday(id: MarketBgId, day = mskYmd()): number {
 }
 
 export function bgSellPriceBbcToday(id: MarketBgId, day = mskYmd()): number {
-  let sell = Math.round(bgBuyPriceBbcToday(id, day) * PATCH_SELL_OF_BUY);
+  let sell = Math.round(bgBuyPriceBbcToday(id, day) * PATCH_SELL_OF_BUY_BBC);
   if (dailyBgDealKindFor(id, day) === "sellboost") {
     sell = Math.round(sell * BG_DAILY_SELL_BOOST_MULT);
   }

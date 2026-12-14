@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { PATCH_SELL_OF_BUY } from "@/lib/bbCoinPatchPrices";
+import { patchSellOfBuy } from "@/lib/bbCoinPatchPrices";
 
 type Props = {
   catalog: "patch" | "bg" | "font";
@@ -12,10 +12,10 @@ type Props = {
   onSaved: () => void;
 };
 
-function sellFromBuy(buyRaw: string): string {
+function sellFromBuy(buyRaw: string, currency: "BBC" | "BD"): string {
   const n = Math.trunc(Number(buyRaw));
   if (!Number.isFinite(n) || n < 1) return "";
-  return String(Math.max(1, Math.round(n * PATCH_SELL_OF_BUY)));
+  return String(Math.max(1, Math.round(n * patchSellOfBuy(currency))));
 }
 
 export function MarketPriceEditor({
@@ -32,7 +32,8 @@ export function MarketPriceEditor({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  const sellVal = sellFromBuy(buyVal) || String(sell);
+  const sellVal = sellFromBuy(buyVal, cur) || String(sell);
+  const sellPct = cur === "BD" ? "80%" : "10%";
 
   async function save() {
     setBusy(true);
@@ -95,7 +96,7 @@ export function MarketPriceEditor({
             />
           </label>
           <label>
-            Продать · авто 80%
+            Продать · авто {sellPct}
             <input type="number" min={1} value={sellVal} readOnly disabled />
           </label>
           <label>

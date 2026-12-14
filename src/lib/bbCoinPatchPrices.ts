@@ -1,6 +1,6 @@
 /**
- * Центробанк нашивок: цена «купить» в BB Coins.
- * Продать = 80% от купить (SELL_OF_BUY).
+ * Центробанк нашивок.
+ * BBC: продать = 10% от купить. B$ (BD): продать = 80% от купить.
  * Канон: docs/PATCH-MARKETPLACE-CANON.md
  * UI idle/hover: .cursor/rules/nick-patches-hover-canon.mdc
  */
@@ -12,8 +12,16 @@ import {
 
 export { MARKET_PATCH_ORDER } from "@/lib/marketPatchIds";
 
-/** Доля скупки от цены покупки. */
-export const PATCH_SELL_OF_BUY = 0.8;
+/** Доля скупки от цены покупки · BBC. */
+export const PATCH_SELL_OF_BUY_BBC = 0.1;
+/** Доля скупки от цены покупки · B$ / казна. */
+export const PATCH_SELL_OF_BUY_BD = 0.8;
+/** @deprecated Используй PATCH_SELL_OF_BUY_BBC / _BD. Alias = BBC (10%). */
+export const PATCH_SELL_OF_BUY = PATCH_SELL_OF_BUY_BBC;
+
+export function patchSellOfBuy(currency: "BBC" | "BD"): number {
+  return currency === "BD" ? PATCH_SELL_OF_BUY_BD : PATCH_SELL_OF_BUY_BBC;
+}
 
 /** Короткое имя на карточке (без источника). */
 export const PATCH_MARKET_TITLE: Record<MarketPatchId, string> = {
@@ -95,50 +103,53 @@ export const PATCH_MARKET_SOURCE: Record<MarketPatchId, string> = {
   "ny2027-common-at4-garland": "Новогодний кейс · Common",
 };
 
-/** Цена «купить» (BBC или $, см. patchDefaultCurrency). Sell = 80%. */
+/**
+ * Цена «купить» (BBC или B$, см. patchDefaultCurrency).
+ * BBC-позиции уже ×10 к старым номиналам (2026-12-14).
+ * Sell: BBC 10% / BD 80%.
+ */
 export const PATCH_BUY_PRICES_BBC: Record<MarketPatchId, number> = {
-  "bp-l15-keech": 4000,
-  "creator-orange-phantom": 4500,
-  "creator-fruit-strike-ak-v2": 1800,
-  /** Купить недоступно; sell = 50 000 BBC. */
-  "creator-svd-faction-lord": 62_500,
-  /** Купить недоступно; sell = 40 000 BBC. */
-  "creator-gp-drum-berry-lore": 50_000,
-  /** Купить недоступно; sell = 35 000 $ (B$). */
+  "bp-l15-keech": 40_000,
+  "creator-orange-phantom": 45_000,
+  "creator-fruit-strike-ak-v2": 18_000,
+  /** Купить недоступно; sell = 10% BBC. */
+  "creator-svd-faction-lord": 625_000,
+  /** Купить недоступно; sell = 10% BBC. */
+  "creator-gp-drum-berry-lore": 500_000,
+  /** B$ · без ×10. */
   "creator-rpg7-orchard-harvest": 43_750,
-  "hw2-knife-hook": 300,
-  "hw2-ak-pumpkin": 1200,
-  "creator-event-scar-lemon": 500,
-  "creator-event-saiga-apple": 500,
+  "hw2-knife-hook": 3_000,
+  "hw2-ak-pumpkin": 12_000,
+  "creator-event-scar-lemon": 5_000,
+  "creator-event-saiga-apple": 5_000,
   "bd-faction-legion-ak74": 10_000,
   "bd-faction-orda-m4a1": 10_000,
   "bd-faction-sbord-scar": 10_000,
   "bd-faction-staya-svd": 10_000,
   "bd-faction-tabor-m4": 10_000,
   "bd-faction-uley-pkm": 10_000,
-  /** Immortal Жатва · класс ~100k B$ (как на площадке у Keech). */
+  /** B$ Immortal Жатва. */
   "creator-immortal-qbz191-orange-volt": 100_000,
   "creator-immortal-qbz191-pink-slash": 100_000,
-  /** Купить недоступно; sell = 25 000 $ (B$). */
   "creator-immortal-c7a2-maple-neon": 31_250,
   "creator-immortal-c7a2-aurora-ice": 31_250,
   "creator-immortal-malyuk-sunflower": 31_250,
   "creator-immortal-malyuk-hex-tryzub": 31_250,
   "creator-immortal-ak74m-ember-hex": 31_250,
-  /** NY BP S3 Immortal · купить ≈ 25 000 B$. */
+  /** B$ NY BP S3. */
   "bp-ny3-immortal-m4-mandarin-watch": 25_000,
   "bp-ny3-immortal-ak74-orchard-lights": 25_000,
   "bp-ny3-immortal-m9-midnight-toast": 25_000,
   "bp-ny3-immortal-knife-north-fang": 25_000,
-  "ny2027-arcana-m110-aurora": 250_000,
-  "ny2027-immortal-m4-midnight-crown": 50_000,
-  "ny2027-immortal-m249-snowfall": 50_000,
-  "ny2027-rare-g36-frost": 5_000,
-  "ny2027-rare-l129a1-polar-hunter": 5_000,
-  "ny2027-rare-m9-champagne": 10_000,
-  "ny2027-rare-mp443-frost-grach": 10_000,
-  "ny2027-common-m72-cracker": 1_000,
-  "ny2027-common-at4-garland": 1_000,
+  "ny2027-arcana-m110-aurora": 2_500_000,
+  "ny2027-immortal-m4-midnight-crown": 500_000,
+  "ny2027-immortal-m249-snowfall": 500_000,
+  "ny2027-rare-g36-frost": 50_000,
+  "ny2027-rare-l129a1-polar-hunter": 50_000,
+  "ny2027-rare-m9-champagne": 100_000,
+  "ny2027-rare-mp443-frost-grach": 100_000,
+  "ny2027-common-m72-cracker": 10_000,
+  "ny2027-common-at4-garland": 10_000,
 };
 
 /** Валюта по умолчанию: фракционные нашивки — казна ($). */
@@ -159,7 +170,9 @@ export function patchBuyPriceBbc(id: MarketPatchId): number {
 }
 
 export function patchSellPriceBbc(id: MarketPatchId): number {
-  return Math.round(patchBuyPriceBbc(id) * PATCH_SELL_OF_BUY);
+  return Math.round(
+    patchBuyPriceBbc(id) * patchSellOfBuy(patchDefaultCurrency(id))
+  );
 }
 
 export type MarketPatchCard = {

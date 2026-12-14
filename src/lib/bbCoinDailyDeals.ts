@@ -11,7 +11,8 @@ import {
   type MarketPatchId,
 } from "@/lib/marketPatchIds";
 import {
-  PATCH_SELL_OF_BUY,
+  patchSellOfBuy,
+  patchDefaultCurrency,
   patchBuyPriceBbc,
 } from "@/lib/bbCoinPatchPrices";
 import { mskYmd } from "@/lib/eventDay";
@@ -103,14 +104,16 @@ export function patchBuyPriceBbcToday(
 }
 
 /**
- * Продать = 80% от сегодняшней цены купить;
+ * Продать = 10% (BBC) / 80% (B$) от сегодняшней цены купить;
  * на оружии дня с зелёной лентой — ещё ×1.2.
  */
 export function patchSellPriceBbcToday(
   id: MarketPatchId,
   day = mskYmd()
 ): number {
-  let sell = Math.round(patchBuyPriceBbcToday(id, day) * PATCH_SELL_OF_BUY);
+  let sell = Math.round(
+    patchBuyPriceBbcToday(id, day) * patchSellOfBuy(patchDefaultCurrency(id))
+  );
   if (dailyDealKindFor(id, day) === "sellboost") {
     sell = Math.round(sell * DAILY_SELL_BOOST_MULT);
   }

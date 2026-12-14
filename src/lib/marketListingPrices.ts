@@ -5,7 +5,7 @@
 import { prisma } from "@/lib/prisma";
 import { isBuiltinSuperAdmin } from "@/lib/admin";
 import {
-  PATCH_SELL_OF_BUY,
+  patchSellOfBuy,
   patchDefaultCurrency,
 } from "@/lib/bbCoinPatchPrices";
 import { SITE_CREATOR_STEAM_ID } from "@/lib/profileBg";
@@ -156,7 +156,7 @@ function applyDeal(
     if (deal === "markup") buy = Math.max(1, Math.round(buyBase * DAILY_MARKUP_MULT));
     // sell tracks buy ratio unless sellboost
     if (deal === "discount" || deal === "markup") {
-      const ratio = buyBase > 0 ? sellBase / buyBase : 0.8;
+      const ratio = buyBase > 0 ? sellBase / buyBase : 0.1;
       sell = Math.max(1, Math.round(buy * ratio));
     }
     if (deal === "sellboost") {
@@ -172,7 +172,7 @@ function applyDeal(
       buy = Math.max(1, Math.round(buyBase * BG_DAILY_DISCOUNT_MULT));
     if (deal === "markup") buy = Math.max(1, Math.round(buyBase * BG_DAILY_MARKUP_MULT));
     if (deal === "discount" || deal === "markup") {
-      const ratio = buyBase > 0 ? sellBase / buyBase : 0.8;
+      const ratio = buyBase > 0 ? sellBase / buyBase : 0.1;
       sell = Math.max(1, Math.round(buy * ratio));
     }
     if (deal === "sellboost") {
@@ -187,7 +187,7 @@ function applyDeal(
     buy = Math.max(1, Math.round(buyBase * FONT_DAILY_DISCOUNT_MULT));
   if (deal === "markup") buy = Math.max(1, Math.round(buyBase * FONT_DAILY_MARKUP_MULT));
   if (deal === "discount" || deal === "markup") {
-    const ratio = buyBase > 0 ? sellBase / buyBase : 0.8;
+    const ratio = buyBase > 0 ? sellBase / buyBase : 0.1;
     sell = Math.max(1, Math.round(buy * ratio));
   }
   if (deal === "sellboost") {
@@ -220,10 +220,13 @@ export async function resolveListingPrice(
     bpAgeMult = eco.ageMult;
     bpScarcityMult = eco.scarcityMult;
   }
-  // Продажа всегда 80% от покупки (канон площадки).
-  const sellBase = Math.max(1, Math.round(buyNominal * PATCH_SELL_OF_BUY));
   const currency: MarketCurrency =
     ov && isMarketCurrency(ov.currency) ? ov.currency : base.currency;
+  // BBC → 10% от купить; B$ → 80% от купить.
+  const sellBase = Math.max(
+    1,
+    Math.round(buyNominal * patchSellOfBuy(currency))
+  );
   const dealt = applyDeal(catalog, itemId, buyNominal, sellBase, day);
   return {
     catalog,
@@ -254,7 +257,7 @@ export async function upsertListingPrice(opts: {
   if (!Number.isFinite(buy) || buy < 1 || buy > 10_000_000) {
     return { ok: false, error: "buy" };
   }
-  const sell = Math.max(1, Math.round(buy * PATCH_SELL_OF_BUY));
+  const sell = Math.max(1, Math.round(buy * patchSellOfBuy(opts.currency)));
   await prisma.marketListingPrice.upsert({
     where: {
       catalog_itemId: { catalog: opts.catalog, itemId: opts.itemId },
