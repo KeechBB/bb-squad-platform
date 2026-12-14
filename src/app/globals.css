@@ -24038,6 +24038,13 @@ body:has(.replay-page-stage) {
 .bp-s2-board .bp-board-row {
   gap: 12px;
   padding: 10px 12px;
+  display: grid;
+  grid-template-columns: 1.85rem minmax(0, 1fr) auto;
+  align-items: center;
+}
+.bp-page.bp-s2.is-ny3 .bp-s2-board .bp-board-row {
+  /* 1 место · 2 ник+шеврон · 3 ур. BP */
+  grid-template-columns: 2rem minmax(0, 1fr) 4.2rem;
 }
 .bp-s2-board .bp-board-row.is-empty-slot {
   opacity: 0.42;
@@ -24050,20 +24057,20 @@ body:has(.replay-page-stage) {
   filter: grayscale(0.6);
 }
 .bp-s2-board .bp-board-rank {
-  flex-basis: 1.85rem;
   width: 1.85rem;
   height: 1.85rem;
   font-size: 0.95rem;
+  justify-self: center;
 }
 .bp-s2-board-player {
-  flex: 1 1 auto;
   min-width: 0;
   display: inline-flex;
   align-items: center;
   gap: 8px;
 }
 .bp-s2-board .bp-board-nick {
-  flex: 0 1 auto;
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: 1.08rem;
   font-weight: 700;
 }
@@ -24118,10 +24125,25 @@ body:has(.replay-page-stage) {
 }
 .bp-s2-board .bp-board-lvl {
   font-size: 0.88rem;
+  justify-self: end;
+  text-align: right;
+}
+.bp-page.bp-s2.is-ny3 .bp-s2-board .bp-board-lvl {
+  min-width: 4.2rem;
 }
 .bp-s2-board .bp-board-lvl-num {
   font-size: 1.28rem;
   text-shadow: 0 0 6px rgba(52, 211, 153, 0.18);
+}
+.bp-s2-board .bp-board-score {
+  display: none;
+}
+.bp-page.bp-s2:not(.is-ny3) .bp-s2-board .bp-board-row {
+  grid-template-columns: 1.85rem minmax(0, 1fr) auto auto;
+}
+.bp-page.bp-s2:not(.is-ny3) .bp-s2-board .bp-board-score {
+  display: block;
+  justify-self: end;
 }
 .bp-s2-board .bp-board-score b {
   font-size: 1.05rem;

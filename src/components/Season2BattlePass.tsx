@@ -360,9 +360,11 @@ export function Season2BattlePass({
                       <span className="bp-board-lvl">
                         Ур. <b className="bp-board-lvl-num">—</b>
                       </span>
-                      <span className="bp-board-score">
-                        <b>—/—</b>
-                      </span>
+                      {!isNy3 ? (
+                        <span className="bp-board-score">
+                          <b>—/—</b>
+                        </span>
+                      ) : null}
                     </li>
                   );
                 }
@@ -421,11 +423,13 @@ export function Season2BattlePass({
                       Ур.{" "}
                       <b className="bp-board-lvl-num">{row.currentLevel}</b>
                     </span>
-                    <span className="bp-board-score">
-                      <b>
-                        {row.current}/{row.target}
-                      </b>
-                    </span>
+                    {!isNy3 ? (
+                      <span className="bp-board-score">
+                        <b>
+                          {row.current}/{row.target}
+                        </b>
+                      </span>
+                    ) : null}
                   </li>
                 );
               })}
