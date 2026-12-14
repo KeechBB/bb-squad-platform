@@ -890,10 +890,14 @@ export function ReplayViewer({ data }: Props) {
       "—";
     let nokGiven = 0;
     let nokTaken = 0;
+    let resGiven = 0;
     let lastWeapon: string | null = null;
     for (const e of feed) {
       if (e.t > t) break;
-      if (e.revive) continue;
+      if (e.revive) {
+        if (e.killer === selected) resGiven += 1;
+        continue;
+      }
       if (e.killer === selected) {
         nokGiven += 1;
         if (e.weapon) lastWeapon = e.weapon;
@@ -903,8 +907,6 @@ export function ReplayViewer({ data }: Props) {
     const kills = pl?.kills ?? nokGiven;
     const deaths = pl?.deaths ?? nokTaken;
     const noks = pl?.noks ?? nokGiven;
-    const kd =
-      deaths > 0 ? (kills / deaths).toFixed(2) : kills > 0 ? String(kills) : "—";
     const roleShort = (pl?.role || "").replace(/_/g, " ") || "—";
     const kit = pl?.kit ? kitShortLabel(String(pl.kit)) : "—";
     return {
@@ -926,7 +928,7 @@ export function ReplayViewer({ data }: Props) {
       kills,
       deaths,
       noks,
-      kd,
+      resGiven,
       lastWeapon,
     };
   }, [selected, playerByName, t, feed, factionByTeam]);
@@ -2692,8 +2694,10 @@ export function ReplayViewer({ data }: Props) {
                   </strong>
                 </div>
                 <div>
-                  <span className="lbl">K/D</span>
-                  <strong>{selectedPlayerCard.kd}</strong>
+                  <span className="lbl">Рес</span>
+                  <strong title="Поднял бинтом / аптечкой">
+                    {selectedPlayerCard.resGiven}
+                  </strong>
                 </div>
                 <div>
                   <span className="lbl">Магазины</span>
