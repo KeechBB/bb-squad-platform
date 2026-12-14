@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
+from __future__ import annotations
+import os
+
 """Split interleaved SQTeamState.Tickets into team 1 / team 2 timelines.
 
 SQRJ often emits a single Tickets stream. When the value jumps UP, treat that as
 the other team's counter appearing / resuming. Hold-forward last known per team.
 """
-from __future__ import annotations
 
 import json
 from decimal import Decimal
@@ -12,7 +14,7 @@ from pathlib import Path
 
 import ijson
 
-STEM = "bb_20261213_232238_Narva_AAS_v1"
+STEM = os.environ.get("REPLAY_STEM", "bb_20261213_232238_Narva_AAS_v1")
 SQRJ = Path(f"/opt/bb-replay/archive/{STEM}/match.sqrj.json")
 PATHS = [
     Path(f"/var/www/bb-squad-platform/data/replays/{STEM}.json"),

@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
+from __future__ import annotations
+import os
+
 """Rebuild player status:
   nok/ранен = incapacitated, can be revived (bandage)
   dead      = give-up / bleed-out, waiting HAB/Rally redeploy (does not run)
   alive     = fighting
 """
-from __future__ import annotations
 
 import json
 from collections import defaultdict
@@ -13,7 +15,7 @@ from pathlib import Path
 
 import ijson
 
-STEM = "bb_20261213_232238_Narva_AAS_v1"
+STEM = os.environ.get("REPLAY_STEM", "bb_20261213_232238_Narva_AAS_v1")
 SQRJ = Path(f"/opt/bb-replay/archive/{STEM}/match.sqrj.json")
 PATHS = [
     Path(f"/var/www/bb-squad-platform/data/replays/{STEM}.json"),

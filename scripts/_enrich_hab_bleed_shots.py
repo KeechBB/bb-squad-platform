@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""HAB siege/unlock timelines + player bleeding + denser shot FX for waves."""
 from __future__ import annotations
+import os
+
+"""HAB siege/unlock timelines + player bleeding + denser shot FX for waves."""
 
 import json
 from collections import defaultdict
@@ -9,7 +11,7 @@ from pathlib import Path
 
 import ijson
 
-STEM = "bb_20261213_232238_Narva_AAS_v1"
+STEM = os.environ.get("REPLAY_STEM", "bb_20261213_232238_Narva_AAS_v1")
 SQRJ = Path(f"/opt/bb-replay/archive/{STEM}/match.sqrj.json")
 PATHS = [
     Path(f"/var/www/bb-squad-platform/data/replays/{STEM}.json"),

@@ -176,6 +176,12 @@ print("viewer", vout, "tracks", len(slim["tracks"]["players"]))
 VPY
 
     log "ok $stem"
+    # enrich facing / FOB-HAB-rally / status / killfeed (same as manual night pipeline)
+    if [[ -f /var/www/bb-squad-platform/scripts/replay_enrich_all.sh ]]; then
+      log "enrich $stem"
+      REPLAY_STEM="$stem" bash /var/www/bb-squad-platform/scripts/replay_enrich_all.sh \
+        >>/opt/bb-replay/log/enrich.log 2>&1 || log "enrich fail $stem (viewer still published)"
+    fi
     # publish slim viewer → site
     SITE=/var/www/bb-squad-platform/data/replays
     mkdir -p "$SITE"

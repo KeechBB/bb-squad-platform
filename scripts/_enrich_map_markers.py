@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
+from __future__ import annotations
+import os
+
 """Extract player map-marker sessions from SQMapMarkerManagerComponent.
 
 Replay LocationVector is not usable world UU (scalar lifetime-like floats).
 We place each pin at the placer's position at create time, keep team/placer,
 and let the viewer draw a hollow team-outlined diamond (not peh discs).
 """
-from __future__ import annotations
 
 from collections import defaultdict
 from decimal import Decimal
@@ -15,7 +17,7 @@ import math
 
 import ijson
 
-STEM = "bb_20261213_232238_Narva_AAS_v1"
+STEM = os.environ.get("REPLAY_STEM", "bb_20261213_232238_Narva_AAS_v1")
 SQRJ = Path(f"/opt/bb-replay/archive/{STEM}/match.sqrj.json")
 PATHS = [
     Path(f"/var/www/bb-squad-platform/data/replays/{STEM}.json"),
