@@ -18,13 +18,67 @@ PATHS = [
     Path(f"/opt/bb-replay/archive/{STEM}/viewer.json"),
 ]
 
-# Chassis leaves that carry ReplicatedMovement + Health
+# Known chassis (Narva woodland). Desert / other maps matched by keyword too.
 CHASSIS_LEAVES = {
     "BP_FV4034_Woodland_C",
     "BP_T90A_C",
+    "BP_T90A_Desert_C",
     "BP_LPPV_Woodland_C",
     "BP_LPPV_M2RWS_Woodland_C",
+    "BP_ZTD05_C",
 }
+
+_VEH_KEYS = (
+    "t90",
+    "t72",
+    "t62",
+    "ztd",
+    "zbl",
+    "btr80",
+    "btr82",
+    "bmp",
+    "mtlb",
+    "mtl b",
+    "ural",
+    "logi",
+    "mrap",
+    "tapv",
+    "warrior",
+    "bradley",
+    "fv4034",
+    "lppv",
+    "mi8",
+    "z8",
+    "tiger",
+    "tigr",
+    "m1a",
+    "challenger",
+)
+_VEH_SKIP = (
+    "soldier",
+    "proj_",
+    "periscope",
+    "kpvt",
+    "pkt",
+    "destroy",
+    "ammocook",
+    "wheel",
+    "track",
+    "hab_",
+    "ammocrate",
+    "repair",
+)
+
+
+def is_chassis_leaf(leaf: str) -> bool:
+    if leaf in CHASSIS_LEAVES:
+        return True
+    low = (leaf or "").lower()
+    if not low.startswith("bp_"):
+        return False
+    if any(s in low for s in _VEH_SKIP):
+        return False
+    return any(k in low for k in _VEH_KEYS)
 
 SKIP_HEALTH_LEAVES = {
     "SQVehicleWheel",
@@ -52,9 +106,9 @@ def round1(v: float) -> float:
 
 def team_from_class(cls: str) -> int | None:
     c = (cls or "").upper()
-    if any(x in c for x in ("T90", "BMP", "BTR", "TIGR", "RGF", "RUS")):
+    if any(x in c for x in ("T90", "T72", "BMP", "BTR", "TIGR", "RGF", "RUS", "URAL", "MTLB")):
         return 1
-    if any(x in c for x in ("FV4034", "LPPV", "WARRIOR", "BAF", "WOODLAND", "SA330", "BRIT")):
+    if any(x in c for x in ("ZTD", "ZBL", "Z8", "PLA", "PLAN", "FV4034", "LPPV", "WARRIOR", "BAF")):
         return 2
     return None
 
@@ -136,7 +190,7 @@ def main() -> None:
             leaf = gp.rsplit(".", 1)[-1] if gp else ""
             dec = ev.get("decoded") or {}
 
-            if leaf in CHASSIS_LEAVES and actor is not None:
+            if is_chassis_leaf(leaf) and actor is not None:
                 class_of[actor] = leaf
                 if actor not in span:
                     span[actor] = [t, t]
@@ -148,7 +202,7 @@ def main() -> None:
             if (
                 pn in ("ReplicatedMovement", "RepMovement")
                 and actor is not None
-                and (leaf in CHASSIS_LEAVES or actor in class_of)
+                and (is_chassis_leaf(leaf) or actor in class_of)
             ):
                 loc = (dec.get("rep_movement") or {}).get("location") or {}
                 x, y, z = num(loc.get("x")), num(loc.get("y")), num(loc.get("z"))
@@ -156,7 +210,7 @@ def main() -> None:
                     continue
                 if abs(x) + abs(y) <= 1:
                     continue
-                if leaf in CHASSIS_LEAVES:
+                if is_chassis_leaf(leaf):
                     class_of[actor] = leaf
                 arr = samples[actor]
                 if arr and t - arr[-1]["t"] < 1500:
@@ -165,7 +219,7 @@ def main() -> None:
 
             if (
                 pn == "Health"
-                and leaf in CHASSIS_LEAVES
+                and is_chassis_leaf(leaf)
                 and actor is not None
                 and leaf not in SKIP_HEALTH_LEAVES
             ):

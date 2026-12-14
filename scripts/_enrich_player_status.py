@@ -105,6 +105,7 @@ def main() -> None:
     last_hp: dict[int, float] = {}
     last_status_name: dict[str, str] = {}
     nok_since: dict[str, int] = {}
+    health: dict[str, list] = defaultdict(list)
 
     with SQRJ.open("rb") as fh:
         for ev in ijson.items(fh, "events.properties.item"):
@@ -168,6 +169,13 @@ def main() -> None:
                     continue
                 prev = last_hp.get(actor)
                 last_hp[actor] = hp
+                arr_hp = health[name]
+                if (
+                    not arr_hp
+                    or abs(arr_hp[-1]["hp"] - hp) >= 1
+                    or t - arr_hp[-1]["t"] > 4000
+                ):
+                    arr_hp.append({"t": t, "hp": round(hp, 1)})
                 cur = last_status_name.get(name)
                 # Respawn / revive: new pawn often starts at ≥50 from dead/nok
                 # (actor guid changes, so don't require prev≤1 on same actor).
@@ -219,6 +227,9 @@ def main() -> None:
         if not arr or arr[0]["t"] > 1000 or arr[0]["status"] != "alive":
             arr = [{"t": 0, "status": "alive"}] + [s for s in arr if s["t"] > 0 or s["status"] != "alive"]
         p["status"] = slim_status(arr)
+        hp_arr = health.get(name) or []
+        if hp_arr:
+            p["health"] = hp_arr
         for s in p["status"]:
             counts[s["status"]] = counts.get(s["status"], 0) + 1
 
