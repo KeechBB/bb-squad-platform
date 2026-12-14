@@ -785,10 +785,31 @@ export async function buildPlayerPublicCombatStats(
       return rowSid === sid;
     });
   }
-  const player =
-    playersByAlias.find((p) => p && nickKey(p.nick) === want) ||
-    playersByAlias.find((p) => p) ||
-    null;
+  // Prefer live Steam / non-empty rows over ghost nick stubs (rp=1000, 0 games).
+  const rankPlayer = (
+    list: Array<Awaited<ReturnType<typeof lookupPlayerPublicRp>>>
+  ) => {
+    const scored = list
+      .filter((p): p is NonNullable<typeof p> => !!p)
+      .map((p) => {
+        const games = Array.isArray(p.matches) ? p.matches.length : 0;
+        const ghost =
+          games <= 0 &&
+          Math.abs(Number(p.rp) - 1000) < 0.05 &&
+          !String((p as { steamId?: string }).steamId || "").trim();
+        const nickHit = nickKey(p.nick) === want ? 1 : 0;
+        return { p, ghost, games, nickHit };
+      })
+      .sort(
+        (a, b) =>
+          Number(a.ghost) - Number(b.ghost) ||
+          b.nickHit - a.nickHit ||
+          b.games - a.games ||
+          Number(b.p.rp) - Number(a.p.rp)
+      );
+    return scored[0]?.p || null;
+  };
+  const player = rankPlayer(playersByAlias);
   const days =
     att.find((a) => {
       const ak = nickKey(a.nick);
@@ -863,12 +884,18 @@ export async function buildPlayerPublicCombatStats(
       nok += countStat(m.noks);
       dmg += Number(m.dmg) || 0;
       vehicleKills += Math.max(0, Math.floor(Number(m.vehicleKills) || 0));
-      if (m.won === true) wins += 1;
-      else if (m.won === false) losses += 1;
+      // W–L как в истории: знак net/ΔRP, иначе team-won.
       if (m.net != null && Number.isFinite(Number(m.net))) {
-        netSum += Number(m.net);
+        const net = Number(m.net);
+        netSum += net;
         netHits += 1;
-      }
+        if (Math.abs(net) >= 0.5) {
+          if (net > 0) wins += 1;
+          else losses += 1;
+        } else if (m.won === true) wins += 1;
+        else if (m.won === false) losses += 1;
+      } else if (m.won === true) wins += 1;
+      else if (m.won === false) losses += 1;
     }
     const games = matches.length;
     const mvp = await publicMvpCountsForNick(clean).catch(() => ({
@@ -880,7 +907,9 @@ export async function buildPlayerPublicCombatStats(
     let rpVal: number | null = player?.rp ?? null;
     let rankLabel: string | null = player?.rankLabel ?? null;
     let rankKey: string | null = player?.rankKey ?? null;
-    if (collision?.steamId && netHits > 0) {
+    // Recalc from this Steam's nets even when nickCollisions miss the player
+    // (site nick «Игорь» vs tablo «.hate2wait»).
+    if (sid && netHits > 0) {
       const { loadPublicRpLadder } = await import("@/lib/publicRp");
       const ladder = await loadPublicRpLadder().catch(() => null);
       const startRp = Number(ladder?.startRp) || 1000;
@@ -915,6 +944,7 @@ export async function buildPlayerPublicCombatStats(
       rankLabel,
       rankKey,
       predatorPlace: player?.predatorPlace ?? null,
+      resultCanon: "rp-net-v1",
     };
   }
 
@@ -979,6 +1009,7 @@ export async function buildPlayerPublicCombatStats(
     rankLabel: player?.rankLabel ?? row.rankLabel,
     rankKey: player?.rankKey ?? row.rankKey,
     predatorPlace: player?.predatorPlace ?? row.predatorPlace ?? null,
+    resultCanon: "rp-net-v1",
   };
 }
 

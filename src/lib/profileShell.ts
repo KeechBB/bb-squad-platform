@@ -85,7 +85,8 @@ export async function buildProfileShell(
       siteRoleKey === "DEPUTY" ||
       siteRoleKey === "SUPER_ADMIN" ||
       siteRoleKey === "PUBLIC_ADMIN" ||
-      siteRoleKey === "PUBLIC_MOD");
+      siteRoleKey === "PUBLIC_MOD" ||
+      siteRoleKey === "TRAINING_MOD");
 
   const isBb = me.clanMemberships.some((m) => {
     const t = String(m.clan.tag || "").trim().toLowerCase();

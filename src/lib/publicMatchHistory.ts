@@ -437,7 +437,11 @@ export async function buildPlayerPublicMatchHistory(
         : undefined,
       server: serverLabel,
       playersUrl: "", // паблик: разбор через RP ledger, не KV players
-      won: m.won,
+      // Результат в профиле = знак ΔRP (канон для игрока), не сырой team-won из лога.
+      won:
+        rpDelta != null && Math.abs(rpDelta) >= 1
+          ? rpDelta > 0
+          : m.won,
       res: m.res,
       nok: m.nok,
       kills: m.kills,

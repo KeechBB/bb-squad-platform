@@ -9,7 +9,10 @@ import {
 } from "@/lib/publicCombat";
 import { loadPublicRpOneFromDb } from "@/lib/rpDbRead";
 import { lookupPlayerPublicRp } from "@/lib/publicRp";
-import { lookupPlayerTrainPwr } from "@/lib/homeTrainPwr";
+import {
+  buildPlayerTrainCombatStats,
+  lookupPlayerTrainPwr,
+} from "@/lib/homeTrainPwr";
 import { loadPlayerProfileHeavy } from "@/lib/playerProfileHeavy";
 import { loadReadyHistories } from "@/lib/profileMatchLines";
 import { buildPlayerCwAttendance } from "@/lib/homeCwPwr";
@@ -18,6 +21,14 @@ import {
   collisionBySiteNick,
   publicRpLookupNick,
 } from "@/lib/nickCollisions";
+
+/** matches из combat-объекта; null = поля нет (битый warm). */
+function combatMatchCount(combat: unknown): number | null {
+  if (combat == null) return null;
+  if (typeof combat !== "object") return 0;
+  const n = Number((combat as { matches?: unknown }).matches);
+  return Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
+}
 
 export type ProfileViewPayload = {
   trainPwr: unknown;
@@ -247,19 +258,27 @@ async function withLivePublicRp(
   }
   // Саня/Алан: общий DB-ledger «angel» смешанный — не перетираем Steam-RP.
   // Берём уже посчитанный publicCombat.rp (катки только этого Steam).
+  // Также любой профиль с живым combat.rp (не stub 1000) — иначе lookup
+  // overlay может упасть/вернуть null и в UI останется poison warm 1000.
   const collision = collisionBySiteNick(name);
-  if (collision?.steamId) {
+  {
     const stats = data.stats as {
       publicCombat?: {
         rp?: number | null;
         rankLabel?: string | null;
         rankKey?: string | null;
         predatorPlace?: number | null;
+        matches?: number | null;
       } | null;
     } | null;
     const owned = stats?.publicCombat;
-    if (owned && owned.rp != null && Number.isFinite(Number(owned.rp))) {
-      const official = Math.round(Number(owned.rp));
+    const ownedRp = owned?.rp != null ? Number(owned.rp) : NaN;
+    const ownedLive =
+      Number.isFinite(ownedRp) &&
+      (Number(owned?.matches) || 0) > 0 &&
+      Math.abs(ownedRp - 1000) >= 0.05;
+    if ((collision?.steamId || ownedLive) && owned && Number.isFinite(ownedRp)) {
+      const official = Math.round(ownedRp);
       const combat = data.publicSummary?.combat;
       const prevRp =
         data.publicSummary?.rp && typeof data.publicSummary.rp === "object"
@@ -268,7 +287,7 @@ async function withLivePublicRp(
       data.publicSummary = {
         rp: {
           ...prevRp,
-          nick: publicRpLookupNick(name, collision.steamId),
+          nick: publicRpLookupNick(name, collision?.steamId || steamId),
           rp: owned.rp,
           rankLabel: owned.rankLabel,
           rankKey: owned.rankKey,
@@ -284,8 +303,10 @@ async function withLivePublicRp(
             }
           : combat ?? null,
       };
+      return data;
     }
-  } else {
+  }
+  {
   // Steam-first: иначе RP 1000 с legacy nick-ключа при живом s#steam.
   const livePlayer = steamId
     ? await lookupPlayerPublicRp(name, { steamId }).catch(() => null)
@@ -365,7 +386,7 @@ async function withLivePublicRp(
       data.histories = { ...hist, publicHistory: [first, ...rows.slice(1)] };
     }
   }
-  } // else: non-colliding nick — live RP from shared DB ledger
+  } // fallback: Steam-first lookup / DB one
   data.histories = await fillPublicTicketScores(data.histories);
   return data;
 }
@@ -479,9 +500,38 @@ async function withLiveAttendance(
 }
 
 /**
- * Сломанный warm (tsx без Next cache) писал trainCombat:null.
- * matches:0 у паблик-онли игрока — валидно; не гоняем heavy (~9с) на каждый заход.
+ * Сломанный warm писал trainCombat:null / publicCombat:null, а live-path
+ * подставлял {matches:0} при живой истории — пустые вкладки «Статистика …».
+ * matches:0 без истории — ок (паблик-онли / новый ник).
  */
+function combatNeedsRebuild(
+  combat: unknown,
+  historyTotal: number
+): boolean {
+  const n = combatMatchCount(combat);
+  if (n == null) return true;
+  if (n === 0 && historyTotal > 0) return true;
+  // Poison warm: live matches but stub SILVER I / 1000 RP (ghost nick overlay).
+  if (
+    n > 0 &&
+    combat &&
+    typeof combat === "object" &&
+    Math.abs(Number((combat as { rp?: unknown }).rp) - 1000) < 0.05
+  ) {
+    return true;
+  }
+  // Старый warm: W–L по team-won — пересчитать по знаку net/ΔRP.
+  if (
+    n > 0 &&
+    combat &&
+    typeof combat === "object" &&
+    (combat as { resultCanon?: unknown }).resultCanon !== "rp-net-v1"
+  ) {
+    return true;
+  }
+  return false;
+}
+
 async function withLiveCombatIfEmpty(
   nick: string,
   data: ProfileViewPayload,
@@ -495,17 +545,33 @@ async function withLiveCombatIfEmpty(
     data.publicSummary && typeof data.publicSummary === "object"
       ? (data.publicSummary as { combat?: unknown | null }).combat
       : null;
-  // null/undefined = битый warm / нет файла; объект (в т.ч. matches:0) = снимок ок.
-  // publicCombat может быть null отдельно (pool race), даже при живом trainCombat.
-  if (stats && stats.trainCombat != null && stats.publicCombat != null) {
-    return data;
-  }
-  if (stats && stats.trainCombat != null && stats.publicCombat == null && summaryCombat != null) {
-    data.stats = { ...stats, publicCombat: summaryCombat };
+  const hist =
+    data.histories && typeof data.histories === "object"
+      ? (data.histories as {
+          trainTotal?: number;
+          publicTotal?: number;
+        })
+      : null;
+  const trainTotal = Number(hist?.trainTotal) || 0;
+  const publicTotal = Number(hist?.publicTotal) || 0;
+  const trainBroken = combatNeedsRebuild(stats?.trainCombat, trainTotal);
+  const publicBroken = combatNeedsRebuild(
+    stats?.publicCombat ?? summaryCombat,
+    publicTotal
+  );
+
+  if (!trainBroken && !publicBroken) {
+    if (
+      stats &&
+      stats.trainCombat != null &&
+      stats.publicCombat == null &&
+      summaryCombat != null
+    ) {
+      data.stats = { ...stats, publicCombat: summaryCombat };
+    }
     return data;
   }
 
-  // Не блокируем открытие профиля на heavy (~9с). Лёгкий public combat + фон.
   const prev =
     data.stats && typeof data.stats === "object"
       ? (data.stats as Record<string, unknown>)
@@ -514,15 +580,26 @@ async function withLiveCombatIfEmpty(
     steamIdHint !== undefined
       ? steamIdHint
       : await resolveSteamIdForProfileNick(nick);
-  const publicCombat = await buildPlayerPublicCombatStats(nick, {
-    steamId,
-  }).catch(() => null);
+
+  const [trainCombat, publicCombat] = await Promise.all([
+    trainBroken
+      ? buildPlayerTrainCombatStats(nick, { steamId }).catch(() => null)
+      : Promise.resolve(stats?.trainCombat ?? null),
+    publicBroken
+      ? buildPlayerPublicCombatStats(nick, { steamId }).catch(() => null)
+      : Promise.resolve(stats?.publicCombat ?? summaryCombat ?? null),
+  ]);
+
   data.stats = {
     ...prev,
     kvStats: prev.kvStats ?? null,
     kvError: prev.kvError ?? null,
-    trainCombat: prev.trainCombat ?? { matches: 0 },
-    publicCombat: publicCombat ?? summaryCombat ?? prev.publicCombat ?? null,
+    trainCombat:
+      trainCombat ??
+      (trainBroken ? { matches: 0 } : prev.trainCombat) ??
+      { matches: 0 },
+    publicCombat:
+      publicCombat ?? summaryCombat ?? prev.publicCombat ?? null,
   };
 
   void import("@/lib/profileViewQueue")
@@ -573,13 +650,17 @@ async function enrichProfileLive(
           publicCombat?: unknown | null;
         })
       : null;
-  // Раньше смотрели только trainCombat — у Keech/др. train был объектом,
-  // publicCombat null, и вкладка «Статистика паблика» так и оставалась пустой.
-  const needsCombat = !(
-    statsObj &&
-    statsObj.trainCombat != null &&
-    statsObj.publicCombat != null
-  );
+  const histObj =
+    data.histories && typeof data.histories === "object"
+      ? (data.histories as { trainTotal?: number; publicTotal?: number })
+      : null;
+  const trainTotal = Number(histObj?.trainTotal) || 0;
+  const publicTotal = Number(histObj?.publicTotal) || 0;
+  // null / matches:0 при живой истории — пересчитать (poison warm / live stub).
+  const needsCombat =
+    !statsObj ||
+    combatNeedsRebuild(statsObj.trainCombat, trainTotal) ||
+    combatNeedsRebuild(statsObj.publicCombat, publicTotal);
   const needsCw = !(data.cwAtt && typeof data.cwAtt === "object");
 
   const [, , , mvp] = await Promise.all([
@@ -658,16 +739,25 @@ export async function warmNextProfileViews(limit = 1): Promise<string[]> {
   const done: string[] = [];
 
   for (const nick of await takeStaleNicks(cap)) {
-    const user = await prisma.user.findFirst({
-      where: {
-        nick: { equals: nick, mode: "insensitive" },
-        profileComplete: true,
-      },
-      select: { id: true, nick: true },
-    });
-    if (!user?.nick) continue;
-    await rebuildProfileViewFile(user.id, user.nick);
-    done.push(user.nick);
+    try {
+      const user = await prisma.user.findFirst({
+        where: {
+          nick: { equals: nick, mode: "insensitive" },
+          profileComplete: true,
+        },
+        select: { id: true, nick: true },
+      });
+      if (!user?.nick) continue;
+      await rebuildProfileViewFile(user.id, user.nick);
+      done.push(user.nick);
+    } catch (err) {
+      // takeStaleNicks already popped the nick — put it back so a failed
+      // Prisma tx does not silently drop them from the full rebuild queue.
+      console.warn("[warmNextProfileViews] failed, re-queue", nick, err);
+      void import("@/lib/profileViewQueue")
+        .then((m) => m.markProfileViewStale(nick))
+        .catch(() => undefined);
+    }
   }
 
   const room = cap - done.length;

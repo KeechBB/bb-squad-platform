@@ -229,6 +229,24 @@ export async function lookupPlayerPublicRp(
   const hasWantSteam = /^7656\d{13}$/.test(wantSteam);
   const rowSteam = (p: RpPlayer) =>
     String((p as { steamId?: string }).steamId || "").trim();
+  const matchCount = (p: RpPlayer | null | undefined) =>
+    Array.isArray(p?.matches) ? p!.matches.length : 0;
+  /** Legacy nick stub: startRp + 0 games — never beat a live s# row (.hate2wait). */
+  const isGhostStub = (p: RpPlayer | null | undefined) =>
+    !!p &&
+    matchCount(p) <= 0 &&
+    Math.abs(Number(p.rp) - 1000) < 0.05 &&
+    !rowSteam(p);
+  const betterRow = (a: RpPlayer | null, b: RpPlayer | null): RpPlayer | null => {
+    if (!a) return b;
+    if (!b) return a;
+    if (isGhostStub(a) && !isGhostStub(b)) return b;
+    if (isGhostStub(b) && !isGhostStub(a)) return a;
+    const am = matchCount(a);
+    const bm = matchCount(b);
+    if (am !== bm) return bm > am ? b : a;
+    return Number(b.rp) > Number(a.rp) ? b : a;
+  };
   const pick = (ledger: RpLedger | null): RpPlayer | null => {
     if (!ledger?.players) return null;
     // Steam-first: s# / angel# win even with 0 matches — never fall through to
@@ -250,26 +268,47 @@ export async function lookupPlayerPublicRp(
       }
       return null;
     }
+    let best: RpPlayer | null = null;
     for (const k of keys) {
       const direct = ledger.players[k];
-      if (direct) return direct;
+      if (direct) best = betterRow(best, direct);
     }
+    // Same display nick may exist as both `.hate2wait` (ghost 1000) and s#steam
+    // (live Diamond). Prefer the live row even when caller omitted steamId.
     const want = new Set(keys.map(nickKey));
     for (const [pk, p] of Object.entries(ledger.players)) {
-      if (want.has(nickKey(pk)) || want.has(nickKey(p.nick))) return p;
       const sid = rowSteam(p);
-      if (sid && keys.includes(`s#${sid}`)) return p;
+      const sameNick =
+        want.has(nickKey(pk)) || want.has(nickKey(p.nick));
+      const sameSteam = !!(sid && keys.includes(`s#${sid}`));
+      if (!sameNick && !sameSteam) continue;
+      if (pk.startsWith("s#") || pk.startsWith("angel#") || sid) {
+        best = betterRow(best, p);
+        continue;
+      }
+      if (!isGhostStub(p)) best = betterRow(best, p);
     }
-    return null;
+    return best;
   };
 
   const overlay = async (player: RpPlayer | null): Promise<RpPlayer | null> => {
-    // Static import only — dynamic `import("@/lib/rpDbRead")` can resolve to a
-    // webpack chunk where named exports are not functions → profile/history 500.
+    // Guard: webpack/tsx circular init can leave named imports undefined
+    // («loadPublicRpFirstFromDb is not a function») — never throw, keep ledger row.
     const live =
-      (await loadPublicRpFirstFromDb(keys).catch(() => null)) ||
-      (await loadPublicRpOneFromDb(player?.nick || nick).catch(() => null));
+      (typeof loadPublicRpFirstFromDb === "function"
+        ? await loadPublicRpFirstFromDb(keys).catch(() => null)
+        : null) ||
+      (typeof loadPublicRpOneFromDb === "function"
+        ? await loadPublicRpOneFromDb(player?.nick || nick).catch(() => null)
+        : null);
     if (!live) return player;
+    const baseMatches = Array.isArray(player?.matches) ? player!.matches.length : 0;
+    const liveLooksEmpty =
+      Math.abs(Number(live.rp) - 1000) < 0.05 && baseMatches > 0;
+    // Never overwrite a real Steam/ledger row with a ghost nick stub (rp=1000, 0 games).
+    if (liveLooksEmpty && player && Number(player.rp) !== Number(live.rp)) {
+      return player;
+    }
     const base: RpPlayer = player || {
       nick: live.nick,
       rp: live.rp,

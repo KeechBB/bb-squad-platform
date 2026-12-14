@@ -47,10 +47,27 @@ async function loadPlayerProfileHeavyUncached(
   const { collisionBySiteNick, collisionBySteamId } = await import(
     "@/lib/nickCollisions"
   );
-  const steamId =
+  let steamId =
     collisionBySteamId(clean)?.steamId ||
     collisionBySiteNick(clean)?.steamId ||
     null;
+  // Любой зареганный User → s#steam (не только angel collisions).
+  if (!steamId || !/^7656\d{13}$/.test(steamId)) {
+    try {
+      const { prisma } = await import("@/lib/prisma");
+      const user = await prisma.user.findFirst({
+        where: {
+          nick: { equals: clean, mode: "insensitive" },
+          profileComplete: true,
+        },
+        select: { steamId: true },
+      });
+      const sid = String(user?.steamId || "").trim();
+      if (/^7656\d{13}$/.test(sid)) steamId = sid;
+    } catch {
+      /* ignore */
+    }
+  }
   const [kvBundle, trainCombat, publicCombat, ready] = await Promise.all([
     buildPlayerKvStats(clean, { steamId })
       .then((stats) => ({ stats, error: null as string | null }))

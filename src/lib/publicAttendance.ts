@@ -1,5 +1,5 @@
 /**
- * PB1 / TPUB1 attendance for public-rating calendar.
+ * PB1+PB2 / TPUB1+TPUB2 attendance for public-rating calendar.
  * Calendar day = MSK date of join (not training-evening day).
  * «Был» = любая сессия в этот день (нормы минут нет).
  */
@@ -112,7 +112,7 @@ export async function loadUserPublicAttendanceStats(userId: string) {
     where: {
       userId,
       joinedAt: { gte: canonStart },
-      serverKey: "TPUB1",
+      serverKey: { in: ["TPUB1", "TPUB2", "PB1", "PB2", "PUB"] },
     },
     orderBy: { joinedAt: "desc" },
     select: {
@@ -184,7 +184,7 @@ function shortSteam(steamId: string): string {
   return `…${steamId.slice(-6)}`;
 }
 
-/** Leaderboard by PB1 days — all Steam IDs (registered or not). */
+/** Leaderboard by public (PB1+PB2) days — all Steam IDs (registered or not). */
 export async function buildPublicAttendanceLeaderboard(
   limit = 100
 ): Promise<PublicAttendanceRow[]> {
@@ -192,7 +192,7 @@ export async function buildPublicAttendanceLeaderboard(
   const sessions = await prisma.squadServerSession.findMany({
     where: {
       joinedAt: { gte: canonStart },
-      serverKey: "TPUB1",
+      serverKey: { in: ["TPUB1", "TPUB2", "PB1", "PB2", "PUB"] },
     },
     select: {
       steamId: true,

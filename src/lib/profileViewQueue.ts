@@ -8,6 +8,16 @@ export async function markProfileViewStale(nick: string): Promise<void> {
   const name = nick.trim();
   if (!name) return;
   await fs.mkdir(path.dirname(file), { recursive: true });
+  let raw = "";
+  try {
+    raw = await fs.readFile(file, "utf8");
+  } catch {
+    /* empty */
+  }
+  const lower = name.toLowerCase();
+  for (const line of raw.split(/\r?\n/)) {
+    if (line.trim().toLowerCase() === lower) return; // already queued
+  }
   await fs.appendFile(file, `${name}\n`, "utf8");
 }
 

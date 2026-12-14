@@ -241,43 +241,56 @@ export async function replaceProfileLines(
   // skipDuplicates: 4 PM2 workers иначе гоняются delete→create и ловят P2002.
   // Public history can be huge — default 5s interactive tx dies mid-createMany
   // and piles up pool wait that freezes «Открываю профиль…».
-  await prisma.$transaction(
-    async (tx) => {
-      await tx.profileMatchLine.deleteMany({ where: { kind, nickKey: key } });
-      // Сносим legacy ключи того же игрока (plain / angel# / старый s#).
-      if (legacyKeys.length) {
-        await tx.profileMatchLine.deleteMany({
-          where: { kind, nickKey: { in: legacyKeys } },
+  const runTx = () =>
+    prisma.$transaction(
+      async (tx) => {
+        await tx.profileMatchLine.deleteMany({ where: { kind, nickKey: key } });
+        // Сносим legacy ключи того же игрока (plain / angel# / старый s#).
+        if (legacyKeys.length) {
+          await tx.profileMatchLine.deleteMany({
+            where: { kind, nickKey: { in: legacyKeys } },
+          });
+          await tx.profileMatchStamp.deleteMany({
+            where: { kind, nickKey: { in: legacyKeys } },
+          });
+        }
+        // Старый общий ключ «angel» больше не используем — иначе чужие катки всплывают.
+        if (
+          key.startsWith("s#") ||
+          key.startsWith("angel#") ||
+          isCollidingAngelNick(clean)
+        ) {
+          await tx.profileMatchLine.deleteMany({
+            where: { kind, nickKey: { in: ["angel", "angelbb"] } },
+          });
+        }
+        const CHUNK = 2500;
+        for (let i = 0; i < data.length; i += CHUNK) {
+          await tx.profileMatchLine.createMany({
+            data: data.slice(i, i + CHUNK),
+            skipDuplicates: true,
+          });
+        }
+        await tx.profileMatchStamp.upsert({
+          where: { kind_nickKey: { kind, nickKey: key } },
+          create: { kind, nickKey: key },
+          update: { builtAt: new Date() },
         });
-        await tx.profileMatchStamp.deleteMany({
-          where: { kind, nickKey: { in: legacyKeys } },
-        });
-      }
-      // Старый общий ключ «angel» больше не используем — иначе чужие катки всплывают.
-      if (
-        key.startsWith("s#") ||
-        key.startsWith("angel#") ||
-        isCollidingAngelNick(clean)
-      ) {
-        await tx.profileMatchLine.deleteMany({
-          where: { kind, nickKey: { in: ["angel", "angelbb"] } },
-        });
-      }
-      const CHUNK = 2500;
-      for (let i = 0; i < data.length; i += CHUNK) {
-        await tx.profileMatchLine.createMany({
-          data: data.slice(i, i + CHUNK),
-          skipDuplicates: true,
-        });
-      }
-      await tx.profileMatchStamp.upsert({
-        where: { kind_nickKey: { kind, nickKey: key } },
-        create: { kind, nickKey: key },
-        update: { builtAt: new Date() },
-      });
-    },
-    { timeout: 60_000, maxWait: 10_000 }
-  );
+      },
+      { timeout: 60_000, maxWait: 10_000 }
+    );
+
+  try {
+    await runTx();
+  } catch (e) {
+    // Pool recycle / concurrent warm: "Transaction not found" — one retry.
+    const msg = e instanceof Error ? e.message : String(e);
+    if (!/Transaction not found|Transaction already closed|P2028/i.test(msg)) {
+      throw e;
+    }
+    await new Promise((r) => setTimeout(r, 400));
+    await runTx();
+  }
   return data.length;
 }
 

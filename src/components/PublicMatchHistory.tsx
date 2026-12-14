@@ -154,16 +154,21 @@ export function PublicMatchHistory({
                 const scoreTitle = hasScore
                   ? `${m.factionA || "—"} ${m.ticketsA} : ${m.ticketsB} ${m.factionB || "—"}`
                   : "—";
+                // Результат рядом с ΔRP: плюс → Победа, минус → Поражение.
+                const wonFromRp =
+                  delta != null && Math.abs(delta) >= 1
+                    ? delta > 0
+                    : m.won;
                 const resultCls =
-                  m.won === true
+                  wonFromRp === true
                     ? "kv-pill win"
-                    : m.won === false
+                    : wonFromRp === false
                       ? "kv-pill lose"
                       : "kv-pill";
                 const resultText =
-                  m.won === true
+                  wonFromRp === true
                     ? "Победа"
-                    : m.won === false
+                    : wonFromRp === false
                       ? "Поражение"
                       : "—";
                 const rpAfter = m.rpAfter;

@@ -2483,43 +2483,60 @@ body.has-profile-bg .shell:has(.profile-page) {
   width: 8%;
 }
 
-/* Паблик: 6 колонок. Последняя должна вместить бейдж и число RP. */
+/* Паблик: 7 колонок (Дата · Карта · Сервер · Счёт · ΔRP · Результат · RP).
+   Канон: зазоры между колонками; Результат рядом с RP; бейдж+число у правого края. */
+.profile-public-hist-card .training-sessions-table th,
+.profile-public-hist-card .training-sessions-table td {
+  padding-left: 0.7rem;
+  padding-right: 0.7rem;
+}
+
 .profile-public-hist-card .training-sessions-table th:nth-child(1),
 .profile-public-hist-card .training-sessions-table td:nth-child(1) {
-  width: 13%;
+  width: 12%;
 }
 
 .profile-public-hist-card .training-sessions-table th:nth-child(2),
 .profile-public-hist-card .training-sessions-table td:nth-child(2) {
-  width: 15%;
+  width: 16%;
 }
 
 .profile-public-hist-card .training-sessions-table th:nth-child(3),
 .profile-public-hist-card .training-sessions-table td:nth-child(3) {
-  width: 22%;
+  width: 9%;
 }
 
 .profile-public-hist-card .training-sessions-table th:nth-child(4),
 .profile-public-hist-card .training-sessions-table td:nth-child(4) {
-  width: 10%;
+  width: 11%;
 }
 
 .profile-public-hist-card .training-sessions-table th:nth-child(5),
 .profile-public-hist-card .training-sessions-table td:nth-child(5) {
-  width: 14%;
+  width: 9%;
 }
 
 .profile-public-hist-card .training-sessions-table th:nth-child(6),
 .profile-public-hist-card .training-sessions-table td:nth-child(6) {
-  width: 26%;
+  width: 14%;
   text-align: right;
-  padding-right: 12px;
+  padding-right: 1rem;
+}
+
+.profile-public-hist-card .training-sessions-table th:nth-child(7),
+.profile-public-hist-card .training-sessions-table td:nth-child(7) {
+  width: 29%;
+  text-align: right;
+  padding-left: 1rem;
+  padding-right: 0.85rem;
+  overflow: visible;
 }
 
 .profile-public-hist-card .profile-hist-pwr {
   max-width: 100%;
   justify-content: flex-end;
-  gap: 6px;
+  gap: 8px;
+  overflow: visible;
 }
 
 .profile-hist-paged .profile-hist-pwr .home-pwr-badge {
@@ -2527,12 +2544,14 @@ body.has-profile-bg .shell:has(.profile-page) {
 }
 
 .profile-public-hist-card .profile-hist-pwr .home-pwr-badge {
-  min-width: 0;
-  flex: 0 1 auto;
+  min-width: 5.4rem;
+  flex: 0 0 auto;
   box-sizing: border-box;
   padding: 1px 8px !important;
   font-size: 0.68rem !important;
   letter-spacing: 0.02em;
+  overflow: visible;
+  text-overflow: clip;
 }
 
 /* Ряд не сжимаем: max-height у ячейки таблицы не работает, последняя строка
@@ -2611,29 +2630,47 @@ body.has-profile-bg .shell:has(.profile-page) {
   width: 8% !important;
 }
 
+.profile-page-v2 .profile-public-hist-card .training-sessions-table th,
+.profile-page-v2 .profile-public-hist-card .training-sessions-table td {
+  padding-left: 0.7rem !important;
+  padding-right: 0.7rem !important;
+}
 .profile-page-v2 .profile-public-hist-card .training-sessions-table th:nth-child(1),
 .profile-page-v2 .profile-public-hist-card .training-sessions-table td:nth-child(1) {
-  width: 13% !important;
+  width: 12% !important;
 }
 .profile-page-v2 .profile-public-hist-card .training-sessions-table th:nth-child(2),
 .profile-page-v2 .profile-public-hist-card .training-sessions-table td:nth-child(2) {
-  width: 15% !important;
+  width: 16% !important;
 }
 .profile-page-v2 .profile-public-hist-card .training-sessions-table th:nth-child(3),
 .profile-page-v2 .profile-public-hist-card .training-sessions-table td:nth-child(3) {
-  width: 22% !important;
+  width: 9% !important;
 }
 .profile-page-v2 .profile-public-hist-card .training-sessions-table th:nth-child(4),
 .profile-page-v2 .profile-public-hist-card .training-sessions-table td:nth-child(4) {
-  width: 10% !important;
+  width: 11% !important;
 }
 .profile-page-v2 .profile-public-hist-card .training-sessions-table th:nth-child(5),
 .profile-page-v2 .profile-public-hist-card .training-sessions-table td:nth-child(5) {
-  width: 14% !important;
+  width: 9% !important;
 }
 .profile-page-v2 .profile-public-hist-card .training-sessions-table th:nth-child(6),
 .profile-page-v2 .profile-public-hist-card .training-sessions-table td:nth-child(6) {
-  width: 26% !important;
+  width: 14% !important;
+  text-align: right !important;
+  padding-right: 1rem !important;
+}
+.profile-page-v2 .profile-public-hist-card .training-sessions-table th:nth-child(7),
+.profile-page-v2 .profile-public-hist-card .training-sessions-table td:nth-child(7) {
+  width: 29% !important;
+  text-align: right !important;
+  padding-left: 1rem !important;
+  padding-right: 0.85rem !important;
+  overflow: visible !important;
+}
+.profile-page-v2 .profile-public-hist-card .profile-hist-pwr {
+  justify-content: flex-end !important;
 }
 
 .profile-page-v2 .profile-hist-paged .profile-hist-pager-slot,
