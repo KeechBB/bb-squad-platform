@@ -150,6 +150,7 @@ model User {
   auctionBidsPlaced          FactionAuctionBid[] @relation("AuctionBidder")
   bbCoinTxs                  BbCoinTx[]
   bbCoinOrders               BbCoinOrder[]
+  vipPurchaseOrders          VipPurchaseOrder[]
   personalBdTxs              PersonalBdTx[]
   bankCredits                BankCredit[]
   bankReviews                BankCredit[] @relation("BankReviewer")
@@ -301,6 +302,49 @@ model BbCoinOrder {
   cancelledAt       DateTime?
 
   @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@index([providerPaymentId])
+}
+
+enum VipPurchaseStatus {
+  PENDING
+  PAID
+  FAILED
+  CANCELLED
+  EXPIRED
+}
+
+/// Покупка VIP Доступа за ₽ (Robokassa). Лог в админке «Покупки VIP».
+model VipPurchaseOrder {
+  id                String            @id @default(cuid())
+  /// Числовой InvId для Robokassa
+  invId             Int               @unique @default(autoincrement())
+  userId            String
+  user              User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  steamId           String
+  /// pb1 | pb2 | both
+  planId            String
+  /// 1m | 3m | 12m
+  termId            String
+  rubles            Int
+  status            VipPurchaseStatus @default(PENDING)
+  /// robokassa | …
+  provider          String?
+  providerPaymentId String?
+  /// site_vip | admin | …
+  source            String            @default("site_vip")
+  consentAt         DateTime?
+  paidAt            DateTime?
+  failedAt          DateTime?
+  cancelledAt       DateTime?
+  note              String?
+  /// PanelkaVipGrant.id после выдачи
+  grantId           String?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([steamId, createdAt])
   @@index([status, createdAt])
   @@index([providerPaymentId])
 }

@@ -30,6 +30,7 @@ import { AdminPublicCamerasPanel } from "@/components/AdminPublicCamerasPanel";
 import { AdminServerBansPanel } from "@/components/AdminServerBansPanel";
 import { AdminPb1AnalyticsPanel } from "@/components/AdminPb1AnalyticsPanel";
 import { AdminClanVipPanel } from "@/components/AdminClanVipPanel";
+import { AdminVipPurchaseLogPanel } from "@/components/AdminVipPurchaseLogPanel";
 import type { AppRole } from "@/lib/roles";
 
 type Props = {
@@ -44,6 +45,8 @@ type Props = {
   showMail: boolean;
   /** Лог VIP за SEED — Keech / Зам / HR */
   showSeedVipLog: boolean;
+  /** Лог покупок VIP за ₽ — Keech / Зам / HR */
+  showVipPurchaseLog: boolean;
   /** Серверы (panelka) */
   showServers: boolean;
   /** Трансферы фракций — только Keech (builtin super) */
@@ -77,7 +80,8 @@ type Tab =
   | "cameras"
   | "serverbans"
   | "analytics"
-  | "clanvip";
+  | "clanvip"
+  | "vippays";
 
 type MenuItem =
   | { kind: "tab"; tab: Tab; label: string }
@@ -126,6 +130,8 @@ const TAB_LEAD: Record<Tab, string> = {
     "Аналитика PB1/PB2: онлайн по часам, уникальные и новые Steam ID, средний подъём сервера.",
   clanvip:
     "Вип для кланов: кому главе/заму можно выдавать QueuePriority с сайта. BB и HIVE — на все сервера, остальные — только PB1.",
+  vippays:
+    "Покупки VIP за ₽: кто, когда, тариф, сумма, статус оплаты (ожидает / оплачено / не прошло), InvId Robokassa. Keech / Зам / HR.",
 };
 
 const PUBLIC_TABS: Tab[] = [
@@ -163,7 +169,14 @@ const LOG_TABS: Tab[] = [
   "fx",
   "bdlog",
 ];
-const MANAGE_TABS: Tab[] = ["load", "visits", "mail", "reserve", "clanvip"];
+const MANAGE_TABS: Tab[] = [
+  "load",
+  "visits",
+  "mail",
+  "reserve",
+  "clanvip",
+  "vippays",
+];
 
 function readTab(
   allowVisits: boolean,
@@ -171,6 +184,7 @@ function readTab(
   allowTransfers: boolean,
   allowMail: boolean,
   allowSeedVipLog: boolean,
+  allowVipPurchaseLog: boolean,
   publicLimited: boolean,
   trainingLimited: boolean
 ): Tab {
@@ -220,6 +234,7 @@ function readTab(
     return t;
   if (t === "tiers") return "factions";
   if (t === "seedvip" && allowSeedVipLog) return "seedvip";
+  if (t === "vippays" && allowVipPurchaseLog) return "vippays";
   if (t === "mail" && allowMail) return "mail";
   if (t === "visits" && allowVisits) return "visits";
   if (t === "reserve" && allowReserve) return "reserve";
@@ -361,6 +376,7 @@ export function AdminShell({
   showReserve,
   showMail,
   showSeedVipLog,
+  showVipPurchaseLog,
   showServers,
   showTransfers,
   publicLimited = false,
@@ -378,6 +394,7 @@ export function AdminShell({
         showTransfers,
         showMail,
         showSeedVipLog,
+        showVipPurchaseLog,
         publicLimited,
         trainingLimited
       )
@@ -389,6 +406,7 @@ export function AdminShell({
     showTransfers,
     showMail,
     showSeedVipLog,
+    showVipPurchaseLog,
     publicLimited,
     trainingLimited,
   ]);
@@ -423,6 +441,10 @@ export function AdminShell({
       setTab("users");
       return;
     }
+    if (tab === "vippays" && !showVipPurchaseLog) {
+      setTab("users");
+      return;
+    }
     const url = new URL(window.location.href);
     url.searchParams.set("tab", tab);
     window.history.replaceState(
@@ -438,6 +460,7 @@ export function AdminShell({
     showTransfers,
     showMail,
     showSeedVipLog,
+    showVipPurchaseLog,
     publicLimited,
     trainingLimited,
   ]);
@@ -491,6 +514,9 @@ export function AdminShell({
           : []),
         ...(!staffLimited
           ? ([{ kind: "tab", tab: "clanvip", label: "Вип для кланов" }] as MenuItem[])
+          : []),
+        ...(showVipPurchaseLog
+          ? ([{ kind: "tab", tab: "vippays", label: "Покупки VIP" }] as MenuItem[])
           : []),
       ];
 
@@ -571,6 +597,8 @@ export function AdminShell({
     content = <AdminLoadPanel />;
   } else if (!staffLimited && tab === "clanvip") {
     content = <AdminClanVipPanel />;
+  } else if (!staffLimited && tab === "vippays" && showVipPurchaseLog) {
+    content = <AdminVipPurchaseLogPanel />;
   }
 
   const pageClass =

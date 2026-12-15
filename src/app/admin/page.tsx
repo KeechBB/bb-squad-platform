@@ -38,6 +38,7 @@ export default async function AdminPage() {
   const showMail = canSendAdminMail(actorRole);
   const showReserve = showMail;
   const showSeedVipLog = showMail;
+  const showVipPurchaseLog = showMail;
   const showServers = canAccessPanelka(actorRole);
   const showTransfers = isBuiltinSuperAdmin(session.user.steamId);
 
@@ -93,6 +94,7 @@ export default async function AdminPage() {
       showReserve={showReserve}
       showMail={showMail}
       showSeedVipLog={showSeedVipLog}
+      showVipPurchaseLog={showVipPurchaseLog}
       showServers={showServers}
       showTransfers={showTransfers}
       publicLimited={publicLimited}

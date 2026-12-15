@@ -4,36 +4,25 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { signIn, useSession } from "next-auth/react";
 import { Suspense, useEffect, useId, useMemo, useState } from "react";
+import {
+  isVipPlanId,
+  isVipTermId,
+  vipPriceRub,
+  VIP_TERM_LABEL,
+  type VipPlanId,
+  type VipTermId,
+} from "@/lib/vipCatalog";
 
-export type VipPlanId = "pb1" | "pb2" | "both";
-export type VipTermId = "1m" | "3m" | "12m";
-
-function isVipPlanId(v: string | null): v is VipPlanId {
-  return v === "pb1" || v === "pb2" || v === "both";
-}
-
-function isVipTermId(v: string | null): v is VipTermId {
-  return v === "1m" || v === "3m" || v === "12m";
-}
+export type { VipPlanId, VipTermId };
 
 const TERMS: { id: VipTermId; label: string; short: string }[] = [
-  { id: "1m", label: "1 месяц", short: "1 мес." },
-  { id: "3m", label: "3 месяца", short: "3 мес." },
-  { id: "12m", label: "12 месяцев", short: "12 мес." },
+  { id: "1m", label: VIP_TERM_LABEL["1m"], short: "1 мес." },
+  { id: "3m", label: VIP_TERM_LABEL["3m"], short: "3 мес." },
+  { id: "12m", label: VIP_TERM_LABEL["12m"], short: "12 мес." },
 ];
 
-/** Яблоко / Киви — одна сетка; Банан — дороже. */
-const PRICE_RUB: Record<"single" | "both", Record<VipTermId, number>> = {
-  single: { "1m": 499, "3m": 1199, "12m": 3999 },
-  both: { "1m": 799, "3m": 1999, "12m": 4999 },
-};
-
-function planPriceGroup(id: VipPlanId): "single" | "both" {
-  return id === "both" ? "both" : "single";
-}
-
 function priceRub(planId: VipPlanId, termId: VipTermId): number {
-  return PRICE_RUB[planPriceGroup(planId)][termId];
+  return vipPriceRub(planId, termId);
 }
 
 function formatRub(n: number): string {
@@ -97,6 +86,7 @@ function VipAccessInner() {
   });
   const [consent, setConsent] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const authed = Boolean(session?.user?.steamId);
   const active = PLANS.find((p) => p.id === plan) || null;
   const activeTerm = plan ? terms[plan] : "1m";
@@ -136,8 +126,8 @@ function VipAccessInner() {
     setNotice(null);
   }
 
-  function onContinue() {
-    if (!consent || !active || !plan) return;
+  async function onContinue() {
+    if (!consent || !active || !plan || busy) return;
     const term = terms[plan];
     if (!authed) {
       void signIn("steam", {
@@ -145,9 +135,38 @@ function VipAccessInner() {
       });
       return;
     }
-    setNotice(
-      `Steam привязан · ${active.title} · ${activeTermLabel} · ${formatRub(activePrice)}. Оплату подключим следующим шагом — пока списания нет.`
-    );
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/vip/order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          planId: plan,
+          termId: term,
+          consent: true,
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+        order?: { invId?: number };
+      };
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || "Не удалось создать заказ");
+      }
+      const inv =
+        json.order?.invId != null ? ` · заказ №${json.order.invId}` : "";
+      setNotice(
+        json.message ||
+          `Заказ создан${inv} · ${active.title} · ${activeTermLabel} · ${formatRub(activePrice)}. Оплата через Robokassa — после активации магазина.`
+      );
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "Ошибка заказа");
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -165,6 +184,27 @@ function VipAccessInner() {
             <li key={line}>{line}</li>
           ))}
         </ul>
+        <div className="vip-access-payinfo" aria-label="Сценарий оплаты">
+          <p>
+            <strong>Что оплачивается:</strong> цифровая привилегия VIP на
+            публичные серверы сообщества (приоритет очереди, смена команды,
+            доступ к разделам сайта в объёме VIP) на выбранный срок.
+          </p>
+          <p>
+            <strong>Сценарий:</strong> вход через Steam → выбор тарифа и срока →
+            согласие с офертой и ПДн → разовая оплата через Robokassa (карты РФ,
+            СБП и иные доступные способы) → активация VIP на Steam ID после
+            подтверждения платежа.
+          </p>
+          <p>
+            <strong>Платежи:</strong> только разовые, без автопродления и без
+            рекуррентных списаний. Возвраты — по оферте, контакт в подвале сайта.
+          </p>
+          <p className="vip-access-payinfo-prices">
+            <strong>Цены:</strong> Яблоко/Киви — 499 / 1 199 / 3 999 ₽ (1 / 3 /
+            12 мес.); Банан (оба сервера) — 799 / 1 999 / 4 999 ₽.
+          </p>
+        </div>
       </header>
 
       <section className="vip-access-plans" aria-label="Тарифы VIP">
@@ -320,8 +360,8 @@ function VipAccessInner() {
               <button
                 type="button"
                 className="btn primary"
-                disabled={!consent || status === "loading"}
-                onClick={onContinue}
+                disabled={!consent || status === "loading" || busy}
+                onClick={() => void onContinue()}
               >
                 {authed
                   ? `Продолжить · ${formatRub(activePrice)}`
