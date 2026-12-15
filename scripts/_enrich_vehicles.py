@@ -535,7 +535,10 @@ def attach_loose_seats(
                                 "z": round1(float(leave.get("z") or 0)),
                             }
                         )
-        if crew_pts:
+        # ONLY pad/static hulls: merge crew board/exit into the track.
+        # Dense RepMovement chassis (T90/BTR with real samples) must stay intact —
+        # overwriting enter/leave with frozen peh poses yanks the icon off the road.
+        if crew_pts and sparse:
             merged = {int(s["t"]): s for s in samp}
             for s in crew_pts:
                 merged[int(s["t"])] = s

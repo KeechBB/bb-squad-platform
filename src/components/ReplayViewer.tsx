@@ -381,28 +381,48 @@ function vehicleOccupied(vt: ReplayVehicle, t: number): boolean {
   return vehicleCrewAt(vt, t).length > 0;
 }
 
+/** Max segment length to time-lerp hull. Longer → hold / fall back to live crew. */
+const VEHICLE_LERP_MAX_MS = 8000;
+/** Peh sample age still treated as live cabin/chassis proxy. */
+const CREW_POS_FRESH_MS = 4000;
+
+function hullSegmentAt(
+  samples: { t: number; x: number; y: number }[],
+  t: number
+): {
+  a: { t: number; x: number; y: number };
+  b: { t: number; x: number; y: number } | null;
+  dt: number;
+} | null {
+  if (!samples.length) return null;
+  if (samples[0].t > t) return null;
+  let i = 0;
+  while (i + 1 < samples.length && samples[i + 1].t <= t) i += 1;
+  const a = samples[i];
+  const b = samples[i + 1] || null;
+  const dt = b ? b.t - a.t : 0;
+  return { a, b, dt };
+}
+
 function vehiclePosAt(
   vt: ReplayVehicle,
   t: number,
-  posOf?: (name: string) => { x: number; y: number } | null
+  posOf?: (name: string) => { x: number; y: number } | null,
+  sampleAgeOf?: (name: string) => number | null
 ): { x: number; y: number } | null {
   const samples = vt.samples || [];
   const t0 = vt.t0 ?? samples[0]?.t;
   if (t0 == null || t < t0) return null;
 
   const crew = vehicleCrewAt(vt, t);
-  /** Hull track with time-lerp — CTM/logi often only have pad + exit points. */
+  /** Hull track with short-gap lerp — never invent a highway across long holes. */
   const fromSamples = (): { x: number; y: number } | null => {
-    if (!samples.length) return null;
-    if (samples[0].t > t) return null;
-    let i = 0;
-    while (i + 1 < samples.length && samples[i + 1].t <= t) i += 1;
-    const a = samples[i];
-    const b = samples[i + 1];
-    if (!b || b.t === a.t || t <= a.t) return { x: a.x, y: a.y };
-    // Long jumps (crew froze in cabin, demorec has no hull RepMovement):
-    // interpolate so the logi actually drives across the map.
-    const u = Math.max(0, Math.min(1, (t - a.t) / (b.t - a.t)));
+    const seg = hullSegmentAt(samples, t);
+    if (!seg) return null;
+    const { a, b, dt } = seg;
+    if (!b || dt <= 0 || t <= a.t) return { x: a.x, y: a.y };
+    if (dt > VEHICLE_LERP_MAX_MS) return { x: a.x, y: a.y };
+    const u = Math.max(0, Math.min(1, (t - a.t) / dt));
     return {
       x: a.x + (b.x - a.x) * u,
       y: a.y + (b.y - a.y) * u,
@@ -423,18 +443,50 @@ function vehiclePosAt(
     return null;
   };
 
+  const crewFresh = (): { x: number; y: number } | null => {
+    if (!crew.length || !posOf || !sampleAgeOf) return null;
+    const driverSeat = findVehicleSeat(vt, "driver");
+    const prefer = [
+      driverSeat ? seatOccAt(driverSeat, t) : null,
+      ...crew,
+    ].filter((n): n is string => !!n);
+    for (const name of prefer) {
+      const age = sampleAgeOf(name);
+      if (age == null || age > CREW_POS_FRESH_MS) continue;
+      const p = posOf(name);
+      if (p) return p;
+    }
+    return null;
+  };
+
   const hull = fromSamples();
   const crewPos = fromCrew();
+  const liveCrew = crewFresh();
+  const seg = hullSegmentAt(samples, t);
 
-  // While crewed: never vanish. Prefer hull lerp when it has a path;
-  // otherwise stick to crew (may be frozen on the pad — still visible).
+  // While crewed: never vanish. Trust dense chassis; on long holes prefer live crew.
   if (crew.length > 0) {
-    if (hull && samples.length >= 2) return hull;
-    return crewPos || hull;
+    if (hull && samples.length >= 2) {
+      if (seg && seg.dt > VEHICLE_LERP_MAX_MS && liveCrew) return liveCrew;
+      return hull;
+    }
+    return liveCrew || crewPos || hull;
   }
 
   if (vt.t1 != null && t >= vt.t1) return null;
   return hull;
+}
+
+/** Vehicle currently seating this peh (for focus / hide). */
+function vehicleSeatingPlayer(
+  name: string,
+  t: number,
+  vehicles: ReplayVehicle[]
+): ReplayVehicle | null {
+  for (const vt of vehicles) {
+    if ((vt.seats || []).some((s) => seatOccAt(s, t) === name)) return vt;
+  }
+  return null;
 }
 
 /** Hide infantry while listed in a seat of a vehicle that is still drawn. */
@@ -442,14 +494,29 @@ function playerSeatedInVehicle(
   name: string,
   t: number,
   vehicles: ReplayVehicle[],
-  posOf?: (name: string) => { x: number; y: number } | null
+  posOf?: (name: string) => { x: number; y: number } | null,
+  sampleAgeOf?: (name: string) => number | null
 ): boolean {
   for (const vt of vehicles) {
     if (!(vt.seats || []).some((s) => seatOccAt(s, t) === name)) continue;
     // If the hull is gone and we can't place it, show the soldier again.
-    if (vehiclePosAt(vt, t, posOf)) return true;
+    if (vehiclePosAt(vt, t, posOf, sampleAgeOf)) return true;
   }
   return false;
+}
+
+/** Age (ms) of last position sample ≤ t, or null. */
+function sampleAgeAt(
+  samples: { t: number; x: number; y: number }[] | undefined,
+  t: number
+): number | null {
+  if (!samples?.length) return null;
+  let best: number | null = null;
+  for (const s of samples) {
+    if (s.t > t) break;
+    best = s.t;
+  }
+  return best == null ? null : t - best;
 }
 
 /** ~80 m teleport after nok/dead → new life (status/HP often lag behind). */
@@ -1761,7 +1828,21 @@ export function ReplayViewer({ data }: Props) {
       const pl = playerByName.get(name);
       const track = tracks.find((tr) => tr.key === name);
       if (!track) return;
-      const pos = samplePlayerPos(track.samples, pl, t);
+      // Seated peh freezes in cabin demorec — center on the hull, not the pad ghost.
+      const posOf = (n: string) => {
+        const p = playerByName.get(n);
+        const tr = tracks.find((x) => x.key === n);
+        if (!tr) return null;
+        return samplePlayerPos(tr.samples, p, t);
+      };
+      const ageOf = (n: string) => {
+        const tr = tracks.find((x) => x.key === n);
+        return sampleAgeAt(tr?.samples, t);
+      };
+      const seatedVt = vehicleSeatingPlayer(name, t, vehicles);
+      const pos =
+        (seatedVt ? vehiclePosAt(seatedVt, t, posOf, ageOf) : null) ||
+        samplePlayerPos(track.samples, pl, t);
       if (!pos) return;
       const mw = mapImg?.naturalWidth || 1;
       const mh = mapImg?.naturalHeight || 1;
@@ -1769,8 +1850,9 @@ export function ReplayViewer({ data }: Props) {
       const { vw, vh } = viewportSize();
       const z = viewRef.current.zoom;
       setPan({ x: vw / 2 - mx * z, y: vh / 2 - my * z });
+      if (seatedVt) setSelectedVehicle(seatedVt.key);
     },
-    [map, mapImg, playerByName, tracks, t, viewportSize]
+    [map, mapImg, playerByName, tracks, vehicles, t, viewportSize]
   );
 
   const draw = useCallback(() => {
@@ -2010,10 +2092,14 @@ export function ReplayViewer({ data }: Props) {
       if (!tr) return null;
       return samplePlayerPos(tr.samples, pl, t);
     };
+    const sampleAgeOfPlayer = (name: string) => {
+      const tr = tracks.find((x) => x.key === name);
+      return sampleAgeAt(tr?.samples, t);
+    };
 
     if (showVehicles) {
       for (const vt of vehicles) {
-        const pos = vehiclePosAt(vt, t, posOfPlayer);
+        const pos = vehiclePosAt(vt, t, posOfPlayer, sampleAgeOfPlayer);
         if (!pos) continue;
         const { mx, my } = worldToMapPixel(pos.x, pos.y, map, mw, mh);
         const badgeR = Math.max(12, 15 * inv);
@@ -2547,7 +2633,16 @@ export function ReplayViewer({ data }: Props) {
       const teamStyle = teamBadgeStyle(teamId);
       const pos = samplePlayerPos(samples, pl, t);
       if (!pos) return;
-      if (playerSeatedInVehicle(track.key, t, vehicles, posOfPlayer)) return;
+      if (
+        playerSeatedInVehicle(
+          track.key,
+          t,
+          vehicles,
+          posOfPlayer,
+          sampleAgeOfPlayer
+        )
+      )
+        return;
       const hp = healthAt(pl, t);
       const status = mapStatusAt(pl, t, hp, samples);
       if (status === "dead" && !showDead) return;
