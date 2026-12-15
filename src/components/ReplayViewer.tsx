@@ -1571,20 +1571,31 @@ export function ReplayViewer({ data }: Props) {
   }, [data.players, data.teams]);
 
   const ticketsLive = useMemo(() => {
+    const teamMetaTickets = (tid: 1 | 2): number | null => {
+      for (const tm of data.teams || []) {
+        const id = tm.id;
+        if (id !== tid && !(tid === 1 && id === 0)) continue;
+        const v = tm.tickets;
+        if (typeof v === "number" && Number.isFinite(v)) return v;
+      }
+      return null;
+    };
     const at = (tid: 1 | 2): number | null => {
       const series = data.tickets?.[String(tid) as "1" | "2"];
-      if (!series?.length) return null;
-      let best: number | null = null;
-      for (const row of series) {
-        if (row.t > t) break;
-        best = row.v;
+      if (series?.length) {
+        let best: number | null = null;
+        for (const row of series) {
+          if (row.t > t) break;
+          best = row.v;
+        }
+        // Before first sample — show opening tickets (not a dash).
+        if (best == null) return series[0].v;
+        return best;
       }
-      // hold first known before first sample
-      if (best == null && series[0] && t < series[0].t) return null;
-      return best;
+      return teamMetaTickets(tid);
     };
     return { t1: at(1), t2: at(2) };
-  }, [data.tickets, t]);
+  }, [data.tickets, data.teams, t]);
 
   const KF_PAGE = 50;
   const feedUntilT = useMemo(() => {
