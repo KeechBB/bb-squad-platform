@@ -14,14 +14,15 @@ mkdir -p "$ARCH" "$INBOX" /opt/bb-replay/log
 log(){ echo "$(date -Is) $*" | tee -a "$LOG"; }
 
 # pull recent bb_ demos only (skip overnight Jensen junk + 1-min stubs)
+# NOTE: remote cmd is double-quoted for ssh — use single quotes inside Python strings
 mapfile -t REMOTE < <("${SSH[@]}" "$HOST" "python3 - <<'PY'
 import time
 from pathlib import Path
-root = Path("/home/squad/servers/TR1/SquadGame/Saved/Demos")
+root = Path('/home/squad/servers/TR1/SquadGame/Saved/Demos')
 now = time.time()
-for p in sorted(root.glob("bb_*.replay")):
+for p in sorted(root.glob('bb_*.replay')):
     name = p.name.lower()
-    if "jensen" in name or "unknown" in name or "_seed" in name:
+    if 'jensen' in name or 'unknown' in name or '_seed' in name:
         continue
     try:
         st = p.stat()
@@ -117,7 +118,7 @@ m = re.match(r"bb_\d{8}_\d{6}_(.+)$", stem)
 if m:
     layer = m.group(1)
 map_key = None
-for cand in ("Narva", "Fallujah", "Mutaha", "Chora", "Sumari", "Skorpo", "Harju", "AlBasrah", "Lashkar", "Jensens", "Kamdesh", "Goose"):
+for cand in ("Narva", "Fallujah", "Mutaha", "Chora", "Sumari", "Skorpo", "Harju", "AlBasrah", "Lashkar", "Jensens", "Kamdesh", "Goose", "FoolsRoad", "Yehorivka", "BlackCoast", "Tallil", "Sanxian", "Anvil", "Gorodok", "Kohat"):
     if cand.lower() in layer.lower() or cand.lower() in (d.get("replay") or {}).get("map_name","").lower():
         map_key = "Al Basrah" if cand == "AlBasrah" else ("Jensens_Range" if cand == "Jensens" else cand)
         if cand == "AlBasrah":
