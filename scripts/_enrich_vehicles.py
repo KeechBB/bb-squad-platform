@@ -730,7 +730,9 @@ def main() -> None:
                 if is_chassis_leaf(leaf):
                     class_of[actor] = leaf
                 arr = samples[actor]
-                if arr and t - arr[-1]["t"] < 1500:
+                # Keep hull nearly as dense as peh demorec (~0.2s). Old 1.5s
+                # throttle made tanks/BTR teleport along long chords.
+                if arr and t - arr[-1]["t"] < 200:
                     continue
                 arr.append({"t": t, "x": round1(x), "y": round1(y), "z": round1(z or 0)})
 

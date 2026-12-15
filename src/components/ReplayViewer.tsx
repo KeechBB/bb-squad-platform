@@ -381,8 +381,9 @@ function vehicleOccupied(vt: ReplayVehicle, t: number): boolean {
   return vehicleCrewAt(vt, t).length > 0;
 }
 
-/** Max segment length to time-lerp hull. Longer → hold / fall back to live crew. */
-const VEHICLE_LERP_MAX_MS = 8000;
+/** Max segment length to time-lerp hull. Longer → hold / fall back to live crew.
+ *  With ~200ms hull samples this is only a safety net for demorec holes. */
+const VEHICLE_LERP_MAX_MS = 4000;
 /** Peh sample age still treated as live cabin/chassis proxy. */
 const CREW_POS_FRESH_MS = 4000;
 
