@@ -114,19 +114,22 @@ export function mapKitFromRole(
   if (opts?.isSl || /(^|_)sl(_|$)/i.test(raw) || /squadleader/i.test(s))
     return "sl";
   if (/medic|corpsman/i.test(s)) return "medic";
-  if (/\bhat\b|heavyantitank|heavy.?anti.?tank/i.test(s)) return "hat";
-  if (/\blat\b|lightantitank|light.?anti.?tank/i.test(s)) return "lat";
-  if (/automaticrifleman|\bar\b|autorifle/i.test(s)) return "ar";
-  if (/machinegunner|\bmg\b|gunner(?!_)/i.test(s) && !/crew/i.test(s))
+  if (/(^|_)hat(_|$)|heavyantitank|heavy.?anti.?tank/i.test(raw)) return "hat";
+  if (/(^|_)lat(_|$)|lightantitank|light.?anti.?tank/i.test(raw)) return "lat";
+  if (/automaticrifleman|(^|_)ar(_|$)|autorifle/i.test(raw)) return "ar";
+  if (
+    (/machinegunner|(^|_)mg(_|$)/i.test(raw) || /gunner/i.test(s)) &&
+    !/crew/i.test(s)
+  )
     return "mg";
-  if (/grenadier|\bgl\b/i.test(s)) return "grenadier";
+  if (/grenadier|(^|_)gl(_|$)/i.test(raw)) return "grenadier";
   if (/sniper/i.test(s)) return "sniper";
-  if (/marksman|designatedmarksman|\bdmr\b/i.test(s)) return "marksman";
+  if (/marksman|designatedmarksman|(^|_)dmr(_|$)/i.test(raw)) return "marksman";
   if (/sapper/i.test(s)) return "sapper";
   if (/engineer/i.test(s)) return "engineer";
   if (/raider/i.test(s)) return "raider";
   if (/scout/i.test(s)) return "scout";
-  if (/crewman|crew_man|crewman/i.test(s)) return "crew";
+  if (/crewman|crew_man/i.test(s)) return "crew";
   if (/pilot/i.test(s)) return "pilot";
   if (/recruit/i.test(s)) return "recruit";
   if (/rifleman|rifle/i.test(s)) return "rifle";

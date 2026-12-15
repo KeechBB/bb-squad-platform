@@ -28,9 +28,9 @@ def kit_from_role(role: str) -> str:
         return "sl"
     if "medic" in low or "corpsman" in low:
         return "medic"
-    if re.search(r"\bhat\b|heavyantitank", low):
+    if re.search(r"(^|_)hat(_|$)|heavyantitank", low):
         return "hat"
-    if re.search(r"\blat\b|lightantitank", low):
+    if re.search(r"(^|_)lat(_|$)|lightantitank", low):
         return "lat"
     if "automaticrifleman" in low or re.search(r"(^|_)ar(_|$)", low):
         return "ar"
