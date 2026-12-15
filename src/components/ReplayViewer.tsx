@@ -90,11 +90,34 @@ function drawCanonIcon(
   return true;
 }
 
+/** Side commander (not squad SL). */
+function playerIsCmd(pl?: ReplayPlayer | null): boolean {
+  if (!pl) return false;
+  if (pl.is_cmd) return true;
+  const role = (pl.role || "").toLowerCase();
+  // BP_Commander / …_Commander_… — not SquadLeader
+  return /\bcommander\b/.test(role) && !/squad/.test(role);
+}
+
+/** Squad leader — flag, kit, or role (SL / SLCrewman / Lead Pilot). */
+function playerIsSl(pl?: ReplayPlayer | null): boolean {
+  if (!pl || playerIsCmd(pl)) return false;
+  if (pl.is_sl) return true;
+  const role = (pl.role || "").trim();
+  const low = role.toLowerCase();
+  if (/slcrewman|crewman.*squadleader|lead.?crew/i.test(low)) return true;
+  if (/pilot/i.test(low) && /(^|_)sl(_|$)|squadleader|lead/i.test(low))
+    return true;
+  if (/(^|_)sl(_|$)/i.test(role) || /squadleader/i.test(low)) return true;
+  const kit = String(pl.kit || "").toLowerCase();
+  return kit === "sl" || kit === "crew_sl" || kit === "pilot_sl";
+}
+
 function resolveMapKit(p?: ReplayPlayer | null): ReplayMapKit {
   if (!p) return "rifle";
   return mapKitFromRole(p.role || (typeof p.kit === "string" ? p.kit : null), {
-    isSl: !!p.is_sl,
-    isCmd: !!p.is_cmd,
+    isSl: playerIsSl(p),
+    isCmd: playerIsCmd(p),
     kit: typeof p.kit === "string" ? p.kit : null,
   });
 }
@@ -1484,8 +1507,8 @@ export function ReplayViewer({ data }: Props) {
       bleeding,
       mags,
       squadId: pl?.squad_id ?? null,
-      isSl: !!pl?.is_sl,
-      isCmd: !!pl?.is_cmd,
+      isSl: playerIsSl(pl),
+      isCmd: playerIsCmd(pl),
       slName: pl?.squad_leader_name || null,
       roleShort,
       kit,
@@ -1533,18 +1556,18 @@ export function ReplayViewer({ data }: Props) {
       const pos = track ? samplePlayerPos(samples, p, t) : null;
       rows.push({
         name,
-        kit: p.is_cmd
+        kit: playerIsCmd(p)
           ? "CMD"
-          : p.is_sl
+          : playerIsSl(p)
             ? "SL"
             : p.kit
               ? kitShortLabel(String(p.kit))
               : "—",
         status,
-        isSl: !!p.is_sl,
-        isCmd: !!p.is_cmd,
+        isSl: playerIsSl(p),
+        isCmd: playerIsCmd(p),
         onMap: !!pos,
-        rank: p.is_cmd ? 0 : p.is_sl ? 1 : 2,
+        rank: playerIsCmd(p) ? 0 : playerIsSl(p) ? 1 : 2,
       });
     }
     rows.sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name));
@@ -2402,7 +2425,8 @@ export function ReplayViewer({ data }: Props) {
       }
       const { mx, my } = worldToMapPixel(pos.x, pos.y, map, mw, mh);
       const r =
-        Math.max(4.5, 6.5 * inv) * (pl?.is_cmd || pl?.is_sl ? 1.12 : 1);
+        Math.max(4.5, 6.5 * inv) *
+        (playerIsCmd(pl) || playerIsSl(pl) ? 1.12 : 1);
       const isSelected = selected === track.key;
       const inSelSquad =
         selected != null &&
@@ -2487,7 +2511,7 @@ export function ReplayViewer({ data }: Props) {
       }
 
       // Side CMD — soft blue rim (on top of team disc / under select green).
-      if (pl?.is_cmd && status !== "dead") {
+      if (playerIsCmd(pl) && status !== "dead") {
         ctx.save();
         ctx.beginPath();
         ctx.strokeStyle = "rgba(96, 165, 250, 0.95)";
@@ -2513,27 +2537,25 @@ export function ReplayViewer({ data }: Props) {
         ctx.restore();
       }
 
-      // Squad number above the badge: CMD → gold ★, SL → "SL"
+      // Squad number above the badge: CMD → gold ★, SL → gold "SL"
       if (pl?.squad_id != null) {
-        const sqFont = Math.max(11, 13 * inv);
+        const sqFont = Math.max(12, 14 * inv);
         const baseY = my - r - Math.max(3, 4 * inv);
         const sq = String(pl.squad_id);
-        const isCmd = !!pl.is_cmd;
-        const isSl = !!pl.is_sl && !isCmd;
+        const isCmd = playerIsCmd(pl);
+        const isSl = playerIsSl(pl);
         ctx.save();
         ctx.textAlign = "center";
         ctx.textBaseline = "bottom";
-        ctx.lineWidth = Math.max(2.5, 3.2 * inv);
-        ctx.strokeStyle = "rgba(0,0,0,0.82)";
+        ctx.lineWidth = Math.max(2.8, 3.4 * inv);
+        ctx.strokeStyle = "rgba(0,0,0,0.88)";
         ctx.fillStyle = teamStyle.fill.replace(/[\d.]+\)$/, "1)");
         ctx.font = `800 ${sqFont}px Manrope, sans-serif`;
         if (isCmd) {
-          // "N" + gold star
           const star = "★";
-          const gap = Math.max(1, sqFont * 0.12);
-          ctx.font = `800 ${sqFont}px Manrope, sans-serif`;
+          const gap = Math.max(2, sqFont * 0.14);
           const sqW = ctx.measureText(sq).width;
-          ctx.font = `800 ${Math.max(12, sqFont * 1.05)}px Manrope, sans-serif`;
+          ctx.font = `800 ${Math.max(13, sqFont * 1.05)}px Manrope, sans-serif`;
           const starW = ctx.measureText(star).width;
           const total = sqW + gap + starW;
           const left = mx - total / 2;
@@ -2541,15 +2563,29 @@ export function ReplayViewer({ data }: Props) {
           ctx.textAlign = "left";
           ctx.strokeText(sq, left, baseY);
           ctx.fillText(sq, left, baseY);
-          ctx.font = `800 ${Math.max(12, sqFont * 1.05)}px Manrope, sans-serif`;
-          ctx.strokeStyle = "rgba(0,0,0,0.75)";
+          ctx.font = `800 ${Math.max(13, sqFont * 1.05)}px Manrope, sans-serif`;
+          ctx.strokeStyle = "rgba(0,0,0,0.8)";
           ctx.fillStyle = "rgba(250, 204, 21, 0.98)";
           ctx.strokeText(star, left + sqW + gap, baseY);
           ctx.fillText(star, left + sqW + gap, baseY);
         } else if (isSl) {
-          const label = `${sq} SL`;
-          ctx.strokeText(label, mx, baseY);
-          ctx.fillText(label, mx, baseY);
+          // "6" + gold SL — same layout as CMD star so it can't be missed
+          const tag = "SL";
+          const gap = Math.max(3, sqFont * 0.18);
+          const sqW = ctx.measureText(sq).width;
+          ctx.font = `900 ${Math.max(12, sqFont * 0.95)}px Manrope, sans-serif`;
+          const tagW = ctx.measureText(tag).width;
+          const total = sqW + gap + tagW;
+          const left = mx - total / 2;
+          ctx.font = `800 ${sqFont}px Manrope, sans-serif`;
+          ctx.textAlign = "left";
+          ctx.strokeText(sq, left, baseY);
+          ctx.fillText(sq, left, baseY);
+          ctx.font = `900 ${Math.max(12, sqFont * 0.95)}px Manrope, sans-serif`;
+          ctx.strokeStyle = "rgba(0,0,0,0.85)";
+          ctx.fillStyle = "rgba(250, 204, 21, 0.98)";
+          ctx.strokeText(tag, left + sqW + gap, baseY);
+          ctx.fillText(tag, left + sqW + gap, baseY);
         } else {
           ctx.strokeText(sq, mx, baseY);
           ctx.fillText(sq, mx, baseY);
@@ -2879,9 +2915,9 @@ export function ReplayViewer({ data }: Props) {
               }}
             >
               <div className="replay-tooltip-title">
-                {hoverPlayer.is_cmd
+                {playerIsCmd(hoverPlayer)
                   ? "CMD · "
-                  : hoverPlayer.is_sl
+                  : playerIsSl(hoverPlayer)
                     ? "SL · "
                     : ""}
                 {hover.id}
