@@ -11,6 +11,7 @@
   --font-display: var(--font-oxanium);
   --font-body: var(--font-manrope);
   --win: #34d399;
+  --site-top-h: 64px;
 }
 
 * { box-sizing: border-box; }
@@ -1192,7 +1193,7 @@ body:has(.vip-access-page) {
 
 body:has(.vip-access-page) .site-footer {
   margin-top: 0;
-  flex: 0 0 56px;
+  flex: 0 0 auto;
 }
 
 .shell:has(.vip-access-page) {
@@ -1265,6 +1266,25 @@ body:has(.vip-access-page) .site-footer {
   border-radius: 50%;
   background: #34d399;
   box-shadow: 0 0 8px rgba(52, 211, 153, 0.7);
+}
+.vip-access-payinfo {
+  margin: 16px 0 0;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid rgba(52, 211, 153, 0.28);
+  background: rgba(6, 40, 28, 0.45);
+  max-width: 72ch;
+  display: grid;
+  gap: 8px;
+}
+.vip-access-payinfo p {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: rgba(220, 252, 231, 0.9);
+}
+.vip-access-payinfo-prices {
+  color: #ecfdf5 !important;
 }
 .vip-access-plans {
   display: grid;
@@ -9201,10 +9221,11 @@ button.clan-vip-revoke:disabled {
 .shell:has(.home-page) {
   max-width: none;
   width: 100%;
-  flex: 1 1 auto;
+  /* Первый экран = хаб; футер ниже скролла */
+  flex: 0 0 auto;
   min-height: 0;
-  height: auto;
-  max-height: none;
+  height: calc(100dvh - var(--site-top-h, 64px));
+  max-height: calc(100dvh - var(--site-top-h, 64px));
   padding: 0;
   overflow: hidden;
   box-sizing: border-box;
@@ -9215,8 +9236,11 @@ button.clan-vip-revoke:disabled {
 
 html:has(.home-page),
 body:has(.home-page) {
-  height: 100%;
-  overflow: hidden;
+  height: auto;
+  min-height: 100%;
+  min-height: 100dvh;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 /*
@@ -9266,18 +9290,25 @@ html.bb-phone-pan .home-layout {
   height: 1004px;
 }
 
-/* Хаб на телефоне: не 1:1 pan — вписать канву в экран (иначе нельзя отдалить). */
+/* Хаб на телефоне: канва в первом экране, футер — скроллом ниже. */
 html.bb-phone-pan:has(.home-page.is-hub),
 html.bb-phone-pan body:has(.home-page.is-hub) {
-  height: 100% !important;
-  overflow: hidden !important;
+  height: auto !important;
+  min-height: 100dvh;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
 }
 
-html.bb-phone-pan .shell:has(.home-page.is-hub),
+html.bb-phone-pan .shell:has(.home-page.is-hub) {
+  overflow: hidden;
+  height: calc(100dvh - var(--site-top-h, 64px));
+  max-height: calc(100dvh - var(--site-top-h, 64px));
+}
+
 html.bb-phone-pan .home-page.is-hub {
   overflow: hidden;
   height: 100%;
-  max-height: 100dvh;
+  max-height: none;
 }
 
 html.bb-phone-pan .home-page.is-hub .home-fit {
@@ -9297,10 +9328,18 @@ html.bb-hub-phone .home-layout.is-hub {
   height: 1004px;
 }
 
-/* Телефон + хаб: весь октагон влезает, без cover-кропа по центру */
+/* Телефон + хаб: октагон в первом экране; скролл к футеру */
 html.bb-hub-phone,
 html.bb-hub-phone body {
-  height: 100%;
+  height: auto;
+  min-height: 100dvh;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+html.bb-hub-phone .shell:has(.home-page) {
+  height: calc(100dvh - var(--site-top-h, 64px));
+  max-height: calc(100dvh - var(--site-top-h, 64px));
   overflow: hidden;
 }
 
@@ -9333,7 +9372,7 @@ body:has(.home-page) {
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
-  height: auto;
+  height: 100%;
   min-height: 0;
   max-height: none;
   overflow: hidden;
@@ -25201,42 +25240,88 @@ a.not-found-home:hover {
 }
 
 
-/* -- Site footer: fixed thin strip (~2cm), never grows into empty void -- */
+/* -- Site footer: brand → nav → legal (Robokassa). На главной — ниже скролла -- */
 .site-footer {
-  margin-top: auto;
+  margin-top: 0;
   flex: 0 0 auto;
-  height: 56px;
-  max-height: 56px;
-  overflow: hidden;
+  height: auto;
+  max-height: none;
+  overflow: visible;
   border-top: 1px solid var(--line);
-  background: rgba(7, 6, 12, 0.96);
+  background: rgba(7, 6, 12, 0.98);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
+  padding: 18px clamp(16px, 3vw, 40px) 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+}
+
+/* На главной футер не занимает первый экран — только после скролла */
+body:has(.home-page) .site-footer {
+  margin-top: 0;
+  position: relative;
+  z-index: 5;
+  padding: 28px clamp(16px, 4vw, 48px) 32px;
+  gap: 14px;
+  background:
+    linear-gradient(180deg, rgba(12, 10, 22, 0.98) 0%, rgba(7, 6, 12, 1) 100%);
+  border-top: 1px solid rgba(167, 139, 250, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
 .site-footer-inner {
+  display: none;
+}
+
+.site-footer-legal {
   width: 100%;
-  max-width: none;
-  margin: 0;
-  height: 100%;
-  padding: 0 clamp(14px, 2vw, 28px);
+  max-width: 920px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  padding: 12px 0 0;
   display: grid;
-  gap: 10px;
-  align-items: center;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.4fr) minmax(0, 1fr);
-  box-sizing: border-box;
+  gap: 4px;
+  justify-items: center;
+}
+
+.site-footer-legal-line {
+  margin: 0;
+  max-width: 920px;
+  text-align: center;
+  font-size: 0.72rem;
+  line-height: 1.45;
+  color: #b7adc9;
+}
+
+.site-footer-legal-meta {
+  margin-top: 2px;
+  opacity: 0.9;
+}
+
+.site-footer-legal-line strong {
+  color: #e8e0f4;
+  font-weight: 600;
+}
+
+.site-footer-legal-line a {
+  color: #c4b5fd;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .site-footer-brand {
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: center;
+  gap: 10px;
   min-width: 0;
 }
 
 .site-footer-logo {
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   object-fit: contain;
   flex: 0 0 auto;
   filter: drop-shadow(0 4px 10px rgba(124, 58, 237, 0.3));
@@ -25244,12 +25329,13 @@ a.not-found-home:hover {
 
 .site-footer-brand-text {
   min-width: 0;
+  text-align: left;
 }
 
 .site-footer-name {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 0.72rem;
+  font-size: 0.78rem;
   font-weight: 700;
   letter-spacing: 0.16em;
   color: var(--violet);
@@ -25257,7 +25343,7 @@ a.not-found-home:hover {
 }
 
 .site-footer-tag {
-  margin: 1px 0 0;
+  margin: 2px 0 0;
   color: var(--muted);
   font-size: 0.68rem;
   line-height: 1.15;
@@ -25268,8 +25354,8 @@ a.not-found-home:hover {
 
 .site-footer-nav {
   display: flex;
-  flex-wrap: nowrap;
-  gap: 0 12px;
+  flex-wrap: wrap;
+  gap: 4px 14px;
   align-items: center;
   justify-content: center;
   font-family: var(--font-display);
@@ -25293,28 +25379,21 @@ a.not-found-home:hover {
 }
 
 .site-footer-meta {
-  text-align: right;
-  min-width: 0;
+  display: none;
 }
 
 .site-footer-beta {
-  margin: 0;
   font-family: var(--font-display);
-  font-size: 0.72rem;
+  font-size: inherit;
   font-weight: 700;
   letter-spacing: 0.04em;
   color: #facc15;
-  line-height: 1.1;
 }
 
 .site-footer-copy {
-  margin: 2px 0 0;
-  font-size: 0.68rem;
+  font-size: inherit;
   color: #cfc6e4;
-  line-height: 1.15;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* Legal note lives in /privacy — keep footer strip thin */
@@ -25450,13 +25529,8 @@ body:has(.tn-page) .cookie-banner {
   gap: 8px;
 }
 
-/* ??????? ? ??? ?????? */
-body:has(.home-page) .site-footer {
-  display: none;
-}
-
-/* ??????? / BP ? ????? ????? ??????? (?? ???????? ?????? ??? ??????) */
-body:has(.bp-page) .site-footer,
+/* Home / BP: footer visible — Robokassa требует реквизиты в подвале.
+   Профиль / турниры — по-прежнему без футера (узкий UI). */
 body:has(.profile-page) .site-footer,
 body:has(.tn-page) .site-footer {
   display: none;
@@ -25478,32 +25552,24 @@ body:has(.not-found-page) .site-footer-note {
 
 @media (max-width: 900px) {
   .site-footer {
-    height: 64px;
-    max-height: 64px;
+    height: auto;
+    max-height: none;
+    padding: 16px 12px 18px;
+    gap: 10px;
   }
-  .site-footer-inner {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas:
-      "brand meta"
-      "nav nav";
-    gap: 2px 10px;
-    padding: 4px 12px;
+  body:has(.home-page) .site-footer {
+    padding: 22px 14px 26px;
   }
-  .site-footer-brand { grid-area: brand; }
   .site-footer-nav {
-    grid-area: nav;
-    justify-content: flex-start;
-    gap: 0 10px;
-    font-size: 0.62rem;
+    justify-content: center;
+    gap: 4px 10px;
+    font-size: 0.58rem;
     overflow-x: auto;
+    flex-wrap: wrap;
+    max-width: 100%;
   }
-  .site-footer-meta {
-    grid-area: meta;
-    text-align: right;
-  }
-  .site-footer-tag,
-  .site-footer-copy {
-    display: none;
+  .site-footer-legal-line {
+    font-size: 0.62rem;
   }
   .site-footer-nav a {
     padding: 2px 0;
