@@ -19,8 +19,8 @@ export const ROLE_LABELS: Record<AppRole, string> = {
   TRAINING_MOD: "Модератор тренировочных",
 };
 
-/** Сервера, которыми может управлять модератор тренировочных */
-export const TRAINING_MOD_KEYS = ["TR2", "TR3", "TR4", "TR5"] as const;
+/** Сервера, которыми может управлять модератор тренировочных (TR5 offline) */
+export const TRAINING_MOD_KEYS = ["TR2", "TR3", "TR4"] as const;
 
 export type TrainingModKey = (typeof TRAINING_MOD_KEYS)[number];
 
@@ -80,7 +80,7 @@ export function isPublicPanelRole(role: AppRole | null | undefined): boolean {
   return role === "PUBLIC_ADMIN" || role === "PUBLIC_MOD";
 }
 
-/** Модератор тренировочных чужих кланов — только TR2–TR5 */
+/** Модератор тренировочных чужих кланов — только TR2–TR4 */
 export function isTrainingPanelRole(role: AppRole | null | undefined): boolean {
   return role === "TRAINING_MOD";
 }
@@ -92,7 +92,7 @@ export function isLimitedStaffRole(role: AppRole | null | undefined): boolean {
 
 /**
  * Какие сервера видны/доступны в panelka.
- * `null` = все (TR1–TR5 + PB1/PB2).
+ * `null` = все (TR1–TR4 + PB1/PB2).
  */
 export function panelkaAllowedKeys(
   role: AppRole | null | undefined

@@ -53,7 +53,7 @@ type Props = {
   showTransfers: boolean;
   /** Админ/мод паблика: только users / journal / servers / visits / load / modlog */
   publicLimited?: boolean;
-  /** Модератор тренировочных: только серверы TR2–TR5 + лог/камеры TR */
+  /** Модератор тренировочных: только серверы TR2–TR4 + лог/камеры TR */
   trainingLimited?: boolean;
 };
 
@@ -468,7 +468,7 @@ export function AdminShell({
   const serversItems: MenuItem[] = showServers
     ? trainingLimited
       ? [
-          { kind: "link", href: "/admin/panelka", label: "Серверы TR2–TR5" },
+          { kind: "link", href: "/admin/panelka", label: "Серверы TR2–TR4" },
           { kind: "tab", tab: "modlog", label: "Лог модерации" },
           { kind: "tab", tab: "cameras", label: "Камеры (TR)" },
         ]
@@ -615,7 +615,7 @@ export function AdminShell({
         <h1>Панель</h1>
         <p className="lead">
           {trainingLimited
-            ? "Модератор тренировочных: TR2–TR5. Паблик и TR1 недоступны."
+            ? "Модератор тренировочных: TR2–TR4. Паблик и TR1 недоступны."
             : TAB_LEAD[tab]}
         </p>
         {!staffLimited ? (
@@ -664,7 +664,7 @@ export function AdminShell({
           <AdminTabMenu
             label={
               trainingLimited
-                ? "Тренировочные TR2–TR5"
+                ? "Тренировочные TR2–TR4"
                 : "Панель Управления Серверами"
             }
             tone="servers"

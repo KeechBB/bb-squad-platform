@@ -45,7 +45,7 @@ const ACTIONS = new Set([
   "camera-add",
 ]);
 const LAYER_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
-const PANELKA_KEYS = ["TR1", "TR2", "TR3", "TR4", "TR5", "PB1", "PB2"] as const;
+const PANELKA_KEYS = ["TR1", "TR2", "TR3", "TR4", "PB1", "PB2"] as const;
 const TEAM_ID_RE = /^[12]$/;
 const SQUAD_ID_RE = /^\d{1,3}$/;
 
@@ -67,7 +67,7 @@ function denyKey(role: AppRole | null | undefined) {
     {
       ok: false,
       error: isTrainingPanelRole(role)
-        ? "модератор тренировочных: только TR2–TR5"
+        ? "модератор тренировочных: только TR2–TR4"
         : "нет доступа к серверу",
     },
     { status: 403 }
@@ -530,7 +530,7 @@ export async function POST(req: Request) {
         {
           ok: false,
           error: isTrainingPanelRole(role)
-            ? "модератор тренировочных: только TR2–TR5"
+            ? "модератор тренировочных: только TR2–TR4"
             : "выбери сервера",
         },
         { status: 400 }

@@ -34,7 +34,7 @@ type SortKey = "nick" | "steamId" | "byNick" | "grantedAt" | "note" | "scope";
 
 function scopeLabel(scope?: string): string {
   if (scope === "full") return "Фул TR+PB";
-  if (scope === "train") return "Трен. TR1–TR5";
+  if (scope === "train") return "Трен. TR1–TR4";
   return "Паблик PB1/PB2";
 }
 
@@ -43,7 +43,7 @@ function ScopeChips({ scope }: { scope?: string | null }) {
   const pub = scope === "public" || scope === "full";
   return (
     <span className="cam-scope-chips" title={scopeLabel(scope || undefined)}>
-      {train ? <em className="cam-scope-chip cam-scope-chip--tr">TR1–TR5</em> : null}
+      {train ? <em className="cam-scope-chip cam-scope-chip--tr">TR1–TR4</em> : null}
       {pub ? <em className="cam-scope-chip cam-scope-chip--pb">PB1–PB2</em> : null}
       {!train && !pub ? <em className="cam-scope-chip cam-scope-chip--none">нет</em> : null}
     </span>
@@ -348,13 +348,13 @@ export function AdminPublicCamerasPanel() {
         <div className="card-inset cam-grant-box" style={{ marginBottom: 12, padding: 12 }}>
           <p style={{ marginTop: 0, marginBottom: 8, fontWeight: 700 }}>
             {trainCameraOnly
-              ? "Куда: только тренировочные (TR1–TR5)."
+              ? "Куда: только тренировочные (TR1–TR4)."
               : "1. Сначала выбери, куда дать камеру:"}
           </p>
           {trainCameraOnly ? (
             <div className="cam-grant-scopes" style={{ marginBottom: 12 }}>
               <button type="button" className="btn primary cam-scope-pick is-on" disabled>
-                TR1–TR5
+                TR1–TR4
               </button>
             </div>
           ) : (
@@ -365,7 +365,7 @@ export function AdminPublicCamerasPanel() {
                 disabled={busy}
                 onClick={() => setGrantScope("full")}
               >
-                Фул · TR1–TR5 + PB1–PB2
+                Фул · TR1–TR4 + PB1–PB2
               </button>
               <button
                 type="button"
@@ -373,7 +373,7 @@ export function AdminPublicCamerasPanel() {
                 disabled={busy}
                 onClick={() => setGrantScope("train")}
               >
-                Только TR1–TR5
+                Только TR1–TR4
               </button>
               <button
                 type="button"

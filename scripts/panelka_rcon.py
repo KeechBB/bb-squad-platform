@@ -24,7 +24,8 @@ SQUAD_DS_APP_ID = "403240"
 STEAM_BUILD_CACHE = Path("/tmp/bb-squad-steam-build.json")
 STEAM_BUILD_TTL_SEC = 600
 
-KEYS = ("TR1", "TR2", "TR3", "TR4", "TR5", "PB1", "PB2")
+# TR5 offline — removed from panel/agent control surface
+KEYS = ("TR1", "TR2", "TR3", "TR4", "PB1", "PB2")
 AGENT_PORT = 18765
 AGENT_REMOTE = "/home/squad/bb_panelka_agent.py"
 AGENT_PID = "/tmp/bb_panelka_agent.pid"
@@ -81,7 +82,6 @@ DEFAULT_LAYER_AFTER_RESTART = {
     "TR2": "ModLoader_v1",
     "TR3": "ModLoader_v1",
     "TR4": "ModLoader_v1",
-    "TR5": "ModLoader_v1",
 }
 
 
@@ -94,7 +94,7 @@ import json, re, socket, struct, sys, base64, os, shutil, subprocess, time
 from concurrent.futures import ThreadPoolExecutor
 job = json.loads(base64.b64decode(sys.argv[1]).decode("utf-8"))
 HOST={"PB1":"TPUB1","PB2":"TPUB2"}
-UI_KEYS=("TR1","TR2","TR3","TR4","TR5","PB1","PB2")
+UI_KEYS=("TR1","TR2","TR3","TR4","PB1","PB2")
 _HEALTH_CACHE = {}
 _CREATES_CACHE = {}
 def host(key):
@@ -1715,7 +1715,7 @@ CAMERA_STORE = "/home/squad/admins/bb-cameras.json"
 CAMERA_STORE_TRAIN = "/home/squad/admins/bb-cameras-train.json"
 CAMERA_SCOPES = ("train", "public")  # storage / Admins.cfg targets
 CAMERA_GRANT_SCOPES = ("train", "public", "full")  # UI grant choices
-TRAIN_CAMERA_KEYS = ("TR1", "TR2", "TR3", "TR4", "TR5")
+TRAIN_CAMERA_KEYS = ("TR1", "TR2", "TR3", "TR4")
 PUBLIC_CAMERA_KEYS = ("PB1", "PB2")
 CAMERA_META_RE = re.compile(
     r"bb-camera\s+by=(?P<by>[^\s]+)\s+granted=(?P<granted>\S+)",
@@ -1758,9 +1758,9 @@ def _camera_scope_keys(scope):
 
 def _camera_where_label(scope):
     if scope == "full":
-        return "фул (TR1–TR5 + PB1/PB2)"
+        return "фул (TR1–TR4 + PB1/PB2)"
     if scope == "train":
-        return "тренировочные (TR1–TR5)"
+        return "тренировочные (TR1–TR4)"
     return "паблик (PB1, PB2)"
 
 def _camera_store_load(scope="public"):
@@ -2673,7 +2673,6 @@ START_NUM = {
     "TR2": "2",
     "TR3": "3",
     "TR4": "4",
-    "TR5": "5",
     "PB1": "6",
     "PB2": "7",
 }
@@ -4078,7 +4077,7 @@ def server_update(key: str, target_build_id: str = "") -> dict:
         result = dict(result)
         if key in ("PB1", "PB2"):
             tip = "После старта: любая Seed-карта (ModLoader на паблике не нужен)."
-        elif key in ("TR1", "TR2", "TR3", "TR4", "TR5"):
+        elif key in ("TR1", "TR2", "TR3", "TR4"):
             tip = "После старта: ModLoader_v1."
         else:
             tip = "После старта проверь карту в панели."
@@ -5472,9 +5471,9 @@ def ensure_tr_loader_after_restart(
     layer: str = "ModLoader_v1",
     wait_sec: float = 240.0,
 ) -> dict:
-    """Canon: after any TR1–TR5 restart put ModLoader_v1 (HitZone / stats init)."""
+    """Canon: after any TR1–TR4 restart put ModLoader_v1 (HitZone / stats init)."""
     key = str(key or "").strip().upper()
-    if key not in ("TR1", "TR2", "TR3", "TR4", "TR5"):
+    if key not in ("TR1", "TR2", "TR3", "TR4"):
         return {"ok": False, "error": f"not a TR server: {key}"}
     ready = _wait_rcon_ready(key, wait_sec=wait_sec)
     if not ready.get("ok"):
@@ -5505,7 +5504,7 @@ def ensure_default_layer_after_restart(key: str) -> dict | None:
     key = str(key or "").strip().upper()
     if key in ("PB1", "PB2"):
         return ensure_pb1_seed_after_restart(key=key)
-    if key in ("TR1", "TR2", "TR3", "TR4", "TR5"):
+    if key in ("TR1", "TR2", "TR3", "TR4"):
         return ensure_tr_loader_after_restart(key=key)
     return None
 

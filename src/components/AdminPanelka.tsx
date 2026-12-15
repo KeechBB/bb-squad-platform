@@ -8,7 +8,7 @@ import type {
 } from "@/lib/panelkaRcon";
 
 const MODES = ["SQ", "JENSEN", "FCL", "CSL", "SEC", "HOTDROP", "LOADER"] as const;
-const RESTART_KEYS = ["TR1", "TR2", "TR3", "TR4", "TR5", "PB1", "PB2"] as const;
+const RESTART_KEYS = ["TR1", "TR2", "TR3", "TR4", "PB1", "PB2"] as const;
 const PAGE = 10;
 /** Тимкилы в карточке — по 5 строк, как в админ-отчёте. */
 const TK_PAGE = 5;
@@ -231,7 +231,7 @@ type LeaveRow = {
 type AdminPanelkaProps = {
   backHref?: string;
   backLabel?: string;
-  /** null = все сервера; иначе только эти ключи (TRAINING_MOD → TR2–TR5) */
+  /** null = все сервера; иначе только эти ключи (TRAINING_MOD → TR2–TR4) */
   allowedKeys?: string[] | null;
 };
 
@@ -906,7 +906,7 @@ export function AdminPanelka({
     const label = keys.join(", ");
     if (
       !window.confirm(
-        `Полный рестарт: ${label}?\nКикнет игроков на выбранных серверах.\nPB1/PB2 → SEED, TR1–TR5 → ModLoader_v1.`
+        `Полный рестарт: ${label}?\nКикнет игроков на выбранных серверах.\nPB1/PB2 → SEED, TR1–TR4 → ModLoader_v1.`
       )
     ) {
       return;
@@ -955,7 +955,7 @@ export function AdminPanelka({
       .join(", ");
     if (
       !window.confirm(
-        `Обновить Squad DS на: ${label}?\nКикнет игроков. SteamCMD качает билд — прогресс % будет в панели.\nPB1/PB2 после старта → Seed-карта (ModLoader на паблике не нужен).\nTR1–TR5 → ModLoader_v1.`
+        `Обновить Squad DS на: ${label}?\nКикнет игроков. SteamCMD качает билд — прогресс % будет в панели.\nPB1/PB2 после старта → Seed-карта (ModLoader на паблике не нужен).\nTR1–TR4 → ModLoader_v1.`
       )
     ) {
       return;
@@ -1082,8 +1082,8 @@ export function AdminPanelka({
           <h1>Панель серверов</h1>
           <p className="lead">
             {trainingOnly
-              ? "Только TR2–TR5. Карта, фракции, моды, рестарт. Паблик недоступен."
-              : "TR1–TR5 и PB1/PB2. Карта, фракции, моды, рестарт."}
+              ? "Только TR2–TR4. Карта, фракции, моды, рестарт. Паблик недоступен."
+              : "TR1–TR4 и PB1/PB2. Карта, фракции, моды, рестарт."}
           </p>
         </div>
         <a className="panelka-back" href={backHref}>
@@ -1110,8 +1110,8 @@ export function AdminPanelka({
           <div className="panelka-restart-pick panelka-restart-pick--top">
             <p className="panelka-restart-hint">
               {trainingOnly
-                ? "Только TR2–TR5. Отметь сервера и жми «Перезагрузить»."
-                : "Отметь сервера и жми «Перезагрузить». PB1/PB2 после рестарта → Seed-карта (ModLoader на паблике не нужен), TR1–TR5 → ModLoader_v1."}
+                ? "Только TR2–TR4. Отметь сервера и жми «Перезагрузить»."
+                : "Отметь сервера и жми «Перезагрузить». PB1/PB2 после рестарта → Seed-карта (ModLoader на паблике не нужен), TR1–TR4 → ModLoader_v1."}
             </p>
             <div className="panelka-restart-keys">
               {visibleKeys.map((k) => (
@@ -1555,7 +1555,7 @@ export function AdminPanelka({
                 <div className="panelka-restart-pick panelka-update-pick">
                   <p className="panelka-restart-hint">
                     SteamCMD скачает новый билд и перезапустит выбранные сервера. Кикнет игроков.
-                    PB1/PB2 → Seed (без ModLoader). TR1–TR5 → ModLoader_v1. Прогресс % и ETA — выше.
+                    PB1/PB2 → Seed (без ModLoader). TR1–TR4 → ModLoader_v1. Прогресс % и ETA — выше.
                   </p>
                   <div className="panelka-restart-keys">
                     {visibleKeys.map((k) => {
@@ -2685,7 +2685,7 @@ export function PlayerModModal({
           cameraScope === "full"
             ? "Камера фул (TR+PB) выдана. Если игрок онлайн — freecam уже должен работать, иначе пусть перезайдёт."
             : cameraScope === "train"
-              ? "Камера на TR1–TR5 выдана. Если игрок онлайн — freecam уже должен работать, иначе пусть перезайдёт."
+              ? "Камера на TR1–TR4 выдана. Если игрок онлайн — freecam уже должен работать, иначе пусть перезайдёт."
               : "Камера на PB1/PB2 выдана. Если игрок онлайн — freecam уже должен работать, иначе пусть перезайдёт."
         );
         setPending(null);
@@ -3198,7 +3198,7 @@ export function PlayerModModal({
                         disabled={busy}
                         onClick={() => setCameraScope("train")}
                       >
-                        Тренировочные (TR1–TR5)
+                        Тренировочные (TR1–TR4)
                       </button>
                       <button
                         type="button"
@@ -3211,9 +3211,9 @@ export function PlayerModModal({
                     </div>
                     <p className="muted" style={{ margin: 0 }}>
                       {cameraScope === "full"
-                        ? "TR1–TR5 и PB1/PB2 сразу."
+                        ? "TR1–TR4 и PB1/PB2 сразу."
                         : cameraScope === "train"
-                          ? "Запись в Admins.cfg всех TR1–TR5."
+                          ? "Запись в Admins.cfg всех TR1–TR4."
                           : cameraScope === "public"
                             ? "Запись в общий Admins.cfg PB1/PB2 (держит после синка Sqstat)."
                             : "Сначала выбери группу серверов."}
@@ -3624,7 +3624,7 @@ function placeholderServers(
 }
 
 const PANELKA_PLACE_KEY = "panelka-place-v1";
-const PANELKA_KEYS = new Set(["TR1", "TR2", "TR3", "TR4", "TR5", "PB1", "PB2"]);
+const PANELKA_KEYS = new Set(["TR1", "TR2", "TR3", "TR4", "PB1", "PB2"]);
 
 type PanelkaPlace = {
   selected: string;

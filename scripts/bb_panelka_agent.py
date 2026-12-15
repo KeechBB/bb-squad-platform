@@ -43,8 +43,9 @@ except Exception:
     _pb1_automod = None  # type: ignore
 LISTEN_HOST = "127.0.0.1"
 LISTEN_PORT = 18765
-KEYS = ("TR1", "TR2", "TR3", "TR4", "TR5", "PB1", "PB2")
-TRAIN_KEYS = frozenset(("TR1", "TR2", "TR3", "TR4", "TR5"))
+# TR5 offline — no RCON worker / chat load
+KEYS = ("TR1", "TR2", "TR3", "TR4", "PB1", "PB2")
+TRAIN_KEYS = frozenset(("TR1", "TR2", "TR3", "TR4"))
 HOST = {"PB1": "TPUB1", "PB2": "TPUB2"}
 PUBLIC_AUTOMOD_KEYS = frozenset(("PB1", "PB2"))
 CHAT_OUT = Path("/home/squad/bb-panelka-chat.jsonl")

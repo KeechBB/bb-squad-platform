@@ -59,7 +59,7 @@ export function normalizeCameraScope(raw: unknown): CameraScope | null {
 
 export function cameraScopeLabel(scope?: string | null): string {
   if (scope === "full") return "Фул TR+PB";
-  if (scope === "train") return "Трен. TR1–TR5";
+  if (scope === "train") return "Трен. TR1–TR4";
   return "Паблик PB1/PB2";
 }
 
