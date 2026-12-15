@@ -124,64 +124,79 @@ function rallyNextWaveMs(t0: number, t: number): number {
   return mod === 0 && age > 0 ? RALLY_WAVE_MS : RALLY_WAVE_MS - mod;
 }
 
-/** Team 1 red / Team 2 blue. Prefer role/faction prefix when engine team_id is collapsed. */
+/**
+ * Map Squad faction / role prefix → Team 1 (red) / Team 2 (blue).
+ * Mutaha AAS often has team_id/faction swapped vs kit role prefix + ammo BP —
+ * prefer role/class tags so pehs and crates share a color.
+ */
+function teamIdFromFactionTag(s?: string | null): number | null {
+  const raw = (s || "").trim().toUpperCase();
+  if (!raw) return null;
+  // Normalize PLANMC / PLAN_* → PLA
+  const tag = raw.startsWith("PLAN") ? "PLA" : raw;
+  // Team 1 (red) — RU / MEA / IMF family
+  if (
+    tag === "RGF" ||
+    tag === "RUS" ||
+    tag === "VDV" ||
+    tag === "MEA" ||
+    tag === "IMF" ||
+    tag === "CRF"
+  )
+    return 1;
+  // Team 2 (blue) — western / PLA / INS
+  if (
+    tag === "BAF" ||
+    tag === "USA" ||
+    tag === "USMC" ||
+    tag === "ADF" ||
+    tag === "CAF" ||
+    tag === "PLA" ||
+    tag === "WPMC" ||
+    tag === "TLF" ||
+    tag === "INS"
+  )
+    return 2;
+  return null;
+}
+
+/** Role prefix (RGF_LAT_01 → RGF) or stored faction — kit side of truth. */
+function playerFactionTag(pl?: ReplayPlayer | null): string | null {
+  if (!pl) return null;
+  const rolePref = ((pl.role || "").split("_")[0] || "").trim().toUpperCase();
+  if (rolePref) return rolePref.startsWith("PLAN") ? "PLA" : rolePref;
+  const fac = (pl.faction || "").trim().toUpperCase();
+  return fac || null;
+}
+
+/** Team 1 red / Team 2 blue. Role/kit faction first — matches ammo BP colors. */
 function resolvePlayerTeamId(pl?: ReplayPlayer | null): number | null {
   if (!pl) return null;
-  const rolePref = ((pl.role || "").split("_")[0] || "").toUpperCase();
-  const fac = (pl.faction || "").trim().toUpperCase();
-  const fromTag = (s: string): number | null => {
-    if (!s) return null;
-    // Team 1 (red)
-    if (
-      s === "RGF" ||
-      s === "RUS" ||
-      s === "VDV" ||
-      s === "MEA" ||
-      s === "IMF" ||
-      s === "CRF"
-    )
-      return 1;
-    // Team 2 (blue)
-    if (
-      s === "BAF" ||
-      s === "USA" ||
-      s === "USMC" ||
-      s === "ADF" ||
-      s === "CAF" ||
-      s === "PLA" ||
-      s === "WPMC" ||
-      s === "TLF" ||
-      s === "INS"
-    )
-      return 2;
-    return null;
-  };
-  return (
-    fromTag(rolePref) ??
-    fromTag(fac) ??
-    (pl.team_id === 1 || pl.team_id === 2
-      ? pl.team_id
-      : pl.team_id === 0
-        ? 1
-        : (pl.team_id ?? null))
-  );
+  const fromRole = teamIdFromFactionTag(playerFactionTag(pl));
+  if (fromRole != null) return fromRole;
+  const fromFac = teamIdFromFactionTag(pl.faction);
+  if (fromFac != null) return fromFac;
+  if (pl.team_id === 1 || pl.team_id === 2) return pl.team_id;
+  if (pl.team_id === 0) return 1;
+  return pl.team_id ?? null;
 }
 
 function resolveWorldTeamId(
   team: number | null | undefined,
   className?: string | null
 ): number | null {
-  // Prefer stored team from enrich (SquadState / raw_team_id). Class hints only
-  // when team is missing — never force unknown → Team1 (that painted all rallies red).
+  // Class/BP faction first (ammo/repair encode side in the name) — same map as pehs.
+  // Stored team only when class has no faction hint (rallies / generic).
+  const fromCls = teamIdFromFactionTag(worldFactionHint(className));
+  if (fromCls != null) return fromCls;
   const tid = team == null ? null : Number(team);
   if (tid === 1 || tid === 2) return tid;
   const cls = (className || "").toUpperCase();
-  // Ammo/repair/FOB BPs encode faction in the class name.
   const isT1 =
-    /\bRGF\b|_RGF|RGF_|_RUS|RUS_|VDV|_MEA|MEA_/.test(cls) ||
+    /\bRGF\b|_RGF|RGF_|_RUS|RUS_|VDV|_MEA|MEA_|_IMF|IMF_/.test(cls) ||
     /AMMOCRATE_.*RGF|AMMOCRATE_.*RUS|REPAIR_.*RGF|REPAIR_.*RUS/.test(cls);
   const isT2 =
-    /\bPLA\b|PLA_|PLAN|_BAF|BAF_|USMC|_USA|USA_|_US_|_CAF|CAF_|_ADF|ADF_|IMF/.test(
+    /\bPLA\b|PLA_|PLAN|_BAF|BAF_|USMC|_USA|USA_|_US_|_CAF|CAF_|_ADF|ADF_/.test(
       cls
     ) ||
     /AMMOCRATE_.*PLA|AMMOCRATE_.*BAF|AMMOCRATE_.*US|AMMOCRATE_.*CAF|AMMOCRATE_.*ADF|REPAIR_.*PLA|REPAIR_.*BAF|REPAIR_.*US/.test(
@@ -203,6 +218,7 @@ function worldFactionHint(className?: string | null): string | null {
   if (cls.includes("CAF")) return "CAF";
   if (cls.includes("ADF")) return "ADF";
   if (cls.includes("MEA")) return "MEA";
+  if (cls.includes("IMF")) return "IMF";
   if (cls.includes("PLA") || cls.includes("PLAN")) return "PLA";
   return null;
 }
@@ -1377,25 +1393,14 @@ export function ReplayViewer({ data }: Props) {
       const tid = resolvePlayerTeamId(p);
       if (tid !== 1 && tid !== 2) continue;
       if (m.has(tid)) continue;
-      const fac =
-        (p.faction || "").trim() ||
-        ((p.role || "").split("_")[0] || "").toUpperCase();
+      const fac = playerFactionTag(p);
       if (fac) m.set(tid, fac);
     }
-    // teams meta fallback
+    // teams meta fallback (may be swapped vs kits — only fill gaps)
     for (const tm of data.teams || []) {
       const fac = (tm.faction || "").trim().toUpperCase();
       if (!fac) continue;
-      let tid: number | null = null;
-      if (fac === "RGF" || fac === "RUS" || fac === "VDV" || fac === "MEA") tid = 1;
-      else if (
-        fac === "BAF" ||
-        fac === "USA" ||
-        fac === "USMC" ||
-        fac === "ADF" ||
-        fac === "CAF"
-      )
-        tid = 2;
+      const tid = teamIdFromFactionTag(fac);
       if (tid && !m.has(tid)) m.set(tid, fac);
     }
     return m;
@@ -2889,6 +2894,20 @@ export function ReplayViewer({ data }: Props) {
                 {hoverPlayer.squad_id != null
                   ? ` · SQ${hoverPlayer.squad_id}`
                   : ""}
+              </div>
+              <div className="replay-tooltip-line">
+                {(() => {
+                  const tid = resolvePlayerTeamId(hoverPlayer);
+                  const fac =
+                    playerFactionTag(hoverPlayer) ||
+                    (tid != null ? factionByTeam.get(tid) : null) ||
+                    null;
+                  if (tid == null && !fac) return "Команда: —";
+                  if (tid == null) return `Фракция: ${fac}`;
+                  return fac
+                    ? `Team ${tid} · ${fac}`
+                    : `Team ${tid}`;
+                })()}
               </div>
               <div className="replay-tooltip-line">
                 HP: {displayHp(hoverHp ?? null, hoverStatus)}
