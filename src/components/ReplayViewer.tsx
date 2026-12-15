@@ -33,8 +33,82 @@ import {
   vehicleTypeRu,
   worldShortLabel,
 } from "@/lib/replayMapIcons";
+import {
+  LEGEND_KIT_NAME,
+  mapKitFromRole,
+  ROLE_ICON_SRC,
+  VIC_ICON_SRC,
+  vicIconKindFromClass,
+  type ReplayMapKit,
+} from "@/lib/replayIconCanon";
 
 type Props = { data: ReplayPayload };
+
+function useReplayIconImages() {
+  const [imgs, setImgs] = useState<Map<string, HTMLImageElement>>(
+    () => new Map()
+  );
+  useEffect(() => {
+    const urls = new Set<string>([
+      ...Object.values(ROLE_ICON_SRC),
+      ...Object.values(VIC_ICON_SRC),
+    ]);
+    let cancelled = false;
+    const next = new Map<string, HTMLImageElement>();
+    let left = urls.size;
+    if (!left) return;
+    for (const src of urls) {
+      const im = new Image();
+      im.decoding = "async";
+      im.onload = () => {
+        next.set(src, im);
+        left -= 1;
+        if (!cancelled && left <= 0) setImgs(new Map(next));
+      };
+      im.onerror = () => {
+        left -= 1;
+        if (!cancelled && left <= 0) setImgs(new Map(next));
+      };
+      im.src = src;
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return imgs;
+}
+
+function drawCanonIcon(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement | undefined,
+  x: number,
+  y: number,
+  size: number
+) {
+  if (!img || !img.complete || img.naturalWidth < 1) return false;
+  ctx.drawImage(img, x - size / 2, y - size / 2, size, size);
+  return true;
+}
+
+function resolveMapKit(p?: ReplayPlayer | null): ReplayMapKit {
+  if (!p) return "rifle";
+  return mapKitFromRole(p.role || (typeof p.kit === "string" ? p.kit : null), {
+    isSl: !!p.is_sl,
+    isCmd: !!p.is_cmd,
+    kit: typeof p.kit === "string" ? p.kit : null,
+  });
+}
+
+/** Seat ring offsets around hull center (map px). */
+function seatOffset(i: number, n: number, r: number): { dx: number; dy: number } {
+  if (n <= 1) return { dx: 0, dy: -r * 0.15 };
+  // Prefer top arc for seats 1–2 (default look), then ring out.
+  const start = -Math.PI / 2;
+  const span = Math.min(Math.PI * 1.65, Math.PI * 0.35 * Math.max(1, n - 1));
+  const a = start - span / 2 + (n === 1 ? 0 : (i / (n - 1)) * span);
+  const rad = r * (1.55 + Math.min(0.55, n * 0.04));
+  return { dx: Math.cos(a) * rad, dy: Math.sin(a) * rad };
+}
 
 const GAP_MS = 3000;
 /** Squad rally spawn wave interval after place. */
@@ -277,9 +351,30 @@ function vehiclePosAt(
   const t0 = vt.t0 ?? samples[0]?.t;
   if (t0 == null || t < t0) return null;
 
-  // Hulls without movement (BTR/CTM at Main): ride with the crew.
-  // Keep showing while occupied even if destroy/t1 fired early on the pad.
   const crew = vehicleCrewAt(vt, t);
+  const fromSamples = (): { x: number; y: number } | null => {
+    if (!samples.length) return null;
+    let best = samples[0];
+    for (const s of samples) {
+      if (s.t > t) break;
+      best = s;
+    }
+    if (best.t > t) return null;
+    return { x: best.x, y: best.y };
+  };
+
+  // Prefer hull track when it has real movement — crewed vehicles were
+  // vanishing when we only chased infantry samples that lag / freeze.
+  const hullMoving = samples.length > 3;
+  if (hullMoving) {
+    const p = fromSamples();
+    if (p) {
+      // Stay visible while crewed even if destroy/t1 fired early.
+      if (crew.length > 0 || vt.t1 == null || t < vt.t1) return p;
+    }
+  }
+
+  // Static pad / few samples: ride with the crew while occupied.
   if (crew.length && posOf) {
     const driverSeat = findVehicleSeat(vt, "driver");
     const prefer = [
@@ -292,17 +387,8 @@ function vehiclePosAt(
     }
   }
 
-  if (vt.t1 != null && t >= vt.t1) return null;
-
-  if (!samples.length) return null;
-  // Hold last known position while alive (empty main vehicles stay put).
-  let best = samples[0];
-  for (const s of samples) {
-    if (s.t > t) break;
-    best = s;
-  }
-  if (best.t > t) return null;
-  return { x: best.x, y: best.y };
+  if (vt.t1 != null && t >= vt.t1 && !crew.length) return null;
+  return fromSamples();
 }
 
 /** Hide infantry while listed in a seat of a vehicle that is still drawn. */
@@ -528,8 +614,8 @@ function VehicleModulesSchematic({
               ? "rgba(100,116,139,0.35)"
               : moduleFillColor(hullPct, true)
           }
-          stroke="rgba(226,232,240,0.55)"
-          strokeWidth="2"
+          stroke="rgba(15, 23, 42, 0.92)"
+          strokeWidth="3"
         />
         <text x="140" y="185" textAnchor="middle" className="replay-mod-svg-lab">
           Корпус
@@ -544,7 +630,8 @@ function VehicleModulesSchematic({
               rx="70"
               ry="18"
               fill={moduleFillColor(rotorMain?.known ? rotorMain.pct : -1, !!rotorMain?.known)}
-              stroke="rgba(226,232,240,0.5)"
+              stroke="rgba(15, 23, 42, 0.9)"
+              strokeWidth="2.5"
             />
             <rect
               x="200"
@@ -553,7 +640,8 @@ function VehicleModulesSchematic({
               height="14"
               rx="4"
               fill={moduleFillColor(rotorTail?.known ? rotorTail.pct : -1, !!rotorTail?.known)}
-              stroke="rgba(226,232,240,0.5)"
+              stroke="rgba(15, 23, 42, 0.9)"
+              strokeWidth="2.5"
             />
           </>
         ) : (
@@ -564,16 +652,16 @@ function VehicleModulesSchematic({
               cy="120"
               r="36"
               fill={moduleFillColor(turret?.known ? turret.pct : -1, !!turret?.known)}
-              stroke="rgba(226,232,240,0.55)"
-              strokeWidth="2"
+              stroke="rgba(15, 23, 42, 0.92)"
+              strokeWidth="3"
             />
             <line
               x1="140"
               y1="120"
               x2="140"
               y2="55"
-              stroke="rgba(226,232,240,0.7)"
-              strokeWidth="6"
+              stroke="rgba(15, 23, 42, 0.88)"
+              strokeWidth="7"
               strokeLinecap="round"
             />
             {/* Tracks / wheels */}
@@ -586,7 +674,8 @@ function VehicleModulesSchematic({
                   height="180"
                   rx="10"
                   fill={moduleFillColor(trackL?.known ? trackL.pct : -1, !!trackL?.known)}
-                  stroke="rgba(226,232,240,0.45)"
+                  stroke="rgba(15, 23, 42, 0.88)"
+                  strokeWidth="2.5"
                 />
                 <rect
                   x="224"
@@ -595,7 +684,8 @@ function VehicleModulesSchematic({
                   height="180"
                   rx="10"
                   fill={moduleFillColor(trackR?.known ? trackR.pct : -1, !!trackR?.known)}
-                  stroke="rgba(226,232,240,0.45)"
+                  stroke="rgba(15, 23, 42, 0.88)"
+                  strokeWidth="2.5"
                 />
               </>
             ) : (
@@ -607,7 +697,8 @@ function VehicleModulesSchematic({
                     cy={100 + i * 48}
                     r="16"
                     fill={moduleFillColor(w?.known ? w.pct : -1, !!w?.known)}
-                    stroke="rgba(226,232,240,0.45)"
+                    stroke="rgba(15, 23, 42, 0.88)"
+                    strokeWidth="2.5"
                   />
                 ))}
                 {(wheelsR.length ? wheelsR : [null, null, null, null]).map((w, i) => (
@@ -617,7 +708,8 @@ function VehicleModulesSchematic({
                     cy={100 + i * 48}
                     r="16"
                     fill={moduleFillColor(w?.known ? w.pct : -1, !!w?.known)}
-                    stroke="rgba(226,232,240,0.45)"
+                    stroke="rgba(15, 23, 42, 0.88)"
+                    strokeWidth="2.5"
                   />
                 ))}
               </>
@@ -630,7 +722,8 @@ function VehicleModulesSchematic({
               height="28"
               rx="6"
               fill={moduleFillColor(engine?.known ? engine.pct : -1, !!engine?.known)}
-              stroke="rgba(226,232,240,0.5)"
+              stroke="rgba(15, 23, 42, 0.9)"
+              strokeWidth="2.5"
             />
             {/* Ammo */}
             <rect
@@ -640,7 +733,8 @@ function VehicleModulesSchematic({
               height="36"
               rx="6"
               fill={moduleFillColor(ammo?.known ? ammo.pct : -1, !!ammo?.known)}
-              stroke="rgba(226,232,240,0.5)"
+              stroke="rgba(15, 23, 42, 0.9)"
+              strokeWidth="2.5"
             />
           </>
         )}
@@ -1061,12 +1155,70 @@ export function ReplayViewer({ data }: Props) {
   const [vicBoardTeam, setVicBoardTeam] = useState<1 | 2 | null>(null);
   const [vicModulesOpen, setVicModulesOpen] = useState(false);
   useEffect(() => {
-    if (!selectedVehicle) setVicModulesOpen(false);
+    if (!selectedVehicle) {
+      setVicModulesOpen(false);
+      setModPanelReady(false);
+    }
   }, [selectedVehicle]);
+
+  useEffect(() => {
+    if (!vicModulesOpen) {
+      setModPanelReady(false);
+      return;
+    }
+    // Center modules card once when opened.
+    const wrap = wrapRef.current;
+    const w = wrap?.clientWidth || 640;
+    const h = wrap?.clientHeight || 480;
+    setModPanelPos({
+      x: Math.max(12, (w - 420) / 2),
+      y: Math.max(12, (h - 520) / 2),
+    });
+    setModPanelReady(true);
+  }, [vicModulesOpen]);
+
+  const onPanelDragStart =
+    (which: "veh" | "mod") => (e: React.PointerEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+      const pos = which === "veh" ? vehPanelPos : modPanelPos;
+      panelDragRef.current = {
+        which,
+        sx: e.clientX,
+        sy: e.clientY,
+        ox: pos.x,
+        oy: pos.y,
+      };
+    };
+  const onPanelDragMove = (e: React.PointerEvent) => {
+    const d = panelDragRef.current;
+    if (!d) return;
+    const next = {
+      x: d.ox + (e.clientX - d.sx),
+      y: d.oy + (e.clientY - d.sy),
+    };
+    if (d.which === "veh") setVehPanelPos(next);
+    else setModPanelPos(next);
+  };
+  const onPanelDragEnd = () => {
+    panelDragRef.current = null;
+  };
   const [selectedCap, setSelectedCap] = useState<string | null>(null);
   const [showDead, setShowDead] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [kfPage, setKfPage] = useState(0);
+  const iconImgs = useReplayIconImages();
+  const [vehPanelPos, setVehPanelPos] = useState({ x: 12, y: 12 });
+  const [modPanelPos, setModPanelPos] = useState({ x: 0, y: 0 });
+  const [modPanelReady, setModPanelReady] = useState(false);
+  const panelDragRef = useRef<{
+    which: "veh" | "mod";
+    sx: number;
+    sy: number;
+    ox: number;
+    oy: number;
+  } | null>(null);
   const dragRef = useRef<{
     active: boolean;
     sx: number;
@@ -1762,11 +1914,20 @@ export function ReplayViewer({ data }: Props) {
         const pos = vehiclePosAt(vt, t, posOfPlayer);
         if (!pos) continue;
         const { mx, my } = worldToMapPixel(pos.x, pos.y, map, mw, mh);
-        const badgeR = Math.max(10, 13 * inv);
+        const badgeR = Math.max(12, 15 * inv);
+        const seats = vt.seats || [];
         const crew = vehicleCrewAt(vt, t);
         const vehSelected = selectedVehicle === vt.key;
+        // Keep faction color even when empty (spawn pads / parked hulls).
+        const occTeam =
+          vt.team_id === 1 || vt.team_id === 2
+            ? vt.team_id
+            : crew.length > 0
+              ? resolvePlayerTeamId(playerByName.get(crew[0]))
+              : null;
+
         if (vehSelected) {
-          const glowR = Math.max(28, 46 * inv);
+          const glowR = Math.max(32, 52 * inv);
           ctx.save();
           const grad = ctx.createRadialGradient(
             mx,
@@ -1785,70 +1946,122 @@ export function ReplayViewer({ data }: Props) {
           ctx.fill();
           ctx.restore();
 
-          // Yellow = механик/driver; orange = gunner; violet = commander.
-          const driverLen = Math.max(52, 120 * inv);
-          const gunnerLen = driverLen * 1.35;
-          const cmdLen = driverLen * 1.15;
-          const driverSeat = findVehicleSeat(vt, "driver");
-          const gunnerSeat = findVehicleSeat(vt, "gunner");
-          const cmdSeat = findVehicleSeat(vt, "commander");
-          const driverName = driverSeat ? seatOccAt(driverSeat, t) : null;
-          const gunnerName = gunnerSeat ? seatOccAt(gunnerSeat, t) : null;
-          const cmdName = cmdSeat ? seatOccAt(cmdSeat, t) : null;
-          const driverYaw = driverName
-            ? yawAt(playerByName.get(driverName)?.facing, t)
-            : null;
-          const gunnerYaw = gunnerName
-            ? yawAt(playerByName.get(gunnerName)?.facing, t)
-            : null;
-          const cmdYaw = cmdName
-            ? yawAt(playerByName.get(cmdName)?.facing, t)
-            : null;
-          if (driverYaw != null) {
+          // Default: look cones for seat 1 + seat 2 (first two slots).
+          const coneLen = Math.max(52, 120 * inv);
+          const coneStyles = [DRIVER_LOOK_CONE, GUNNER_LOOK_CONE];
+          for (let si = 0; si < Math.min(2, seats.length); si++) {
+            const who = seatOccAt(seats[si], t);
+            if (!who) continue;
+            const yaw = yawAt(playerByName.get(who)?.facing, t);
+            if (yaw == null) continue;
             drawLookCone(
               ctx,
               mx,
               my,
-              driverYaw,
-              driverLen,
+              yaw,
+              coneLen * (si === 0 ? 1 : 1.28),
               inv,
-              DRIVER_LOOK_CONE
+              coneStyles[si]
             );
           }
-          if (gunnerYaw != null) {
-            drawLookCone(
-              ctx,
-              mx,
-              my,
-              gunnerYaw,
-              gunnerLen,
-              inv,
-              GUNNER_LOOK_CONE
-            );
-          }
-          if (cmdYaw != null) {
-            drawLookCone(
-              ctx,
-              mx,
-              my,
-              cmdYaw,
-              cmdLen,
-              inv,
-              COMMANDER_LOOK_CONE
-            );
+        } else if (selected) {
+          // Clicked peh inside this hull → show their look from the vehicle.
+          const seatedHere = seats.some((s) => seatOccAt(s, t) === selected);
+          if (seatedHere) {
+            const yaw = yawAt(playerByName.get(selected)?.facing, t);
+            if (yaw != null) {
+              drawLookCone(
+                ctx,
+                mx,
+                my,
+                yaw,
+                Math.max(52, 120 * inv),
+                inv,
+                DRIVER_LOOK_CONE
+              );
+            }
           }
         }
-        // Keep faction color even when empty (spawn pads / parked hulls).
-        const occTeam =
-          vt.team_id === 1 || vt.team_id === 2
-            ? vt.team_id
-            : crew.length > 0
-              ? resolvePlayerTeamId(playerByName.get(crew[0]))
-              : null;
-        drawVehicleBadge(ctx, mx, my, badgeR, {
-          teamId: occTeam,
-          className: vt.class_name,
-        });
+
+        const vicKind = vicIconKindFromClass(vt.class_name);
+        const vicImg = iconImgs.get(VIC_ICON_SRC[vicKind]);
+        // Soft team disc under white Squad silhouette.
+        {
+          const style = teamBadgeStyle(occTeam);
+          ctx.save();
+          ctx.beginPath();
+          ctx.fillStyle = style.fill.replace(/[\d.]+\)$/, "0.82)");
+          ctx.arc(mx, my, badgeR, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = "rgba(0,0,0,0.55)";
+          ctx.lineWidth = Math.max(1.4, 2 * inv);
+          ctx.stroke();
+          ctx.restore();
+        }
+        if (
+          !drawCanonIcon(
+            ctx,
+            vicImg,
+            mx,
+            my,
+            badgeR * 1.85
+          )
+        ) {
+          drawVehicleBadge(ctx, mx, my, badgeR, {
+            teamId: occTeam,
+            className: vt.class_name,
+          });
+        }
+
+        // Seat chips: empty = hollow, occupied = peh role icon (clickable).
+        const seatR = Math.max(5.5, 7.2 * inv);
+        for (let si = 0; si < seats.length; si++) {
+          const seat = seats[si];
+          const who = seatOccAt(seat, t);
+          const off = seatOffset(si, seats.length, badgeR);
+          const sx = mx + off.dx;
+          const sy = my + off.dy;
+          if (who) {
+            const pl = playerByName.get(who);
+            const pTeam = resolvePlayerTeamId(pl) ?? occTeam;
+            const mapKit = resolveMapKit(pl);
+            const roleImg = iconImgs.get(ROLE_ICON_SRC[mapKit]);
+            const pStyle = teamBadgeStyle(pTeam);
+            ctx.save();
+            ctx.beginPath();
+            ctx.fillStyle = pStyle.fill.replace(/[\d.]+\)$/, "0.95)");
+            ctx.arc(sx, sy, seatR, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle =
+              selected === who
+                ? "rgba(134, 239, 172, 0.95)"
+                : "rgba(0,0,0,0.65)";
+            ctx.lineWidth = Math.max(1.2, 1.6 * inv);
+            ctx.stroke();
+            ctx.restore();
+            drawCanonIcon(ctx, roleImg, sx, sy, seatR * 1.7);
+            markers.push({
+              kind: "player",
+              id: who,
+              mx: sx,
+              my: sy,
+              r: seatR + 2,
+            });
+          } else {
+            ctx.save();
+            ctx.beginPath();
+            ctx.fillStyle = "rgba(15, 18, 28, 0.55)";
+            ctx.arc(sx, sy, seatR * 0.92, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.setLineDash([Math.max(2, 3 * inv), Math.max(2, 2.5 * inv)]);
+            ctx.strokeStyle = "rgba(226, 232, 240, 0.55)";
+            ctx.lineWidth = Math.max(1.1, 1.4 * inv);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.restore();
+          }
+        }
+
         if (crew.length > 0) {
           const fontPx = Math.max(11, 13 * inv);
           ctx.save();
@@ -1863,8 +2076,8 @@ export function ReplayViewer({ data }: Props) {
               : occTeam === 2
                 ? "rgba(180, 210, 255, 0.98)"
                 : "rgba(240, 240, 245, 0.98)";
-          const label = String(crew.length);
-          const ty = my - badgeR - Math.max(2, 3 * inv);
+          const label = `${crew.length}/${Math.max(crew.length, seats.length || crew.length)}`;
+          const ty = my - badgeR - Math.max(4, 6 * inv);
           ctx.strokeText(label, mx, ty);
           ctx.fillText(label, mx, ty);
           ctx.restore();
@@ -2243,14 +2456,30 @@ export function ReplayViewer({ data }: Props) {
           0.5 *
             Math.sin((performance.now() / 1000) * ((2 * Math.PI) / 2.4))
         : 0;
+      const mapKit = resolveMapKit(pl);
+      const roleImg = iconImgs.get(ROLE_ICON_SRC[mapKit]);
       drawPlayerBadge(ctx, mx, my, r, {
         teamId,
-        kit: pl?.is_cmd ? "cmd" : pl?.is_sl ? "sl" : pl?.kit,
+        kit: mapKit,
         status,
         bleeding,
         bleedPulse,
         yawDeg: yaw,
       });
+      // Canon Squad legend PNG over glyph when asset loaded.
+      if (status !== "dead" && roleImg) {
+        const style = teamBadgeStyle(teamId);
+        let alpha = 1;
+        if (status === "nok" || status === "wounded") alpha = 0.48;
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, alpha + 0.15);
+        ctx.beginPath();
+        ctx.fillStyle = style.fill.replace(/[\d.]+\)$/, String(0.92 * alpha));
+        ctx.arc(mx, my, r * 0.92, 0, Math.PI * 2);
+        ctx.fill();
+        drawCanonIcon(ctx, roleImg, mx, my, r * 1.65);
+        ctx.restore();
+      }
 
       // Side CMD — soft blue rim (on top of team disc / under select green).
       if (pl?.is_cmd && status !== "dead") {
@@ -2370,6 +2599,7 @@ export function ReplayViewer({ data }: Props) {
     pan,
     playerByName,
     viewportSize,
+    iconImgs,
   ]);
 
   useEffect(() => {
@@ -2652,7 +2882,10 @@ export function ReplayViewer({ data }: Props) {
                 {hover.id}
               </div>
               <div className="replay-tooltip-line">
-                {kitShortLabel(hoverPlayer.kit)}
+                {(() => {
+                  const mk = resolveMapKit(hoverPlayer);
+                  return `${LEGEND_KIT_NAME[mk]} (${kitShortLabel(mk)})`;
+                })()}
                 {hoverPlayer.squad_id != null
                   ? ` · SQ${hoverPlayer.squad_id}`
                   : ""}
@@ -2923,8 +3156,23 @@ export function ReplayViewer({ data }: Props) {
             </div>
           )}
           {selectedVeh && (
-            <div className="replay-cap-panel" role="dialog" aria-label="Экипаж">
-              <div className="replay-cap-panel-head">
+            <div
+              className="replay-cap-panel replay-cap-panel-draggable"
+              role="dialog"
+              aria-label="Экипаж"
+              style={{
+                left: vehPanelPos.x,
+                top: vehPanelPos.y,
+                right: "auto",
+              }}
+              onPointerMove={onPanelDragMove}
+              onPointerUp={onPanelDragEnd}
+              onPointerCancel={onPanelDragEnd}
+            >
+              <div
+                className="replay-cap-panel-head replay-cap-panel-drag"
+                onPointerDown={onPanelDragStart("veh")}
+              >
                 <strong>
                   {vehicleTypeRu(selectedVeh.class_name)}
                   {selectedVeh.label ? ` · ${selectedVeh.label}` : ""}
@@ -2974,12 +3222,31 @@ export function ReplayViewer({ data }: Props) {
                 </button>
               </div>
               {(selectedVeh.seats || []).length ? (
-                (selectedVeh.seats || []).map((seat) => (
-                  <div key={seat.id} className="replay-cap-panel-row">
-                    <span>{seat.label}</span>
-                    <span>{seatOccAt(seat, t) || "—"}</span>
-                  </div>
-                ))
+                (selectedVeh.seats || []).map((seat, si) => {
+                  const who = seatOccAt(seat, t);
+                  const pl = who ? playerByName.get(who) : null;
+                  const kit = pl ? resolveMapKit(pl) : null;
+                  return (
+                    <button
+                      key={seat.id}
+                      type="button"
+                      className={`replay-cap-panel-row replay-cap-seat${
+                        who ? " is-occ" : ""
+                      }${selected === who ? " is-sel" : ""}`}
+                      onClick={() => {
+                        if (!who) return;
+                        setSelected(who);
+                      }}
+                      disabled={!who}
+                    >
+                      <span>
+                        {si + 1}. {seat.label}
+                        {kit ? ` · ${kitShortLabel(kit)}` : ""}
+                      </span>
+                      <span>{who || "пусто"}</span>
+                    </button>
+                  );
+                })
               ) : (
                 <div className="replay-cap-panel-row">
                   <span>Экипаж</span>
@@ -2990,12 +3257,34 @@ export function ReplayViewer({ data }: Props) {
           )}
           {selectedVeh && vicModulesOpen && (
             <div
-              className="replay-mod-modal"
+              className="replay-mod-modal replay-mod-modal-free"
               role="dialog"
               aria-label="Модули техники"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setVicModulesOpen(false);
+              }}
             >
-              <div className="replay-mod-modal-card">
-                <div className="replay-cap-panel-head">
+              <div
+                className="replay-mod-modal-card"
+                style={
+                  modPanelReady
+                    ? {
+                        position: "absolute",
+                        left: modPanelPos.x,
+                        top: modPanelPos.y,
+                        margin: 0,
+                      }
+                    : undefined
+                }
+                onPointerMove={onPanelDragMove}
+                onPointerUp={onPanelDragEnd}
+                onPointerCancel={onPanelDragEnd}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div
+                  className="replay-cap-panel-head replay-cap-panel-drag"
+                  onPointerDown={onPanelDragStart("mod")}
+                >
                   <strong>
                     Модули · {vehicleTypeRu(selectedVeh.class_name)}
                     {selectedVeh.label ? ` · ${selectedVeh.label}` : ""}

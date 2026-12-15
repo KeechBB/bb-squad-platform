@@ -880,13 +880,22 @@ export function kitShortLabel(kit?: string | null) {
     case "sapper":
       return "SAP";
     case "crew":
+    case "crew_sl":
       return "CRW";
     case "sl":
       return "SL";
     case "cmd":
       return "CMD";
     case "pilot":
+    case "pilot_sl":
       return "PLT";
+    case "raider":
+      return "RDR";
+    case "scout":
+      return "SCT";
+    case "rifle":
+    case "recruit":
+      return "RFL";
     default:
       return "RFL";
   }
