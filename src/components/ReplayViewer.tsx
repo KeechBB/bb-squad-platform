@@ -2252,6 +2252,22 @@ export function ReplayViewer({ data }: Props) {
         yawDeg: yaw,
       });
 
+      // Side CMD — soft blue rim (on top of team disc / under select green).
+      if (pl?.is_cmd && status !== "dead") {
+        ctx.save();
+        ctx.beginPath();
+        ctx.strokeStyle = "rgba(96, 165, 250, 0.95)";
+        ctx.lineWidth = Math.max(2.4, 3.2 * inv);
+        ctx.arc(mx, my, r + Math.max(2.4, 3.4 * inv), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.strokeStyle = "rgba(191, 219, 254, 0.55)";
+        ctx.lineWidth = Math.max(1.2, 1.6 * inv);
+        ctx.arc(mx, my, r + Math.max(4.2, 5.5 * inv), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       // Thin green rim only on the clicked peh (squad already has green fill).
       if (isSelected) {
         ctx.save();
@@ -2263,18 +2279,48 @@ export function ReplayViewer({ data }: Props) {
         ctx.restore();
       }
 
-      // Squad number above the badge
+      // Squad number above the badge: CMD → gold ★, SL → "SL"
       if (pl?.squad_id != null) {
         const sqFont = Math.max(11, 13 * inv);
-        ctx.font = `800 ${sqFont}px Manrope, sans-serif`;
+        const baseY = my - r - Math.max(3, 4 * inv);
         const sq = String(pl.squad_id);
+        const isCmd = !!pl.is_cmd;
+        const isSl = !!pl.is_sl && !isCmd;
+        ctx.save();
         ctx.textAlign = "center";
-        ctx.fillStyle = teamStyle.fill.replace(/[\d.]+\)$/, "1)");
-        ctx.strokeStyle = "rgba(0,0,0,0.82)";
+        ctx.textBaseline = "bottom";
         ctx.lineWidth = Math.max(2.5, 3.2 * inv);
-        ctx.strokeText(sq, mx, my - r - Math.max(3, 4 * inv));
-        ctx.fillText(sq, mx, my - r - Math.max(3, 4 * inv));
-        ctx.textAlign = "start";
+        ctx.strokeStyle = "rgba(0,0,0,0.82)";
+        ctx.fillStyle = teamStyle.fill.replace(/[\d.]+\)$/, "1)");
+        ctx.font = `800 ${sqFont}px Manrope, sans-serif`;
+        if (isCmd) {
+          // "N" + gold star
+          const star = "★";
+          const gap = Math.max(1, sqFont * 0.12);
+          ctx.font = `800 ${sqFont}px Manrope, sans-serif`;
+          const sqW = ctx.measureText(sq).width;
+          ctx.font = `800 ${Math.max(12, sqFont * 1.05)}px Manrope, sans-serif`;
+          const starW = ctx.measureText(star).width;
+          const total = sqW + gap + starW;
+          const left = mx - total / 2;
+          ctx.font = `800 ${sqFont}px Manrope, sans-serif`;
+          ctx.textAlign = "left";
+          ctx.strokeText(sq, left, baseY);
+          ctx.fillText(sq, left, baseY);
+          ctx.font = `800 ${Math.max(12, sqFont * 1.05)}px Manrope, sans-serif`;
+          ctx.strokeStyle = "rgba(0,0,0,0.75)";
+          ctx.fillStyle = "rgba(250, 204, 21, 0.98)";
+          ctx.strokeText(star, left + sqW + gap, baseY);
+          ctx.fillText(star, left + sqW + gap, baseY);
+        } else if (isSl) {
+          const label = `${sq} SL`;
+          ctx.strokeText(label, mx, baseY);
+          ctx.fillText(label, mx, baseY);
+        } else {
+          ctx.strokeText(sq, mx, baseY);
+          ctx.fillText(sq, mx, baseY);
+        }
+        ctx.restore();
       }
 
       if (showNames) {
