@@ -38,11 +38,15 @@ _VEH_KEYS = (
     "zbl",
     "btr80",
     "btr82",
+    "btr",
     "bmp",
     "mtlb",
     "mtl b",
     "ural",
     "logi",
+    "ctm",
+    "kamaz",
+    "truck",
     "mrap",
     "tapv",
     "warrior",
@@ -459,12 +463,15 @@ def attach_loose_seats(
         for seat in veh.get("seats") or []:
             seat["occ"] = _debounce_occ(list(seat.get("occ") or []))
 
-    # Static pads: ride with crew samples so the hull leaves Main, and don't
-    # keep a destroy/t1 while someone is still seated (wrong pad got the death).
+    # Static pads / CTM: demorec often has NO hull RepMovement. Ride with crew
+    # samples + inject trip endpoints so the viewer can lerp the journey.
     for veh in vehicles:
         samp = list(veh.get("samples") or [])
-        if len(samp) > 3:
-            continue
+        uniq = {
+            (round(float(s.get("x") or 0)), round(float(s.get("y") or 0)))
+            for s in samp
+        }
+        sparse = len(samp) <= 8 or len(uniq) <= 3
         crew_pts: list[dict] = []
         last_occ_t = 0
         for seat in veh.get("seats") or []:
@@ -481,27 +488,95 @@ def attach_loose_seats(
                     continue
                 t1 = int(occ[i + 1]["t"]) if i + 1 < len(occ) else None
                 ps = player_samples.get(str(name)) or []
-                for s in ps:
-                    st = int(s.get("t") or 0)
-                    if st < t0:
-                        continue
-                    if t1 is not None and st >= t1:
-                        break
-                    if crew_pts and st - int(crew_pts[-1]["t"]) < 2000:
-                        continue
+                # Board pose
+                board = _pos_at(ps, t0)
+                if board:
                     crew_pts.append(
                         {
-                            "t": st,
-                            "x": round1(float(s["x"])),
-                            "y": round1(float(s["y"])),
-                            "z": round1(float(s.get("z") or 0)),
+                            "t": t0,
+                            "x": round1(float(board["x"])),
+                            "y": round1(float(board["y"])),
+                            "z": round1(float(board.get("z") or 0)),
                         }
                     )
+                # While seated peh samples usually freeze — still harvest any updates.
+                if sparse:
+                    for s in ps:
+                        st = int(s.get("t") or 0)
+                        if st < t0:
+                            continue
+                        if t1 is not None and st >= t1:
+                            break
+                        if crew_pts and st - int(crew_pts[-1]["t"]) < 1500:
+                            continue
+                        crew_pts.append(
+                            {
+                                "t": st,
+                                "x": round1(float(s["x"])),
+                                "y": round1(float(s["y"])),
+                                "z": round1(float(s.get("z") or 0)),
+                            }
+                        )
+                # Exit pose: first sample at/after leave (teleport to destination).
+                if t1 is not None:
+                    leave = None
+                    for s in ps:
+                        st = int(s.get("t") or 0)
+                        if st < t1:
+                            continue
+                        leave = s
+                        break
+                    if leave:
+                        crew_pts.append(
+                            {
+                                "t": t1,
+                                "x": round1(float(leave["x"])),
+                                "y": round1(float(leave["y"])),
+                                "z": round1(float(leave.get("z") or 0)),
+                            }
+                        )
         if crew_pts:
             merged = {int(s["t"]): s for s in samp}
             for s in crew_pts:
                 merged[int(s["t"])] = s
-            veh["samples"] = [merged[k] for k in sorted(merged)]
+            # Densify long jumps so playback doesn't snap — viewer also lerps.
+            ordered = [merged[k] for k in sorted(merged)]
+            dense: list[dict] = []
+            for i, s in enumerate(ordered):
+                if dense:
+                    prev = dense[-1]
+                    dt = int(s["t"]) - int(prev["t"])
+                    dist = math.hypot(
+                        float(s["x"]) - float(prev["x"]),
+                        float(s["y"]) - float(prev["y"]),
+                    )
+                    if dt > 4000 and dist > 2500:
+                        steps = max(1, min(40, dt // 2000))
+                        for k in range(1, steps):
+                            u = k / steps
+                            dense.append(
+                                {
+                                    "t": int(prev["t"] + dt * u),
+                                    "x": round1(
+                                        float(prev["x"])
+                                        + (float(s["x"]) - float(prev["x"])) * u
+                                    ),
+                                    "y": round1(
+                                        float(prev["y"])
+                                        + (float(s["y"]) - float(prev["y"])) * u
+                                    ),
+                                    "z": round1(
+                                        float(prev.get("z") or 0)
+                                        + (
+                                            float(s.get("z") or 0)
+                                            - float(prev.get("z") or 0)
+                                        )
+                                        * u
+                                    ),
+                                }
+                            )
+                dense.append(s)
+            veh["samples"] = dense
         t1 = veh.get("t1")
         if t1 is not None:
             # Still occupied at/after destroy mark (wrong pad / early cook) → live.

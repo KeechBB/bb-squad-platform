@@ -391,30 +391,26 @@ function vehiclePosAt(
   if (t0 == null || t < t0) return null;
 
   const crew = vehicleCrewAt(vt, t);
+  /** Hull track with time-lerp — CTM/logi often only have pad + exit points. */
   const fromSamples = (): { x: number; y: number } | null => {
     if (!samples.length) return null;
-    let best = samples[0];
-    for (const s of samples) {
-      if (s.t > t) break;
-      best = s;
-    }
-    if (best.t > t) return null;
-    return { x: best.x, y: best.y };
+    if (samples[0].t > t) return null;
+    let i = 0;
+    while (i + 1 < samples.length && samples[i + 1].t <= t) i += 1;
+    const a = samples[i];
+    const b = samples[i + 1];
+    if (!b || b.t === a.t || t <= a.t) return { x: a.x, y: a.y };
+    // Long jumps (crew froze in cabin, demorec has no hull RepMovement):
+    // interpolate so the logi actually drives across the map.
+    const u = Math.max(0, Math.min(1, (t - a.t) / (b.t - a.t)));
+    return {
+      x: a.x + (b.x - a.x) * u,
+      y: a.y + (b.y - a.y) * u,
+    };
   };
 
-  // Prefer hull track when it has real movement — crewed vehicles were
-  // vanishing when we only chased infantry samples that lag / freeze.
-  const hullMoving = samples.length > 3;
-  if (hullMoving) {
-    const p = fromSamples();
-    if (p) {
-      // Stay visible while crewed even if destroy/t1 fired early.
-      if (crew.length > 0 || vt.t1 == null || t < vt.t1) return p;
-    }
-  }
-
-  // Static pad / few samples: ride with the crew while occupied.
-  if (crew.length && posOf) {
+  const fromCrew = (): { x: number; y: number } | null => {
+    if (!crew.length || !posOf) return null;
     const driverSeat = findVehicleSeat(vt, "driver");
     const prefer = [
       driverSeat ? seatOccAt(driverSeat, t) : null,
@@ -424,10 +420,21 @@ function vehiclePosAt(
       const p = posOf(name);
       if (p) return p;
     }
+    return null;
+  };
+
+  const hull = fromSamples();
+  const crewPos = fromCrew();
+
+  // While crewed: never vanish. Prefer hull lerp when it has a path;
+  // otherwise stick to crew (may be frozen on the pad — still visible).
+  if (crew.length > 0) {
+    if (hull && samples.length >= 2) return hull;
+    return crewPos || hull;
   }
 
-  if (vt.t1 != null && t >= vt.t1 && !crew.length) return null;
-  return fromSamples();
+  if (vt.t1 != null && t >= vt.t1) return null;
+  return hull;
 }
 
 /** Hide infantry while listed in a seat of a vehicle that is still drawn. */
