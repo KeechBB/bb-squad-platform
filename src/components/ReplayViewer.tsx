@@ -934,6 +934,73 @@ function yawAt(
   return (a.yaw + d * u + 360) % 360;
 }
 
+/** Last facing sample time ≤ t (to detect freeze-in-cabin). */
+function yawSampleT(
+  arr: Array<{ t: number; yaw: number }> | undefined,
+  t: number
+): number | null {
+  if (!arr?.length) return null;
+  let best: number | null = null;
+  for (const s of arr) {
+    if (s.t > t) break;
+    best = s.t;
+  }
+  return best;
+}
+
+/**
+ * Hull heading from movement (UE deg: 0=+X/east, 90=+Y/south).
+ * Seated peh facing freezes in demorec — driver/gunner cones must use this.
+ */
+function vehicleHullYawAt(
+  samples: { t: number; x: number; y: number }[] | undefined,
+  t: number
+): number | null {
+  if (!samples?.length) return null;
+  let i = 0;
+  while (i + 1 < samples.length && samples[i + 1].t <= t) i += 1;
+  // Walk back for a segment with real motion (skip pad jitter).
+  for (let j = i; j >= 1; j--) {
+    const a = samples[j - 1];
+    const b = samples[j];
+    if (b.t - a.t > 30_000) continue;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    if (Math.hypot(dx, dy) < 400) continue; // ~4 m
+    return ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360;
+  }
+  // Look ahead slightly if still on the pad but about to move.
+  for (let j = i; j + 1 < samples.length && j < i + 8; j++) {
+    const a = samples[j];
+    const b = samples[j + 1];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    if (Math.hypot(dx, dy) < 400) continue;
+    return ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360;
+  }
+  return null;
+}
+
+/** Facing is "live" only if demorec still updates it (not frozen in seat). */
+const CREW_FACING_FRESH_MS = 4000;
+
+function crewLookYaw(
+  pl: ReplayPlayer | undefined,
+  t: number,
+  hullYaw: number | null,
+  seat: "driver" | "gunner" | "commander" | "other"
+): number | null {
+  const faceT = yawSampleT(pl?.facing, t);
+  const faceYaw = yawAt(pl?.facing, t);
+  const fresh =
+    faceT != null && faceYaw != null && t - faceT <= CREW_FACING_FRESH_MS;
+  // Driver always follows hull — cabin facing in demo is stale/wrong.
+  if (seat === "driver") return hullYaw ?? (fresh ? faceYaw : null);
+  // Gunner/commander: live view if updating, else hull (no turret track in demo).
+  if (fresh) return faceYaw;
+  return hullYaw ?? faceYaw;
+}
+
 /** Health for UI: ignore corpse/bleed samples left over from a previous life. */
 function healthAt(p: ReplayPlayer | undefined, t: number): number | null {
   const row = valueAt(p?.health, t);
@@ -1981,29 +2048,86 @@ export function ReplayViewer({ data }: Props) {
           ctx.fill();
           ctx.restore();
 
-          // Default: look cones for seat 1 + seat 2 (first two slots).
+          // Driver (yellow) + gunner (orange) by seat role — not raw seat index.
+          // Peh facing freezes in cabin → hull course + fresh facing only.
+          const hullYaw = vehicleHullYawAt(vt.samples, t);
           const coneLen = Math.max(52, 120 * inv);
-          const coneStyles = [DRIVER_LOOK_CONE, GUNNER_LOOK_CONE];
-          for (let si = 0; si < Math.min(2, seats.length); si++) {
-            const who = seatOccAt(seats[si], t);
+          const driverSeat = findVehicleSeat(vt, "driver");
+          const gunnerSeat = findVehicleSeat(vt, "gunner");
+          const lookSeats: Array<{
+            seat: NonNullable<ReturnType<typeof findVehicleSeat>> | (typeof seats)[0];
+            kind: "driver" | "gunner";
+            style: typeof DRIVER_LOOK_CONE;
+            lenMul: number;
+          }> = [];
+          if (driverSeat) {
+            lookSeats.push({
+              seat: driverSeat,
+              kind: "driver",
+              style: DRIVER_LOOK_CONE,
+              lenMul: 1,
+            });
+          }
+          if (gunnerSeat && gunnerSeat !== driverSeat) {
+            lookSeats.push({
+              seat: gunnerSeat,
+              kind: "gunner",
+              style: GUNNER_LOOK_CONE,
+              lenMul: 1.28,
+            });
+          }
+          // No labeled driver (CTM etc.): first two occupied seats as proxy.
+          if (!lookSeats.length) {
+            for (let si = 0; si < Math.min(2, seats.length); si++) {
+              lookSeats.push({
+                seat: seats[si],
+                kind: si === 0 ? "driver" : "gunner",
+                style: si === 0 ? DRIVER_LOOK_CONE : GUNNER_LOOK_CONE,
+                lenMul: si === 0 ? 1 : 1.28,
+              });
+            }
+          }
+          for (const ls of lookSeats) {
+            const who = seatOccAt(ls.seat, t);
             if (!who) continue;
-            const yaw = yawAt(playerByName.get(who)?.facing, t);
+            const yaw = crewLookYaw(
+              playerByName.get(who),
+              t,
+              hullYaw,
+              ls.kind
+            );
             if (yaw == null) continue;
             drawLookCone(
               ctx,
               mx,
               my,
               yaw,
-              coneLen * (si === 0 ? 1 : 1.28),
+              coneLen * ls.lenMul,
               inv,
-              coneStyles[si]
+              ls.style
             );
           }
         } else if (selected) {
           // Clicked peh inside this hull → show their look from the vehicle.
           const seatedHere = seats.some((s) => seatOccAt(s, t) === selected);
           if (seatedHere) {
-            const yaw = yawAt(playerByName.get(selected)?.facing, t);
+            const hullYaw = vehicleHullYawAt(vt.samples, t);
+            const driverSeat = findVehicleSeat(vt, "driver");
+            const gunnerSeat = findVehicleSeat(vt, "gunner");
+            const whoDriver = driverSeat ? seatOccAt(driverSeat, t) : null;
+            const whoGunner = gunnerSeat ? seatOccAt(gunnerSeat, t) : null;
+            const kind =
+              selected === whoDriver
+                ? "driver"
+                : selected === whoGunner
+                  ? "gunner"
+                  : "other";
+            const yaw = crewLookYaw(
+              playerByName.get(selected),
+              t,
+              hullYaw,
+              kind
+            );
             if (yaw != null) {
               drawLookCone(
                 ctx,
@@ -2012,7 +2136,7 @@ export function ReplayViewer({ data }: Props) {
                 yaw,
                 Math.max(52, 120 * inv),
                 inv,
-                DRIVER_LOOK_CONE
+                kind === "gunner" ? GUNNER_LOOK_CONE : DRIVER_LOOK_CONE
               );
             }
           }
@@ -2020,6 +2144,7 @@ export function ReplayViewer({ data }: Props) {
 
         const vicKind = vicIconKindFromClass(vt.class_name);
         const vicImg = iconImgs.get(VIC_ICON_SRC[vicKind]);
+        const hullYawForIcon = vehicleHullYawAt(vt.samples, t);
         // Soft team disc under white Squad silhouette.
         {
           const style = teamBadgeStyle(occTeam);
@@ -2033,19 +2158,32 @@ export function ReplayViewer({ data }: Props) {
           ctx.stroke();
           ctx.restore();
         }
-        if (
-          !drawCanonIcon(
-            ctx,
-            vicImg,
-            mx,
-            my,
-            badgeR * 1.85
-          )
-        ) {
-          drawVehicleBadge(ctx, mx, my, badgeR, {
-            teamId: occTeam,
-            className: vt.class_name,
-          });
+        {
+          const iconSize = badgeR * 1.85;
+          let drew = false;
+          if (vicImg && vicImg.complete && vicImg.naturalWidth > 0) {
+            ctx.save();
+            ctx.translate(mx, my);
+            // Icon faces "up" (-Y); UE yaw 0 = +X → rotate yaw+90°.
+            if (hullYawForIcon != null) {
+              ctx.rotate(((hullYawForIcon + 90) * Math.PI) / 180);
+            }
+            ctx.drawImage(
+              vicImg,
+              -iconSize / 2,
+              -iconSize / 2,
+              iconSize,
+              iconSize
+            );
+            ctx.restore();
+            drew = true;
+          }
+          if (!drew) {
+            drawVehicleBadge(ctx, mx, my, badgeR, {
+              teamId: occTeam,
+              className: vt.class_name,
+            });
+          }
         }
 
         // Seat chips: empty = hollow, occupied = peh role icon (clickable).
