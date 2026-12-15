@@ -99,18 +99,24 @@ function resolveWorldTeamId(
 ): number | null {
   // Prefer stored team from enrich (SquadState / raw_team_id). Class hints only
   // when team is missing — never force unknown → Team1 (that painted all rallies red).
-  if (team === 1 || team === 2) return team;
+  const tid = team == null ? null : Number(team);
+  if (tid === 1 || tid === 2) return tid;
   const cls = (className || "").toUpperCase();
-  if (cls.includes("_RGF") || cls.includes("RGF_") || cls.includes("_RUS") || cls.includes("RUS_"))
-    return 1;
-  if (
-    cls.includes("_PLA") ||
-    cls.includes("PLA_") ||
-    cls.includes("PLAN") ||
-    cls.includes("_BAF") ||
-    cls.includes("BAF_")
-  )
-    return 2;
+  // Ammo/repair/FOB BPs encode faction in the class name.
+  const isT1 =
+    /\bRGF\b|_RGF|RGF_|_RUS|RUS_|VDV|_MEA|MEA_/.test(cls) ||
+    /AMMOCRATE_.*RGF|AMMOCRATE_.*RUS|REPAIR_.*RGF|REPAIR_.*RUS/.test(cls);
+  const isT2 =
+    /\bPLA\b|PLA_|PLAN|_BAF|BAF_|USMC|_USA|USA_|_US_|_CAF|CAF_|_ADF|ADF_|IMF/.test(
+      cls
+    ) ||
+    /AMMOCRATE_.*PLA|AMMOCRATE_.*BAF|AMMOCRATE_.*US|AMMOCRATE_.*CAF|AMMOCRATE_.*ADF|REPAIR_.*PLA|REPAIR_.*BAF|REPAIR_.*US/.test(
+      cls
+    );
+  if (isT1 && !isT2) return 1;
+  if (isT2 && !isT1) return 2;
+  if (isT1) return 1;
+  if (isT2) return 2;
   return null;
 }
 
@@ -1832,12 +1838,13 @@ export function ReplayViewer({ data }: Props) {
             );
           }
         }
+        // Keep faction color even when empty (spawn pads / parked hulls).
         const occTeam =
-          crew.length > 0
-            ? vt.team_id ??
-              resolvePlayerTeamId(playerByName.get(crew[0])) ??
-              null
-            : null;
+          vt.team_id === 1 || vt.team_id === 2
+            ? vt.team_id
+            : crew.length > 0
+              ? resolvePlayerTeamId(playerByName.get(crew[0]))
+              : null;
         drawVehicleBadge(ctx, mx, my, badgeR, {
           teamId: occTeam,
           className: vt.class_name,

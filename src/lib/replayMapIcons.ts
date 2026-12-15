@@ -825,14 +825,18 @@ export function drawWorldBadge(
   if (kind === "radio") {
     glyphFob(ctx, x, y, r);
   } else if (kind === "ammo") {
+    // Crate + three rounds — reads as ammo box; disc already carries team color.
     strokeInk(ctx, r);
     ctx.beginPath();
-    ctx.moveTo(x - r * 0.35, y + r * 0.4);
-    ctx.lineTo(x - r * 0.1, y - r * 0.45);
-    ctx.moveTo(x, y + r * 0.4);
-    ctx.lineTo(x + r * 0.25, y - r * 0.45);
-    ctx.moveTo(x + r * 0.35, y + r * 0.4);
-    ctx.lineTo(x + r * 0.55, y - r * 0.2);
+    ctx.rect(x - r * 0.42, y - r * 0.22, r * 0.84, r * 0.52);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(x - r * 0.28, y + r * 0.08);
+    ctx.lineTo(x - r * 0.12, y - r * 0.42);
+    ctx.moveTo(x - r * 0.02, y + r * 0.12);
+    ctx.lineTo(x + r * 0.14, y - r * 0.42);
+    ctx.moveTo(x + r * 0.24, y + r * 0.08);
+    ctx.lineTo(x + r * 0.4, y - r * 0.32);
     ctx.stroke();
   } else if (kind === "repair") {
     strokeInk(ctx, r);
