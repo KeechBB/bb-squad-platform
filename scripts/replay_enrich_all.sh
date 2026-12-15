@@ -17,6 +17,10 @@ if [[ ! -f "$ARCH/viewer.json" ]]; then
   exit 1
 fi
 
+# Some enrichers read the site copy first — seed it before the pipeline.
+mkdir -p "$(dirname "$SITE")"
+cp -f "$ARCH/viewer.json" "$SITE"
+
 export REPLAY_STEM="$STEM"
 cd "$ROOT"
 
