@@ -416,13 +416,20 @@ function vehiclePosAt(
   if (t0 == null || t < t0) return null;
 
   const crew = vehicleCrewAt(vt, t);
-  /** Hull track with short-gap lerp — never invent a highway across long holes. */
-  const fromSamples = (): { x: number; y: number } | null => {
+  const lastSampleT = samples.length ? samples[samples.length - 1].t : null;
+  // Destroyed only after t1 — and not if demorec still moved the hull later.
+  const destroyed =
+    vt.t1 != null &&
+    t >= vt.t1 &&
+    !(lastSampleT != null && lastSampleT > vt.t1 + 2000);
+
+  /** Hull track. Crewed → always time-lerp (CTM/logi pad→exit). Empty → no long chords. */
+  const fromSamples = (allowLongLerp: boolean): { x: number; y: number } | null => {
     const seg = hullSegmentAt(samples, t);
     if (!seg) return null;
     const { a, b, dt } = seg;
     if (!b || dt <= 0 || t <= a.t) return { x: a.x, y: a.y };
-    if (dt > VEHICLE_LERP_MAX_MS) return { x: a.x, y: a.y };
+    if (!allowLongLerp && dt > VEHICLE_LERP_MAX_MS) return { x: a.x, y: a.y };
     const u = Math.max(0, Math.min(1, (t - a.t) / dt));
     return {
       x: a.x + (b.x - a.x) * u,
@@ -444,7 +451,10 @@ function vehiclePosAt(
     return null;
   };
 
-  const crewFresh = (): { x: number; y: number } | null => {
+  /** Live peh only if still updating AND near the hull (not a frozen main pad). */
+  const liveCrewNearHull = (
+    hullPos: { x: number; y: number } | null
+  ): { x: number; y: number } | null => {
     if (!crew.length || !posOf || !sampleAgeOf) return null;
     const driverSeat = findVehicleSeat(vt, "driver");
     const prefer = [
@@ -455,27 +465,26 @@ function vehiclePosAt(
       const age = sampleAgeOf(name);
       if (age == null || age > CREW_POS_FRESH_MS) continue;
       const p = posOf(name);
-      if (p) return p;
+      if (!p) continue;
+      if (hullPos && dist2d(p, hullPos) > 25_000) continue; // >250 m from hull → pad ghost
+      return p;
     }
     return null;
   };
 
-  const hull = fromSamples();
-  const crewPos = fromCrew();
-  const liveCrew = crewFresh();
-  const seg = hullSegmentAt(samples, t);
-
-  // While crewed: never vanish. Trust dense chassis; on long holes prefer live crew.
+  // Occupied: never vanish, never snap to frozen cabin ghosts on main.
   if (crew.length > 0) {
-    if (hull && samples.length >= 2) {
-      if (seg && seg.dt > VEHICLE_LERP_MAX_MS && liveCrew) return liveCrew;
-      return hull;
-    }
-    return liveCrew || crewPos || hull;
+    const hullLerp = fromSamples(true);
+    if (hullLerp && samples.length >= 2) return hullLerp;
+    const hullHold = fromSamples(false);
+    const live = liveCrewNearHull(hullHold || hullLerp);
+    if (live) return live;
+    return hullHold || hullLerp || fromCrew();
   }
 
-  if (vt.t1 != null && t >= vt.t1) return null;
-  return hull;
+  // Empty hull on main: stay until explode (t1), not when samples go quiet.
+  if (destroyed) return null;
+  return fromSamples(false);
 }
 
 /** Vehicle currently seating this peh (for focus / hide). */
@@ -490,18 +499,19 @@ function vehicleSeatingPlayer(
   return null;
 }
 
-/** Hide infantry while listed in a seat of a vehicle that is still drawn. */
+/**
+ * Hide infantry while demorec lists them in a seat.
+ * Cabin peh freezes on the main — showing it splits the crew across the map.
+ */
 function playerSeatedInVehicle(
   name: string,
   t: number,
   vehicles: ReplayVehicle[],
-  posOf?: (name: string) => { x: number; y: number } | null,
-  sampleAgeOf?: (name: string) => number | null
+  _posOf?: (name: string) => { x: number; y: number } | null,
+  _sampleAgeOf?: (name: string) => number | null
 ): boolean {
   for (const vt of vehicles) {
-    if (!(vt.seats || []).some((s) => seatOccAt(s, t) === name)) continue;
-    // If the hull is gone and we can't place it, show the soldier again.
-    if (vehiclePosAt(vt, t, posOf, sampleAgeOf)) return true;
+    if ((vt.seats || []).some((s) => seatOccAt(s, t) === name)) return true;
   }
   return false;
 }
