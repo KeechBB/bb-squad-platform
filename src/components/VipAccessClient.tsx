@@ -151,16 +151,22 @@ function VipAccessInner() {
         ok?: boolean;
         error?: string;
         message?: string;
+        payUrl?: string | null;
+        payReady?: boolean;
         order?: { invId?: number };
       };
       if (!res.ok || !json.ok) {
         throw new Error(json.error || "Не удалось создать заказ");
       }
+      if (json.payUrl) {
+        window.location.href = json.payUrl;
+        return;
+      }
       const inv =
         json.order?.invId != null ? ` · заказ №${json.order.invId}` : "";
       setNotice(
         json.message ||
-          `Заказ создан${inv} · ${active.title} · ${activeTermLabel} · ${formatRub(activePrice)}. Оплата через Robokassa — после активации магазина.`
+          `Заказ создан${inv} · ${active.title} · ${activeTermLabel} · ${formatRub(activePrice)}. Ссылка оплаты недоступна.`
       );
     } catch (e) {
       setNotice(e instanceof Error ? e.message : "Ошибка заказа");

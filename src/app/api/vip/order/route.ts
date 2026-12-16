@@ -9,13 +9,13 @@ import {
   type VipPlanId,
   type VipTermId,
 } from "@/lib/vipCatalog";
+import { buildPaymentUrl, robokassaConfigured } from "@/lib/robokassa";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 /**
- * Создать заказ VIP (PENDING). Редирект в Robokassa подключим после ключей;
- * заказ сразу попадает в админ-лог «Покупки VIP».
+ * Создать заказ VIP (PENDING) и вернуть URL оплаты Robokassa (если ключи в .env).
  */
 export async function POST(req: Request) {
   const session = await getServerSession(authOptions);
@@ -42,6 +42,7 @@ export async function POST(req: Request) {
   const planId: VipPlanId = body.planId;
   const termId: VipTermId = body.termId;
   const rubles = vipPriceRub(planId, termId);
+  const payReady = robokassaConfigured();
 
   const user = await prisma.user.findUnique({
     where: { steamId },
@@ -51,9 +52,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Пользователь не найден" }, { status: 404 });
   }
 
-  // Не плодим дубли: свежий PENDING на тот же тариф/срок < 30 мин → вернуть его.
   const since = new Date(Date.now() - 30 * 60 * 1000);
-  const existing = await prisma.vipPurchaseOrder.findFirst({
+  let order = await prisma.vipPurchaseOrder.findFirst({
     where: {
       userId: user.id,
       planId,
@@ -63,38 +63,45 @@ export async function POST(req: Request) {
     },
     orderBy: { createdAt: "desc" },
   });
-  if (existing) {
-    return NextResponse.json({
-      ok: true,
-      order: {
-        id: existing.id,
-        invId: existing.invId,
-        planId: existing.planId,
-        termId: existing.termId,
-        rubles: existing.rubles,
-        status: existing.status,
+  let reused = false;
+  if (!order) {
+    order = await prisma.vipPurchaseOrder.create({
+      data: {
+        userId: user.id,
+        steamId: user.steamId,
+        planId,
+        termId,
+        rubles,
+        status: "PENDING",
+        provider: "robokassa",
+        source: "site_vip",
+        consentAt: new Date(),
+        note: payReady
+          ? "Создан с /vip · ожидает оплату Robokassa"
+          : "Создан с /vip · Robokassa ещё без ключей",
       },
-      reused: true,
-      payReady: false,
-      message:
-        "Заказ уже создан и ждёт оплату. Robokassa подключим после активации магазина — списания пока нет.",
     });
+  } else {
+    reused = true;
   }
 
-  const order = await prisma.vipPurchaseOrder.create({
-    data: {
-      userId: user.id,
-      steamId: user.steamId,
+  let payUrl: string | null = null;
+  if (payReady) {
+    const built = buildPaymentUrl({
+      invId: order.invId,
+      rubles: order.rubles,
       planId,
       termId,
-      rubles,
-      status: "PENDING",
-      provider: "robokassa",
-      source: "site_vip",
-      consentAt: new Date(),
-      note: "Создан с /vip · ожидает подключения Robokassa",
-    },
-  });
+    });
+    if (built.ok) {
+      payUrl = built.url;
+    } else {
+      return NextResponse.json(
+        { error: built.error || "Не удалось собрать ссылку оплаты" },
+        { status: 500 }
+      );
+    }
+  }
 
   return NextResponse.json({
     ok: true,
@@ -106,9 +113,11 @@ export async function POST(req: Request) {
       rubles: order.rubles,
       status: order.status,
     },
-    reused: false,
-    payReady: false,
-    message:
-      "Заказ зафиксирован (ожидает оплаты). Переход к Robokassa подключим после активации магазина — сейчас списания нет.",
+    reused,
+    payReady: Boolean(payUrl),
+    payUrl,
+    message: payUrl
+      ? "Переход к оплате Robokassa…"
+      : "Заказ создан, но Robokassa ещё не настроена на сервере.",
   });
 }
