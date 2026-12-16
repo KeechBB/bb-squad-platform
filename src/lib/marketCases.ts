@@ -65,7 +65,11 @@ import {
 } from "@/lib/marketCaseBoost";
 import { isNamedBankerSteam } from "@/lib/bank";
 import { isCasesClosedForTraining } from "@/lib/marketCasesHours";
+import { canAccessBbClanMarketExtras } from "@/lib/marketBbClanAccess";
 import { randomBytes } from "crypto";
+
+/** Alias for callers; must also be a local binding (re-export alone is not in scope). */
+const canAccessMarketCases = canAccessBbClanMarketExtras;
 
 export type MarketCaseId =
   | "faction-sad"
@@ -287,8 +291,8 @@ export function getMarketCase(id: string): MarketCaseDef | null {
 export {
   CASE_ORG_STREAMER_STEAM_IDS,
   canAccessBbClanMarketExtras,
-  canAccessBbClanMarketExtras as canAccessMarketCases,
 } from "@/lib/marketBbClanAccess";
+export { canAccessMarketCases };
 export { BB_CLAN_MARKET_EXTRAS_STUB } from "@/lib/marketBbClanStubText";
 
 type RawItem = {
