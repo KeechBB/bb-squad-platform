@@ -73,6 +73,18 @@ const PERKS = [
   "Смена команды без учёта баланса",
 ];
 
+type MyVipStatus = {
+  active: boolean;
+  planId?: VipPlanId;
+  title?: string;
+  server?: string;
+  icon?: string;
+  accent?: string;
+  forever?: boolean;
+  termLabel?: string;
+  endsAt?: string | null;
+};
+
 function VipAccessInner() {
   const { data: session, status } = useSession();
   const searchParams = useSearchParams();
@@ -87,6 +99,7 @@ function VipAccessInner() {
   const [consent, setConsent] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [myVip, setMyVip] = useState<MyVipStatus | null>(null);
   const authed = Boolean(session?.user?.steamId);
   const active = PLANS.find((p) => p.id === plan) || null;
   const activeTerm = plan ? terms[plan] : "1m";
@@ -109,6 +122,44 @@ function VipAccessInner() {
     setNotice(null);
     router.replace("/vip", { scroll: false });
   }, [searchParams, router]);
+
+  useEffect(() => {
+    if (status === "loading") return;
+    if (!authed) {
+      setMyVip(null);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch("/api/vip/status", { cache: "no-store" });
+        const json = (await res.json().catch(() => ({}))) as MyVipStatus & {
+          ok?: boolean;
+        };
+        if (cancelled) return;
+        if (json?.active) {
+          setMyVip({
+            active: true,
+            planId: isVipPlanId(json.planId) ? json.planId : "pb1",
+            title: json.title,
+            server: json.server,
+            icon: json.icon,
+            accent: json.accent,
+            forever: json.forever,
+            termLabel: json.termLabel,
+            endsAt: json.endsAt,
+          });
+        } else {
+          setMyVip({ active: false });
+        }
+      } catch {
+        if (!cancelled) setMyVip({ active: false });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [authed, status]);
 
   function setTerm(id: VipPlanId, term: VipTermId) {
     setTerms((prev) => ({ ...prev, [id]: term }));
@@ -199,40 +250,86 @@ function VipAccessInner() {
 
   return (
     <main className="vip-access-page">
-      <header className="vip-access-hero">
-        <p className="vip-access-kicker">Паблик · три фрукта</p>
-        <h1>VIP Доступ</h1>
-        <p className="vip-access-lead">
-          Один функционал — разные сады. Выбери Яблоко, Киви или Банан и срок.
-          Покупка привязывается к Steam ID после входа. Условия:{" "}
-          <Link href="/offer">публичная оферта</Link>.
-        </p>
-        <ul className="vip-access-perks" aria-label="Что даёт любой VIP">
-          {PERKS.map((line) => (
-            <li key={line}>{line}</li>
-          ))}
-        </ul>
-        <div className="vip-access-payinfo" aria-label="Сценарий оплаты">
-          <p>
-            <strong>Что оплачивается:</strong> цифровая привилегия VIP на
-            публичные серверы сообщества (приоритет очереди, смена команды,
-            доступ к разделам сайта в объёме VIP) на выбранный срок.
+      <header
+        className={`vip-access-hero${myVip?.active ? " has-status" : ""}`}
+      >
+        <div className="vip-access-hero-main">
+          <p className="vip-access-kicker">Паблик · три фрукта</p>
+          <h1>VIP Доступ</h1>
+          <p className="vip-access-lead">
+            Один функционал — разные сады. Выбери Яблоко, Киви или Банан и срок.
+            Покупка привязывается к Steam ID после входа. Условия:{" "}
+            <Link href="/offer">публичная оферта</Link>.
           </p>
-          <p>
-            <strong>Сценарий:</strong> вход через Steam → выбор тарифа и срока →
-            согласие с офертой и ПДн → разовая оплата через Robokassa (карты РФ,
-            СБП и иные доступные способы) → активация VIP на Steam ID после
-            подтверждения платежа.
-          </p>
-          <p>
-            <strong>Платежи:</strong> только разовые, без автопродления и без
-            рекуррентных списаний. Возвраты — по оферте, контакт в подвале сайта.
-          </p>
-          <p className="vip-access-payinfo-prices">
-            <strong>Цены:</strong> Яблоко/Киви — 499 / 1 199 / 3 999 ₽ (1 / 3 /
-            12 мес.); Банан (оба сервера) — 799 / 1 999 / 4 999 ₽.
-          </p>
+          <ul className="vip-access-perks" aria-label="Что даёт любой VIP">
+            {PERKS.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+          <div className="vip-access-payinfo" aria-label="Сценарий оплаты">
+            <p>
+              <strong>Что оплачивается:</strong> цифровая привилегия VIP на
+              публичные серверы сообщества (приоритет очереди, смена команды,
+              доступ к разделам сайта в объёме VIP) на выбранный срок.
+            </p>
+            <p>
+              <strong>Сценарий:</strong> вход через Steam → выбор тарифа и срока →
+              согласие с офертой и ПДн → разовая оплата через Robokassa (карты РФ,
+              СБП и иные доступные способы) → активация VIP на Steam ID после
+              подтверждения платежа.
+            </p>
+            <p>
+              <strong>Платежи:</strong> только разовые, без автопродления и без
+              рекуррентных списаний. Возвраты — по оферте, контакт в подвале
+              сайта.
+            </p>
+            <p className="vip-access-payinfo-prices">
+              <strong>Цены:</strong> Яблоко/Киви — 499 / 1 199 / 3 999 ₽ (1 / 3 /
+              12 мес.); Банан (оба сервера) — 799 / 1 999 / 4 999 ₽.
+            </p>
+          </div>
         </div>
+
+        {myVip?.active ? (
+          <aside
+            className={`vip-access-status ${myVip.accent || "is-pb1"}`}
+            aria-label="Твой активный VIP"
+          >
+            <p className="vip-access-status-kicker">Твой VIP</p>
+            <div className="vip-access-status-head">
+              {myVip.icon ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={myVip.icon}
+                  alt=""
+                  width={52}
+                  height={52}
+                  className="vip-access-status-icon"
+                  draggable={false}
+                />
+              ) : null}
+              <div className="vip-access-status-titles">
+                <p className="vip-access-status-server">
+                  {myVip.server || "Паблик"}
+                </p>
+                <h2>{myVip.title || "VIP"}</h2>
+              </div>
+            </div>
+            <p className="vip-access-status-term">
+              <span className="vip-access-status-term-label">Срок</span>
+              <strong>{myVip.termLabel || "активен"}</strong>
+            </p>
+            {myVip.forever ? (
+              <p className="vip-access-status-note">Бессрочный доступ</p>
+            ) : myVip.endsAt ? (
+              <p className="vip-access-status-note">
+                Действует, пока не истечёт указанная дата
+              </p>
+            ) : (
+              <p className="vip-access-status-note">Активен на твоём Steam ID</p>
+            )}
+          </aside>
+        ) : null}
       </header>
 
       <section className="vip-access-plans" aria-label="Тарифы VIP">

@@ -355,6 +355,70 @@ async function resolveNicks(steamIds: string[]): Promise<Map<string, string>> {
   return map;
 }
 
+/**
+ * Active VIP for one Steam ID (DB + last paid plan). No full cfg scan —
+ * for /vip status card. Scope prefers paid order planId, then note text.
+ */
+export async function getActivePublicVipForSteam(
+  steamId: string
+): Promise<VipRow | null> {
+  if (!STEAM_RE.test(steamId)) return null;
+  await expireVipsNow().catch(() => 0);
+
+  const db = await prisma.panelkaVipGrant.findFirst({
+    where: { steamId, active: true },
+    orderBy: { createdAt: "desc" },
+  });
+  if (!db) return null;
+  if (!db.forever && db.endsAt && db.endsAt.getTime() <= Date.now()) {
+    return null;
+  }
+
+  let serversScope: VipServersScope = "pb1";
+  const paid = await prisma.vipPurchaseOrder.findFirst({
+    where: { steamId, status: "PAID" },
+    orderBy: [{ paidAt: "desc" }, { createdAt: "desc" }],
+    select: { planId: true },
+  });
+  const paidPlan = String(paid?.planId || "")
+    .trim()
+    .toLowerCase();
+  if (paidPlan === "pb1" || paidPlan === "pb2" || paidPlan === "both") {
+    serversScope = paidPlan;
+  } else {
+    const n = String(db.note || "").toLowerCase();
+    if (
+      n.includes("банан") ||
+      n.includes("pb1+pb2") ||
+      n.includes("оба") ||
+      n.includes("both")
+    ) {
+      serversScope = "both";
+    } else if (n.includes("киви") || /\bpb2\b/.test(n)) {
+      serversScope = "pb2";
+    } else if (n.includes("яблоко") || /\bpb1\b/.test(n)) {
+      serversScope = "pb1";
+    }
+  }
+
+  const endsAt = db.endsAt?.toISOString() || null;
+  return {
+    steamId,
+    nick: db.nick,
+    startsAt: db.startsAt.toISOString(),
+    endsAt,
+    forever: db.forever,
+    termLabel: vipTermLabel({ forever: db.forever, endsAt }),
+    byNick: db.byNick,
+    grantedAt: db.createdAt.toISOString(),
+    note: db.note,
+    serversScope,
+    serversScopeLabel: vipServersScopeLabel(serversScope),
+    source: "db",
+    active: true,
+  };
+}
+
 /** Drop expired VIP lines from cfg + mark DB inactive. */
 export async function expireVipsNow(): Promise<number> {
   const now = new Date();
