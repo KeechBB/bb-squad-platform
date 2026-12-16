@@ -50,17 +50,17 @@ export function buildReceiptJson(opts: {
   termId: VipTermId;
   rubles: number;
 }): string {
+  // No special chars — Robokassa asks to escape them; keep names simple.
   const name =
-    `VIP ${VIP_PLAN_LABEL[opts.planId]} · ${VIP_TERM_LABEL[opts.termId]}`.slice(
-      0,
-      128
-    );
+    `VIP ${VIP_PLAN_LABEL[opts.planId]} / ${VIP_TERM_LABEL[opts.termId]}`
+      .replace(/[()]/g, "")
+      .slice(0, 128);
   const receipt = {
     items: [
       {
         name,
         quantity: 1,
-        sum: opts.rubles,
+        sum: Number(formatOutSum(opts.rubles)),
         payment_method: "full_payment",
         payment_object: "service",
         tax: "none",
@@ -70,13 +70,27 @@ export function buildReceiptJson(opts: {
   return JSON.stringify(receipt);
 }
 
-export function buildPaymentUrl(opts: {
+export type RobokassaPayForm = {
+  action: string;
+  method: "POST";
+  fields: Record<string, string>;
+};
+
+/**
+ * Robokassa requires Receipt in SignatureValue as URL-encoded JSON.
+ * Official sample puts that same encoded string into a POST field value
+ * (so after one form-decode it still matches the signature slot).
+ * GET query breaks this: parsers decode Receipt to raw JSON → error 29.
+ */
+export function buildPaymentForm(opts: {
   invId: number;
   rubles: number;
   planId: VipPlanId;
   termId: VipTermId;
   description?: string;
-}): { ok: true; url: string; outSum: string } | { ok: false; error: string } {
+}):
+  | { ok: true; form: RobokassaPayForm; outSum: string }
+  | { ok: false; error: string } {
   const cfg = loadRobokassaConfig();
   if (!cfg) return { ok: false, error: "Robokassa не настроена" };
 
@@ -87,29 +101,16 @@ export function buildPaymentUrl(opts: {
     termId: opts.termId,
     rubles: opts.rubles,
   });
-  // Receipt in request must be URL-encoded; signature uses the same encoded value.
   const receiptEnc = encodeURIComponent(receiptJson);
-  const signStr = `${cfg.merchantLogin}:${outSum}:${invId}:${receiptEnc}:${cfg.password1}`;
-  const signature = md5(signStr);
+  const signature = md5(
+    `${cfg.merchantLogin}:${outSum}:${invId}:${receiptEnc}:${cfg.password1}`
+  );
   const desc = (
     opts.description ||
-    `VIP ${VIP_PLAN_LABEL[opts.planId]} · ${VIP_TERM_LABEL[opts.termId]}`
+    `VIP ${VIP_PLAN_LABEL[opts.planId]} / ${VIP_TERM_LABEL[opts.termId]}`
   ).slice(0, 100);
 
-  const q = new URLSearchParams();
-  q.set("MerchantLogin", cfg.merchantLogin);
-  q.set("OutSum", outSum);
-  q.set("InvId", invId);
-  q.set("Description", desc);
-  q.set("SignatureValue", signature);
-  q.set("Culture", "ru");
-  q.set("Encoding", "utf-8");
-  q.set("Receipt", receiptJson); // URLSearchParams encodes once
-  if (cfg.isTest) q.set("IsTest", "1");
-
-  // Receipt signed as encodeURIComponent(json); URLSearchParams will encode again —
-  // Robokassa expects Receipt param = urlencoded JSON once. Build URL manually for Receipt.
-  const base = new URLSearchParams({
+  const fields: Record<string, string> = {
     MerchantLogin: cfg.merchantLogin,
     OutSum: outSum,
     InvId: invId,
@@ -117,10 +118,39 @@ export function buildPaymentUrl(opts: {
     SignatureValue: signature,
     Culture: "ru",
     Encoding: "utf-8",
-  });
-  if (cfg.isTest) base.set("IsTest", "1");
-  const url = `${PAY_URL}?${base.toString()}&Receipt=${receiptEnc}`;
-  return { ok: true, url, outSum };
+    // Pre-encoded — matches signature; same as Robokassa PHP sample.
+    Receipt: receiptEnc,
+  };
+  if (cfg.isTest) fields.IsTest = "1";
+
+  return {
+    ok: true,
+    outSum,
+    form: { action: PAY_URL, method: "POST", fields },
+  };
+}
+
+/** @deprecated Prefer buildPaymentForm (POST). Kept for callers that need a URL. */
+export function buildPaymentUrl(opts: {
+  invId: number;
+  rubles: number;
+  planId: VipPlanId;
+  termId: VipTermId;
+  description?: string;
+}): { ok: true; url: string; outSum: string } | { ok: false; error: string } {
+  const built = buildPaymentForm(opts);
+  if (!built.ok) return built;
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(built.form.fields)) {
+    if (k === "Receipt") continue;
+    q.set(k, v);
+  }
+  // Still wrong for Receipt — do not use for live pay.
+  return {
+    ok: true,
+    outSum: built.outSum,
+    url: `${PAY_URL}?${q.toString()}&Receipt=${built.form.fields.Receipt}`,
+  };
 }
 
 /** ResultURL: OutSum:InvId:Password#2 (+ Shp_* if any). */

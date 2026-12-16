@@ -152,11 +152,33 @@ function VipAccessInner() {
         error?: string;
         message?: string;
         payUrl?: string | null;
+        payForm?: {
+          action: string;
+          method: "POST";
+          fields: Record<string, string>;
+        } | null;
         payReady?: boolean;
         order?: { invId?: number };
       };
       if (!res.ok || !json.ok) {
         throw new Error(json.error || "Не удалось создать заказ");
+      }
+      if (json.payForm?.action && json.payForm.fields) {
+        const form = document.createElement("form");
+        form.method = json.payForm.method || "POST";
+        form.action = json.payForm.action;
+        form.acceptCharset = "UTF-8";
+        form.style.display = "none";
+        for (const [name, value] of Object.entries(json.payForm.fields)) {
+          const input = document.createElement("input");
+          input.type = "hidden";
+          input.name = name;
+          input.value = value;
+          form.appendChild(input);
+        }
+        document.body.appendChild(form);
+        form.submit();
+        return;
       }
       if (json.payUrl) {
         window.location.href = json.payUrl;

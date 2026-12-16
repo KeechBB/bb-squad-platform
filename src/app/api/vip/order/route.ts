@@ -9,7 +9,11 @@ import {
   type VipPlanId,
   type VipTermId,
 } from "@/lib/vipCatalog";
-import { buildPaymentUrl, robokassaConfigured } from "@/lib/robokassa";
+import {
+  buildPaymentForm,
+  robokassaConfigured,
+  type RobokassaPayForm,
+} from "@/lib/robokassa";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -85,19 +89,19 @@ export async function POST(req: Request) {
     reused = true;
   }
 
-  let payUrl: string | null = null;
+  let payForm: RobokassaPayForm | null = null;
   if (payReady) {
-    const built = buildPaymentUrl({
+    const built = buildPaymentForm({
       invId: order.invId,
       rubles: order.rubles,
       planId,
       termId,
     });
     if (built.ok) {
-      payUrl = built.url;
+      payForm = built.form;
     } else {
       return NextResponse.json(
-        { error: built.error || "Не удалось собрать ссылку оплаты" },
+        { error: built.error || "Не удалось собрать форму оплаты" },
         { status: 500 }
       );
     }
@@ -114,9 +118,9 @@ export async function POST(req: Request) {
       status: order.status,
     },
     reused,
-    payReady: Boolean(payUrl),
-    payUrl,
-    message: payUrl
+    payReady: Boolean(payForm),
+    payForm,
+    message: payForm
       ? "Переход к оплате Robokassa…"
       : "Заказ создан, но Robokassa ещё не настроена на сервере.",
   });
