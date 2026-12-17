@@ -78,7 +78,7 @@ export async function ensureBpL5ProfileBg(user: {
   return unlocks;
 }
 
-/** L10: металлический стиль ника в инвентарь навсегда. */
+/** L10: салатовый стиль ника в инвентарь навсегда. */
 export async function ensureBpL10NickStyle(user: {
   id: string;
   nick: string | null;
@@ -114,8 +114,8 @@ export async function ensureBpL10NickStyle(user: {
   await notifyRewardUnlock({
     userId: user.id,
     dedupeKey: `reward:font:${BP_L10_NICK_STYLE_ID}`,
-    title: "Aurum Clean",
-    body: "Новый золотой стиль ника в рейтингах. Ставится в кастомизации профиля.",
+    title: "Салатовый",
+    body: "Новый салатовый стиль ника в рейтингах. Ставится в кастомизации профиля.",
     href: "/profile",
     linkLabel: "Открыть профиль",
   }).catch(() => undefined);

@@ -105,6 +105,32 @@ export async function grantS3LevelReward(opts: {
     await opts.unlockPatch(reward.id);
     return { ok: true, kind: "patch", detail: reward.id };
   }
+  if (reward.kind === "nick") {
+    const u = await prisma.user.findUnique({
+      where: { id: opts.userId },
+      select: { unlockedNickStyles: true },
+    });
+    if (!u) return { ok: false, error: "no_user" };
+    const list = [...(u.unlockedNickStyles || [])];
+    if (!list.includes(reward.id)) {
+      list.push(reward.id);
+      await prisma.user.update({
+        where: { id: opts.userId },
+        data: { unlockedNickStyles: list },
+      });
+    }
+    const { addFontQty } = await import("@/lib/nickStyleStock");
+    await addFontQty(opts.userId, reward.id, 1).catch(() => undefined);
+    await notifyRewardUnlock({
+      userId: opts.userId,
+      dedupeKey: `reward:font:s3:${reward.id}`,
+      title: reward.name,
+      body: "Новый стиль ника из Battle Pass Season 3. Ставится в кастомизации профиля.",
+      href: "/profile",
+      linkLabel: "Открыть профиль",
+    }).catch(() => undefined);
+    return { ok: true, kind: "nick", detail: reward.id };
+  }
   if (reward.kind === "medal" && reward.id === BP_S3_TROPHY_ID) {
     return { ok: true, kind: "trophy", detail: BP_S3_TROPHY_ID };
   }

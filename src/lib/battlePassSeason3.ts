@@ -7,11 +7,13 @@
  *
  * Награды:
  *   1 → 5 000 B$ (регистрация на сайте)
+ *   ур. 10 → стиль ника «Салатовый»
  *   цикл с ур. 2: BBC 10 000 → B$ 1 000 → нашивка → случайный фон … до 24
  *   ур. 25 — статуэтка на полку.
  */
 
 import type { BpLevel, BpReward } from "@/lib/battlePass";
+import { BB_LIME_NICK_STYLE_ID } from "@/lib/profileNickStyles";
 
 /** Черновик XP-скорера (бесконечные уровни / доп. прогресс). */
 export const BP_S3_XP = {
@@ -172,7 +174,7 @@ export const BP_S3_LEVELS: BpLevel[] = [
     level: 10,
     title: "Три смены подряд",
     task: "Сыграть 3 матча (пока открыт этот уровень)",
-    hint: "Матч ≥80% · награда: 10 000 BBC",
+    hint: "Матч ≥80% · награда: стиль ника «Салатовый»",
     target: 3,
     unit: "матчей",
   },
@@ -334,6 +336,19 @@ function buildS3Rewards(): BpReward[] {
     },
   ];
   for (let level = 2; level <= 24; level++) {
+    if (level === 10) {
+      out.push({
+        level: 10,
+        id: BB_LIME_NICK_STYLE_ID,
+        name: "Салатовый",
+        short: "Стиль ника",
+        kind: "nick",
+        preview:
+          "Металлический салатовый стиль ника для рейтингов паблика, КВ и тренировок. Ставится и снимается в «Кастомизация профиля»",
+        hover: "Салатовый · ур. 10 Battle Pass Season 3",
+      });
+      continue;
+    }
     const slot = ((level - 2) % 4) + 1; // 1=BBC, 2=BD, 3=patch, 4=bg
     if (slot === 1) {
       out.push({

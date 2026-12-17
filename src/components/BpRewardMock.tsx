@@ -104,7 +104,7 @@ function ProfileHeadMock({
   );
 }
 
-/** L10: пример золотого ника в строке рейтинга. */
+/** L10: пример салатового ника в строке рейтинга. */
 function RatingNickMock({
   player,
   compact,
@@ -123,7 +123,7 @@ function RatingNickMock({
         <span className="bp-mock-rating-rp">4091</span>
         <span className="bp-mock-rating-tag">BB</span>
         <span
-          className="public-rating-nick-label is-metallic-gold bp-mock-rating-nick"
+          className="public-rating-nick-label is-metallic-lime bp-mock-rating-nick"
           data-text={player.nick}
         >
           {player.nick}
@@ -131,7 +131,7 @@ function RatingNickMock({
       </div>
       {!compact ? (
         <p className="bp-mock-rating-hint">
-          Награда L10 · выбирается в кастомизации и видна во всех трёх рейтингах
+          Награда L10 · «Салатовый» · в кастомизации и во всех рейтингах
         </p>
       ) : null}
     </div>

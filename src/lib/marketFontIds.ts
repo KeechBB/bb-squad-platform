@@ -2,6 +2,7 @@
  * Стили ника в каталоге торговой площадки (зарабатываемые шрифты).
  */
 export const MARKET_FONT_ORDER = [
+  "bb-lime-mint",
   "bp-l10-aurum-clean",
   "hw2-violet-gothic",
 ] as const;

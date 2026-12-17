@@ -7,9 +7,9 @@ export const PROFILE_NICK_STYLE_OPTIONS = [
   {
     id: "bp-l10-aurum-clean",
     label: "Aurum Clean",
-    tip: "Металлический золотой ник · Награда за 10 уровень Battle Pass",
+    tip: "Металлический золотой ник · Тестовый сезон BP · теперь на площадке",
     cssClass: "is-metallic-gold",
-    gate: "bp-l10" as const,
+    gate: "bp-l10-legacy" as const,
   },
   {
     id: "hw2-violet-gothic",
@@ -21,9 +21,9 @@ export const PROFILE_NICK_STYLE_OPTIONS = [
   {
     id: "bb-lime-mint",
     label: "Салатовый",
-    tip: "Металлический салатовый ник · тест Keech",
+    tip: "Металлический салатовый ник · Награда за 10 уровень Battle Pass",
     cssClass: "is-metallic-lime",
-    gate: "creator" as const,
+    gate: "bp-l10" as const,
   },
 ] as const;
 
@@ -37,14 +37,19 @@ export type ProfileNickStyleChoice = {
   cssClass: string;
 };
 
+/** Актуальная награда BP L10 — салатовый стиль ника. */
 export const BP_L10_NICK_STYLE_ID =
-  "bp-l10-aurum-clean" as const satisfies ProfileNickStyleId;
+  "bb-lime-mint" as const satisfies ProfileNickStyleId;
 
 export const HW2_NICK_STYLE_ID =
   "hw2-violet-gothic" as const satisfies ProfileNickStyleId;
 
 export const BB_LIME_NICK_STYLE_ID =
   "bb-lime-mint" as const satisfies ProfileNickStyleId;
+
+/** Legacy S1 · Aurum Clean (остаётся у владельцев / на площадке). */
+export const BP_L10_AURUM_NICK_STYLE_ID =
+  "bp-l10-aurum-clean" as const satisfies ProfileNickStyleId;
 
 const BY_ID = new Map(
   PROFILE_NICK_STYLE_OPTIONS.map((option) => [option.id, option] as const)
@@ -82,7 +87,7 @@ export function profileNickStyleChoicesFor(opts: {
     if (MARKET_FONT_IDS.has(option.id)) {
       return unlocks.has(option.id);
     }
-    if (option.gate === "bp-l10") {
+    if (option.gate === "bp-l10" || option.gate === "bp-l10-legacy") {
       return unlocks.has(option.id);
     }
     if (option.gate === "bp-hw2") {

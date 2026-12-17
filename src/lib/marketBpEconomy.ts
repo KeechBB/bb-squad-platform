@@ -10,7 +10,7 @@
 import { prisma } from "@/lib/prisma";
 
 /** Сезоны от старого к новому. Последний = текущий. */
-export const BP_MARKET_SEASONS = ["classic", "hw2"] as const;
+export const BP_MARKET_SEASONS = ["classic", "hw2", "ny3"] as const;
 
 export type BpMarketSeasonId = (typeof BP_MARKET_SEASONS)[number];
 
@@ -25,11 +25,13 @@ export const BP_ITEM_SEASON: Readonly<Record<string, BpMarketSeasonId>> = {
   "bp-l15-keech": "classic",
   "bp-l5-gold": "classic",
   "bp-l10-aurum-clean": "classic",
-  // Halloween BP S2 (текущий)
+  // Halloween BP S2
   "hw2-knife-hook": "hw2",
   "hw2-ak-pumpkin": "hw2",
   "hw2-night-harvest": "hw2",
   "hw2-violet-gothic": "hw2",
+  // NY3 · текущий
+  "bb-lime-mint": "ny3",
 };
 
 export function isBpMarketItem(itemId: string): boolean {
