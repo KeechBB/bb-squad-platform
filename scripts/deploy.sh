@@ -122,8 +122,24 @@ if [[ -d storage/tournament-teams ]]; then
   cp -a storage/tournament-teams /tmp/bb-tournament-teams.bak
   echo "==> preserve storage/tournament-teams"
 fi
-# CRITICAL: never stash-before-pull. Old deploy stashed SCP edits and never
-# popped them → "lost" BP L5 / calendar / RP / Predator CSS after every deploy.
+# Faction HQ: module levels + page layouts — runtime only, never in git.
+# NEVER git stash -u before deploy: that ate these dirs (17.12.2026).
+if [[ -d data/faction-base ]]; then
+  rm -rf /tmp/bb-faction-base.bak
+  cp -a data/faction-base /tmp/bb-faction-base.bak
+  echo "==> preserve data/faction-base"
+fi
+if [[ -d data/faction-layouts ]]; then
+  rm -rf /tmp/bb-faction-layouts.bak
+  cp -a data/faction-layouts /tmp/bb-faction-layouts.bak
+  echo "==> preserve data/faction-layouts"
+fi
+if [[ -f data/faction-level-daily.json ]]; then
+  cp -a data/faction-level-daily.json data/faction-level-daily.json.deploybak
+  echo "==> preserve data/faction-level-daily.json"
+fi
+# CRITICAL: never stash-before-pull (esp. never stash -u). Old deploy stashed SCP
+# edits / untracked runtime and never popped them → lost BP / faction HQ / RP.
 # Source of truth = GitHub ONLY. Every deploy hard-resets to origin/main.
 # Edit on PC → commit+push (scripts/deploy_from_pc.ps1) → then this script.
 # Local VPS edits in src/docs/scripts/public are discarded on purpose.
@@ -150,6 +166,22 @@ for f in "${PRESERVE_PUBLIC[@]}"; do
     fi
   fi
 done
+if [[ -d /tmp/bb-faction-base.bak ]]; then
+  mkdir -p data/faction-base
+  rsync -a /tmp/bb-faction-base.bak/ data/faction-base/
+  echo "==> restored data/faction-base"
+  rm -rf /tmp/bb-faction-base.bak
+fi
+if [[ -d /tmp/bb-faction-layouts.bak ]]; then
+  mkdir -p data/faction-layouts
+  rsync -a /tmp/bb-faction-layouts.bak/ data/faction-layouts/
+  echo "==> restored data/faction-layouts"
+  rm -rf /tmp/bb-faction-layouts.bak
+fi
+if [[ -f data/faction-level-daily.json.deploybak ]]; then
+  mv -f data/faction-level-daily.json.deploybak data/faction-level-daily.json
+  echo "==> restored data/faction-level-daily.json"
+fi
 # Battle Pass: git tracks an empty stub. If restore still left a stub, rebuild from ledger.
 # Also: if live file is still Halloween S2 (hw2) while Season 3 is active — force migrate.
 BP_LIVE="data/public/battle-pass.json"
