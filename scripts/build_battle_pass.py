@@ -475,6 +475,8 @@ def ensure_cutover(state: dict, ledger: dict) -> dict:
     ):
         archive_s2_if_needed(state)
         print(f"BP: migrating season {sid!r} → {SEASON_ID}", flush=True)
+        # save_state refuses scored shrink unless FORCE — season rollover needs it.
+        os.environ["BP_FORCE_WIPE"] = "1"
         state = {
             "seasonId": SEASON_ID,
             "enabled": True,
@@ -1665,8 +1667,9 @@ def collect_train_bp_blocks(
             "id": mid,
             "map": layer,
             "date": (start.astimezone(MSK)).strftime("%Y-%m-%d"),
-            "start": start.replace(tzinfo=None) if start.tzinfo else start,
-            "end": end.replace(tzinfo=None) if end.tzinfo else end,
+            # Keep tz-aware — process_match compares with aware log stamps.
+            "start": start,
+            "end": end,
             "log": log_path.name,
             "logPath": log_path,
             "serverKey": sk,

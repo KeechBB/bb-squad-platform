@@ -100,6 +100,7 @@ PRESERVE_PUBLIC=(
   # Live BP progress — git stub is empty; never wipe with reset/pull.
   "data/public/battle-pass.json"
   "data/public/battle-pass-s1.json"
+  "data/public/battle-pass-s2.json"
   # Replay card list — git has an old 3-track stub; live Mutaha/Narva nights stay on disk.
   "data/replays/index.json"
 )
@@ -150,16 +151,40 @@ for f in "${PRESERVE_PUBLIC[@]}"; do
   fi
 done
 # Battle Pass: git tracks an empty stub. If restore still left a stub, rebuild from ledger.
+# Also: if live file is still Halloween S2 (hw2) while Season 3 is active — force migrate.
 BP_LIVE="data/public/battle-pass.json"
 if [[ -f "$BP_LIVE" ]]; then
-  BP_SIZE=$(stat -c%s "$BP_LIVE" 2>/dev/null || echo 0)
-  BP_CUT=$(python3 -c "import json; d=json.load(open('$BP_LIVE',encoding='utf-8')); print(d.get('cutoverAfterMatchId') or '')" 2>/dev/null || true)
-  BP_SCORED=$(python3 -c "import json; d=json.load(open('$BP_LIVE',encoding='utf-8')); print(len(d.get('scoredMatchIds') or []))" 2>/dev/null || echo 0)
-  if [[ "$BP_SIZE" -lt 1000 ]] || [[ -z "$BP_CUT" ]] || [[ "${BP_SCORED:-0}" -eq 0 ]]; then
+  BP_META=$(python3 - <<'PY' 2>/dev/null || true
+import json
+from datetime import datetime, timedelta, timezone
+p = "data/public/battle-pass.json"
+d = json.load(open(p, encoding="utf-8"))
+MSK = timezone(timedelta(hours=3))
+S3_START = datetime(2026, 12, 14, 17, 55, 0, tzinfo=MSK)
+sid = str(d.get("seasonId") or "")
+scored = len(d.get("scoredMatchIds") or [])
+cut = str(d.get("cutoverAfterMatchId") or "")
+size = __import__("os").path.getsize(p)
+need = (size < 1000) or (not cut) or (scored == 0)
+# Stale S2 live file after NY3 start → must wipe+rebuild (heal alone refuses shrink).
+stale_s2 = sid.startswith("hw2") and datetime.now(MSK) >= S3_START
+print(f"{size}|{cut}|{scored}|{sid}|{int(need)}|{int(stale_s2)}")
+PY
+)
+  BP_SIZE=$(echo "$BP_META" | cut -d'|' -f1)
+  BP_CUT=$(echo "$BP_META" | cut -d'|' -f2)
+  BP_SCORED=$(echo "$BP_META" | cut -d'|' -f3)
+  BP_SID=$(echo "$BP_META" | cut -d'|' -f4)
+  BP_NEED=$(echo "$BP_META" | cut -d'|' -f5)
+  BP_STALE=$(echo "$BP_META" | cut -d'|' -f6)
+  if [[ "${BP_STALE:-0}" == "1" ]]; then
+    echo "==> BP stale season ${BP_SID} (Halloween) while S3 active — FORCE migrate from ledger"
+    (cd scripts && BP_FORCE_WIPE=1 /usr/bin/python3 build_battle_pass.py --rebuild-from-ledger) || echo "==> WARN BP S3 migrate failed" >&2
+  elif [[ "${BP_NEED:-1}" == "1" ]]; then
     echo "==> BP stub/empty detected (size=$BP_SIZE cut=${BP_CUT:-none} scored=${BP_SCORED:-0}) — rebuild from ledger"
     (cd scripts && /usr/bin/python3 build_battle_pass.py --rebuild-from-ledger) || echo "==> WARN BP rebuild failed" >&2
   else
-    echo "==> BP ok size=$BP_SIZE cut=$BP_CUT scored=$BP_SCORED"
+    echo "==> BP ok size=$BP_SIZE cut=$BP_CUT scored=$BP_SCORED season=$BP_SID"
   fi
 fi
 if [[ -d /tmp/bb-replay-maps.bak ]]; then
