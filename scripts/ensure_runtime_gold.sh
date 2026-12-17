@@ -124,6 +124,13 @@ for f in training-index.json tiers.json index.json \
     echo "  restored data/$f"
   fi
 done
+# nick-patches: канон — platform data/public (из БД). Gold/rsync не должны
+# оставлять в kv-cache вчерашний снимок без новых стилей ника.
+if [[ -s "$ROOT/data/public/nick-patches.json" ]]; then
+  mkdir -p "$CACHE/data"
+  cp -a "$ROOT/data/public/nick-patches.json" "$CACHE/data/nick-patches.json"
+  echo "  synced nick-patches.json from data/public → kv-cache"
+fi
 # tier-board often only on KV mirror (autofit), not in gold — keep board alive
 if [[ ! -s "$CACHE/data/tier-board.json" && -f /var/www/blackberry-kv/data/tier-board.json ]]; then
   mkdir -p "$CACHE/data"
