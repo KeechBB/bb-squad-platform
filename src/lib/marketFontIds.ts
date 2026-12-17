@@ -1,8 +1,11 @@
 /**
  * Стили ника в каталоге торговой площадки (зарабатываемые шрифты).
  */
+/**
+ * Каталог площадки / дроп кейсов.
+ * bb-lime-mint (Салатовый) — только награда BP L10, не в маркете и не в кейсах.
+ */
 export const MARKET_FONT_ORDER = [
-  "bb-lime-mint",
   "bp-l10-aurum-clean",
   "hw2-violet-gothic",
 ] as const;

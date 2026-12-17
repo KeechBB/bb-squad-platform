@@ -12,20 +12,17 @@ import { PATCH_SELL_OF_BUY_BBC } from "@/lib/bbCoinPatchPrices";
 export { MARKET_FONT_ORDER } from "@/lib/marketFontIds";
 
 export const FONT_MARKET_TITLE: Record<MarketFontId, string> = {
-  "bb-lime-mint": "Салатовый",
   "bp-l10-aurum-clean": "Aurum Clean",
   "hw2-violet-gothic": "Алая жатва",
 };
 
 export const FONT_MARKET_SOURCE: Record<MarketFontId, string> = {
-  "bb-lime-mint": "Battle Pass · L10",
   "bp-l10-aurum-clean": "Battle Pass · L10 (S1)",
   "hw2-violet-gothic": "Halloween BP S2 · L15",
 };
 
 /** Цены купить (BBC уже ×10, 2026-12-14). */
 export const FONT_BUY_PRICES_BBC: Record<MarketFontId, number> = {
-  "bb-lime-mint": 30_000,
   "bp-l10-aurum-clean": 30_000,
   "hw2-violet-gothic": 25_000,
 };

@@ -30,8 +30,7 @@ export const BP_ITEM_SEASON: Readonly<Record<string, BpMarketSeasonId>> = {
   "hw2-ak-pumpkin": "hw2",
   "hw2-night-harvest": "hw2",
   "hw2-violet-gothic": "hw2",
-  // NY3 · текущий
-  "bb-lime-mint": "ny3",
+  // NY3 · bb-lime-mint только BP L10, не в маркете
 };
 
 export function isBpMarketItem(itemId: string): boolean {
