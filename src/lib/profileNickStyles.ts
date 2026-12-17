@@ -18,6 +18,13 @@ export const PROFILE_NICK_STYLE_OPTIONS = [
     cssClass: "is-halloween-gothic",
     gate: "bp-hw2" as const,
   },
+  {
+    id: "bb-lime-mint",
+    label: "Салатовый",
+    tip: "Металлический салатовый ник · тест Keech",
+    cssClass: "is-metallic-lime",
+    gate: "creator" as const,
+  },
 ] as const;
 
 export type ProfileNickStyleId =
@@ -35,6 +42,9 @@ export const BP_L10_NICK_STYLE_ID =
 
 export const HW2_NICK_STYLE_ID =
   "hw2-violet-gothic" as const satisfies ProfileNickStyleId;
+
+export const BB_LIME_NICK_STYLE_ID =
+  "bb-lime-mint" as const satisfies ProfileNickStyleId;
 
 const BY_ID = new Map(
   PROFILE_NICK_STYLE_OPTIONS.map((option) => [option.id, option] as const)

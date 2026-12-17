@@ -2279,6 +2279,66 @@ body:has(.vip-access-page) .site-footer {
   .public-rating-nick-label.is-halloween-gothic {
   filter: brightness(1.15) saturate(1.08);
 }
+.public-rating-nick-label.is-metallic-lime {
+  position: relative;
+  display: inline-block;
+  color: transparent;
+  background:
+    linear-gradient(
+      180deg,
+      #f3ffe8 0%,
+      #b8f06a 32%,
+      #4a9a12 57%,
+      #9ae635 78%,
+      #eaffc8 100%
+    );
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  -webkit-text-stroke: 0.22px rgba(40, 90, 8, 0.9);
+  font-family: var(--font-display), Oxanium, Manrope, sans-serif;
+  font-size: 1rem;
+  font-weight: 800;
+  letter-spacing: 0.018em;
+  line-height: 1.05;
+  text-transform: none;
+  text-shadow: none;
+  transition: filter 0.16s ease;
+}
+.public-rating-nick-label.is-metallic-lime::before {
+  content: none;
+}
+.public-rating-nick-label.is-metallic-lime::after {
+  content: attr(data-text);
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  color: transparent;
+  background:
+    linear-gradient(
+      105deg,
+      transparent 22%,
+      rgba(240, 255, 220, 0.18) 39%,
+      rgba(255, 255, 250, 0.92) 48%,
+      rgba(180, 240, 100, 0.22) 57%,
+      transparent 72%
+    );
+  background-position: 145% 0;
+  background-size: 240% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  animation: aurum-clean-nick-shine 5.2s ease-in-out infinite;
+}
+.public-rating-nick-btn.has-custom-nick-style:hover
+  .public-rating-nick-label.is-metallic-lime,
+.public-rating-nick-btn.has-custom-nick-style:focus-visible
+  .public-rating-nick-label.is-metallic-lime {
+  filter: brightness(1.15) saturate(1.08);
+}
 .nick-patch-mark,
 .public-rating-bp-patch-test {
   display: inline-flex;
@@ -12591,6 +12651,58 @@ body:has(.home-page) {
       rgba(255, 235, 235, 0.18) 39%,
       rgba(255, 250, 250, 0.92) 48%,
       rgba(255, 120, 120, 0.22) 57%,
+      transparent 72%
+    );
+  background-position: 145% 0;
+  background-size: 240% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  font: inherit;
+  letter-spacing: inherit;
+  animation: aurum-clean-nick-shine 5.2s ease-in-out infinite;
+}
+
+.home-nick-label.is-metallic-lime {
+  position: relative;
+  display: inline-block;
+  color: transparent;
+  background:
+    linear-gradient(
+      180deg,
+      #f3ffe8 0%,
+      #b8f06a 32%,
+      #4a9a12 57%,
+      #9ae635 78%,
+      #eaffc8 100%
+    );
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  -webkit-text-stroke: 0.22px rgba(40, 90, 8, 0.9);
+  font-family: var(--font-display), Oxanium, Manrope, sans-serif;
+  font-weight: 800;
+  letter-spacing: 0.018em;
+  text-shadow: none;
+}
+
+.home-nick-label.is-metallic-lime::before {
+  content: none;
+}
+
+.home-nick-label.is-metallic-lime::after {
+  content: attr(data-text);
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  color: transparent;
+  background:
+    linear-gradient(
+      105deg,
+      transparent 22%,
+      rgba(240, 255, 220, 0.18) 39%,
+      rgba(255, 255, 250, 0.92) 48%,
+      rgba(180, 240, 100, 0.22) 57%,
       transparent 72%
     );
   background-position: 145% 0;
@@ -24791,7 +24903,11 @@ button.replay-cap-seat:disabled {
 .bp-s2-board .bp-board-nick.has-custom-nick-style:hover
   .public-rating-nick-label.is-metallic-gold,
 .bp-s2-board .bp-board-nick.has-custom-nick-style:focus-visible
-  .public-rating-nick-label.is-metallic-gold {
+  .public-rating-nick-label.is-metallic-gold,
+.bp-s2-board .bp-board-nick.has-custom-nick-style:hover
+  .public-rating-nick-label.is-metallic-lime,
+.bp-s2-board .bp-board-nick.has-custom-nick-style:focus-visible
+  .public-rating-nick-label.is-metallic-lime {
   filter: brightness(1.08);
 }
 .bp-s2-board .bp-board-nick-label {
