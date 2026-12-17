@@ -4032,10 +4032,32 @@ def game_versions() -> dict[str, Any]:
             "servers": [],
             "anyStale": False,
         }
+    # api.steamcmd.net often lags behind a real steamcmd pull. If every local
+    # build is already ahead of the API number, treat API as lag — not "outdated".
+    local_nums: list[int] = []
+    for bid in local.values():
+        try:
+            local_nums.append(int(str(bid)))
+        except ValueError:
+            pass
+    max_local = max(local_nums) if local_nums else 0
+    steam_num = 0
+    try:
+        steam_num = int(steam_bid) if steam_bid else 0
+    except ValueError:
+        steam_num = 0
+    api_lag = bool(steam_num and max_local and max_local > steam_num)
+    effective_steam = str(max_local) if api_lag else (steam_bid or None)
+
     servers = []
     for k in KEYS:
         bid = local.get(k) or ""
-        stale = bool(steam_bid and bid and bid != steam_bid)
+        stale = False
+        if effective_steam and bid:
+            try:
+                stale = int(bid) < int(effective_steam)
+            except ValueError:
+                stale = bid != effective_steam
         unknown = not bid
         servers.append(
             {
@@ -4049,7 +4071,9 @@ def game_versions() -> dict[str, Any]:
         "ok": True,
         "appId": SQUAD_DS_APP_ID,
         "appName": "Squad Dedicated Server",
-        "steamBuildId": steam_bid or None,
+        "steamBuildId": effective_steam,
+        "steamApiBuildId": steam_bid or None,
+        "steamApiLag": api_lag,
         "steamTimeUpdated": remote.get("timeUpdated"),
         "steamError": remote.get("error"),
         "servers": servers,
