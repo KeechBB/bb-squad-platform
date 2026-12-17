@@ -16,12 +16,23 @@ import {
   ensureBpL5ProfileBg,
   ensureBpL15NickPatch,
 } from "@/lib/profileBgUnlocks";
-import { writeNickPatchesCache } from "@/lib/nickPatchesCache";
+import { upsertNickPatchesCacheUser } from "@/lib/nickPatchesCache";
 import { buildPlayerMedalInventory } from "@/lib/profileMedals";
 import { normalizeMedalShelfIds } from "@/lib/profileMedalsShared";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+function sameIdList(a: unknown, b: unknown): boolean {
+  const left = Array.isArray(a)
+    ? a.map((x) => String(x || "").trim()).filter(Boolean)
+    : [];
+  const right = Array.isArray(b)
+    ? b.map((x) => String(x || "").trim()).filter(Boolean)
+    : [];
+  if (left.length !== right.length) return false;
+  return left.every((id, i) => id === right[i]);
+}
 
 export async function PATCH(req: Request) {
   const session = await getServerSession(authOptions);
@@ -75,49 +86,64 @@ export async function PATCH(req: Request) {
 
   let nextMedalShelfIds: string[] | undefined;
   if (body.medalShelfIds !== undefined) {
-    const inventory = current.nick
-      ? await buildPlayerMedalInventory(current.nick).catch(() => [])
-      : [];
-    nextMedalShelfIds = normalizeMedalShelfIds(
-      body.medalShelfIds,
-      new Set(inventory.map((m) => m.id))
-    );
+    if (sameIdList(body.medalShelfIds, current.medalShelfIds)) {
+      nextMedalShelfIds = Array.isArray(current.medalShelfIds)
+        ? current.medalShelfIds
+        : [];
+    } else {
+      const inventory = current.nick
+        ? await buildPlayerMedalInventory(current.nick).catch(() => [])
+        : [];
+      nextMedalShelfIds = normalizeMedalShelfIds(
+        body.medalShelfIds,
+        new Set(inventory.map((m) => m.id))
+      );
+    }
   }
 
-  const bgUnlocks = await ensureBpL5ProfileBg(current);
-  if (
-    !canUseProfileBg(bg, {
-      steamId: session.user.steamId,
-      unlocks: bgUnlocks,
-    })
-  ) {
+  const unlockCtx = { steamId: session.user.steamId };
+  let bgUnlocks = current.unlockedProfileBgs || [];
+  if (!canUseProfileBg(bg, { ...unlockCtx, unlocks: bgUnlocks })) {
+    bgUnlocks = await ensureBpL5ProfileBg(current);
+  }
+  if (!canUseProfileBg(bg, { ...unlockCtx, unlocks: bgUnlocks })) {
     return NextResponse.json({ error: "locked" }, { status: 403 });
   }
 
-  const { syncUnlocksFromStock } = await import("@/lib/nickPatchStock");
-  const syncedPatches = await syncUnlocksFromStock(current.id);
-  const patchUnlocks = await ensureBpL15NickPatch({
-    ...current,
-    unlockedNickPatches: syncedPatches,
-  });
   const nextPatch =
     nickPatch === undefined
       ? normalizeProfilePatch(current.nickPatch)
       : nickPatch;
+  let patchUnlocks = current.unlockedNickPatches || [];
   if (
-    !canUseProfilePatch(nextPatch, {
-      steamId: session.user.steamId,
-      unlocks: patchUnlocks,
-    })
+    !canUseProfilePatch(nextPatch, { ...unlockCtx, unlocks: patchUnlocks })
+  ) {
+    const { syncUnlocksFromStock } = await import("@/lib/nickPatchStock");
+    const syncedPatches = await syncUnlocksFromStock(current.id);
+    patchUnlocks = await ensureBpL15NickPatch({
+      ...current,
+      unlockedNickPatches: syncedPatches,
+    });
+  }
+  if (
+    !canUseProfilePatch(nextPatch, { ...unlockCtx, unlocks: patchUnlocks })
   ) {
     return NextResponse.json({ error: "locked" }, { status: 403 });
   }
 
-  const nickStyleUnlocks = await ensureBpL10NickStyle(current);
   const nextNickStyle =
     nickStyle === undefined
       ? normalizeProfileNickStyle(current.nickStyle)
       : nickStyle;
+  let nickStyleUnlocks = current.unlockedNickStyles || [];
+  if (
+    !canUseProfileNickStyle(nextNickStyle, {
+      unlocks: nickStyleUnlocks,
+      steamId: session.user.steamId,
+    })
+  ) {
+    nickStyleUnlocks = await ensureBpL10NickStyle(current);
+  }
   if (
     !canUseProfileNickStyle(nextNickStyle, {
       unlocks: nickStyleUnlocks,
@@ -138,6 +164,8 @@ export async function PATCH(req: Request) {
         : {}),
     },
     select: {
+      nick: true,
+      steamId: true,
       profileBg: true,
       nickPatch: true,
       nickStyle: true,
@@ -145,11 +173,20 @@ export async function PATCH(req: Request) {
     },
   });
 
-  // Синхронно: рейтинги КВ/ТМ читают nick-patches.json; паблик — live overlay из БД.
-  try {
-    await writeNickPatchesCache();
-  } catch (e) {
-    console.warn("[profile/bg] writeNickPatchesCache failed", e);
+  const patchOrStyleChanged =
+    (nickPatch !== undefined && nextPatch !== normalizeProfilePatch(current.nickPatch)) ||
+    (nickStyle !== undefined &&
+      nextNickStyle !== normalizeProfileNickStyle(current.nickStyle));
+  if (patchOrStyleChanged) {
+    // Не блокируем ответ полной пересборкой всех юзеров.
+    void upsertNickPatchesCacheUser({
+      nick: me.nick,
+      steamId: me.steamId,
+      nickPatch: me.nickPatch,
+      nickStyle: me.nickStyle,
+    }).catch((e) => {
+      console.warn("[profile/bg] upsertNickPatchesCacheUser failed", e);
+    });
   }
 
   return NextResponse.json({

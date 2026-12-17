@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { startTransition, useEffect, useId, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   normalizeProfileBg,
@@ -69,6 +69,10 @@ export function ProfileBgPicker({
   const inventory = (Array.isArray(medalInventory) ? medalInventory : []).filter(
     isProfileShelfAward
   );
+  const ownedIds = useMemo(
+    () => new Set(inventory.map((m) => m.id)),
+    [inventory]
+  );
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<Tab>("awards");
   const [pick, setPick] = useState<ProfileBgId | null>(value);
@@ -76,8 +80,7 @@ export function ProfileBgPicker({
   const [nickStylePick, setNickStylePick] =
     useState<ProfileNickStyleId | null>(nickStyleValue);
   function padShelf(ids: unknown): string[] {
-    const owned = new Set(inventory.map((m) => m.id));
-    const n = normalizeMedalShelfIds(ids, owned);
+    const n = normalizeMedalShelfIds(ids, ownedIds);
     return Array.from(
       { length: MEDAL_SHELF_SLOTS },
       (_, i) => n[i] || ""
@@ -133,32 +136,35 @@ export function ProfileBgPicker({
   }
 
   function placeMedal(id: string) {
-    setShelfPick((prev) => {
-      const owned = new Set(inventory.map((m) => m.id));
-      if (!owned.has(id)) return prev;
-      const next = Array.from(
-        { length: MEDAL_SHELF_SLOTS },
-        (_, i) => prev[i] || ""
-      );
-      for (let i = 0; i < next.length; i++) {
-        if (next[i] === id) next[i] = "";
-      }
-      const i = Math.min(Math.max(0, activeSlot), MEDAL_SHELF_SLOTS - 1);
-      next[i] = id;
-      return next;
+    if (!ownedIds.has(id)) return;
+    startTransition(() => {
+      setShelfPick((prev) => {
+        const next = Array.from(
+          { length: MEDAL_SHELF_SLOTS },
+          (_, i) => prev[i] || ""
+        );
+        for (let i = 0; i < next.length; i++) {
+          if (next[i] === id) next[i] = "";
+        }
+        const i = Math.min(Math.max(0, activeSlot), MEDAL_SHELF_SLOTS - 1);
+        next[i] = id;
+        return next;
+      });
     });
   }
 
   function clearSlot(i: number) {
-    setShelfPick((prev) => {
-      const next = Array.from(
-        { length: MEDAL_SHELF_SLOTS },
-        (_, j) => prev[j] || ""
-      );
-      if (i >= 0 && i < next.length) next[i] = "";
-      return next;
+    startTransition(() => {
+      setShelfPick((prev) => {
+        const next = Array.from(
+          { length: MEDAL_SHELF_SLOTS },
+          (_, j) => prev[j] || ""
+        );
+        if (i >= 0 && i < next.length) next[i] = "";
+        return next;
+      });
+      setActiveSlot(i);
     });
-    setActiveSlot(i);
   }
 
   function close() {
@@ -168,13 +174,22 @@ export function ProfileBgPicker({
   }
 
   function select(bg: ProfileBgId | null) {
-    setPick(bg);
-    onPreview(bg);
+    startTransition(() => {
+      setPick(bg);
+      onPreview(bg);
+    });
   }
 
   async function confirm() {
     setSaving(true);
     setError("");
+    const localShelf = shelfPick.filter(Boolean);
+    // Оптимистично закрываем модалку — не ждём тяжёлый PATCH.
+    onSaved(pick);
+    onPatchSaved?.(patchPick);
+    onNickStyleSaved?.(nickStylePick);
+    onMedalShelfSaved?.(localShelf);
+    setOpen(false);
     try {
       const res = await fetch("/api/profile/bg", {
         method: "PATCH",
@@ -183,7 +198,7 @@ export function ProfileBgPicker({
           bg: pick,
           nickPatch: patchPick,
           nickStyle: nickStylePick,
-          medalShelfIds: shelfPick.filter(Boolean),
+          medalShelfIds: localShelf,
         }),
       });
       const data = (await res.json().catch(() => null)) as {
@@ -194,6 +209,14 @@ export function ProfileBgPicker({
         error?: string;
       } | null;
       if (!res.ok) {
+        onSaved(value);
+        onPatchSaved?.(patchValue);
+        onNickStyleSaved?.(nickStyleValue);
+        onMedalShelfSaved?.(
+          padShelf(medalShelfIds).filter(Boolean)
+        );
+        onPreview(value);
+        setOpen(true);
         setError(
           data?.error === "locked"
             ? "Эта опция ещё закрыта"
@@ -204,15 +227,20 @@ export function ProfileBgPicker({
       const nextBg = normalizeProfileBg(data?.bg);
       const nextPatch = normalizeProfilePatch(data?.nickPatch);
       const nextNickStyle = normalizeProfileNickStyle(data?.nickStyle);
-      const nextShelf = padShelf(data?.medalShelfIds ?? shelfPick).filter(
+      const nextShelf = padShelf(data?.medalShelfIds ?? localShelf).filter(
         Boolean
       );
       onSaved(nextBg);
       onPatchSaved?.(nextPatch);
       onNickStyleSaved?.(nextNickStyle);
       onMedalShelfSaved?.(nextShelf);
-      setOpen(false);
     } catch {
+      onSaved(value);
+      onPatchSaved?.(patchValue);
+      onNickStyleSaved?.(nickStyleValue);
+      onMedalShelfSaved?.(padShelf(medalShelfIds).filter(Boolean));
+      onPreview(value);
+      setOpen(true);
       setError("Сеть или сервер недоступны");
     } finally {
       setSaving(false);
@@ -408,7 +436,7 @@ export function ProfileBgPicker({
                     className={`profile-bg-tile is-none${
                       patchPick == null ? " is-selected" : ""
                     }`}
-                    onClick={() => setPatchPick(null)}
+                    onClick={() => startTransition(() => setPatchPick(null))}
                   >
                     <span className="profile-bg-tile-label">Без нашивки</span>
                     <span className="profile-bg-tile-hint">скрыть</span>
@@ -451,7 +479,9 @@ export function ProfileBgPicker({
                             });
                           }}
                           onBlur={() => setPatchTip(null)}
-                          onClick={() => setPatchPick(opt.id)}
+                          onClick={() =>
+                            startTransition(() => setPatchPick(opt.id))
+                          }
                         >
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
@@ -482,7 +512,9 @@ export function ProfileBgPicker({
                     className={`profile-bg-tile profile-nick-style-tile is-none${
                       nickStylePick == null ? " is-selected" : ""
                     }`}
-                    onClick={() => setNickStylePick(null)}
+                    onClick={() =>
+                      startTransition(() => setNickStylePick(null))
+                    }
                   >
                     <span className="profile-bg-tile-label">Обычный ник</span>
                     <span className="profile-bg-tile-hint">без оформления</span>
@@ -506,7 +538,9 @@ export function ProfileBgPicker({
                           }`}
                           data-nick-style={option.id}
                           title={option.tip}
-                          onClick={() => setNickStylePick(option.id)}
+                          onClick={() =>
+                            startTransition(() => setNickStylePick(option.id))
+                          }
                         >
                           <span
                             className={`public-rating-nick-label profile-nick-style-sample${

@@ -1301,6 +1301,8 @@ body.has-profile-bg .shell:has(.profile-page) {
 .profile-award-inventory {
   max-height: min(42vh, 320px);
   overflow: auto;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 320px;
 }
 .profile-award-tile {
   display: flex;
@@ -1314,6 +1316,9 @@ body.has-profile-bg .shell:has(.profile-page) {
   background-image: none;
   background-color: rgba(18, 12, 28, 0.9);
   background-size: auto;
+  contain: layout paint;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
 }
 .profile-award-tile-art {
   display: block;

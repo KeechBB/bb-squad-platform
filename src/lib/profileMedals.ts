@@ -162,12 +162,31 @@ async function fruitStrikeAwardIds(userId: string): Promise<{
   }
 }
 
+const medalInventoryMemo = new Map<
+  string,
+  { at: number; items: ProfileMedalItem[] }
+>();
+const MEDAL_INVENTORY_TTL_MS = 45_000;
+
 /** Все награды, которые игрок открыл (инвентарь для кастомизации). */
 export async function buildPlayerMedalInventory(
   nick: string
 ): Promise<ProfileMedalItem[]> {
   const clean = String(nick || "").trim();
   if (!clean) return [];
+  const memoKey = clean.toLowerCase();
+  const hit = medalInventoryMemo.get(memoKey);
+  if (hit && Date.now() - hit.at < MEDAL_INVENTORY_TTL_MS) {
+    return hit.items;
+  }
+  const items = await buildPlayerMedalInventoryFresh(clean);
+  medalInventoryMemo.set(memoKey, { at: Date.now(), items });
+  return items;
+}
+
+async function buildPlayerMedalInventoryFresh(
+  clean: string
+): Promise<ProfileMedalItem[]> {
   const { collisionBySiteNick, resolveProfileAccountNick } = await import(
     "@/lib/nickCollisions"
   );
