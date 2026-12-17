@@ -173,20 +173,17 @@ export async function PATCH(req: Request) {
     },
   });
 
-  const patchOrStyleChanged =
-    (nickPatch !== undefined && nextPatch !== normalizeProfilePatch(current.nickPatch)) ||
-    (nickStyle !== undefined &&
-      nextNickStyle !== normalizeProfileNickStyle(current.nickStyle));
-  if (patchOrStyleChanged) {
-    // Не блокируем ответ полной пересборкой всех юзеров.
-    void upsertNickPatchesCacheUser({
+  // Всегда синхронизируем кэш (в т.ч. kv-cache) — иначе рейтинги КВ/ТМ/паблик
+  // остаются на старом nick-patches после gold restore / частичной записи.
+  try {
+    await upsertNickPatchesCacheUser({
       nick: me.nick,
       steamId: me.steamId,
       nickPatch: me.nickPatch,
       nickStyle: me.nickStyle,
-    }).catch((e) => {
-      console.warn("[profile/bg] upsertNickPatchesCacheUser failed", e);
     });
+  } catch (e) {
+    console.warn("[profile/bg] upsertNickPatchesCacheUser failed", e);
   }
 
   return NextResponse.json({
