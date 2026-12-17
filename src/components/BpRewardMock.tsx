@@ -104,14 +104,35 @@ function ProfileHeadMock({
   );
 }
 
-/** L10: пример салатового ника в строке рейтинга. */
+function nickStyleClassForReward(reward: BpReward): string {
+  if (
+    reward.id === "bb-lime-mint" ||
+    reward.id === "ny3-nick-lime" ||
+    /lime|салат/i.test(reward.name)
+  ) {
+    return "is-metallic-lime";
+  }
+  if (
+    reward.id === "hw2-nick" ||
+    reward.id === "hw2-violet-gothic" ||
+    /алая|scarlet|gothic/i.test(reward.name)
+  ) {
+    return "is-halloween-gothic";
+  }
+  return "is-metallic-gold";
+}
+
+/** L10: пример стиля ника в строке рейтинга. */
 function RatingNickMock({
   player,
+  reward,
   compact,
 }: {
   player: BpPreviewPlayer;
+  reward: BpReward;
   compact?: boolean;
 }) {
+  const styleClass = nickStyleClassForReward(reward);
   return (
     <div className={`bp-mock-rating${compact ? " is-compact" : ""}`}>
       {!compact ? (
@@ -123,7 +144,7 @@ function RatingNickMock({
         <span className="bp-mock-rating-rp">4091</span>
         <span className="bp-mock-rating-tag">BB</span>
         <span
-          className="public-rating-nick-label is-metallic-lime bp-mock-rating-nick"
+          className={`public-rating-nick-label ${styleClass} bp-mock-rating-nick`}
           data-text={player.nick}
         >
           {player.nick}
@@ -131,7 +152,7 @@ function RatingNickMock({
       </div>
       {!compact ? (
         <p className="bp-mock-rating-hint">
-          Награда L10 · «Салатовый» · в кастомизации и во всех рейтингах
+          Награда L10 · выбирается в кастомизации и видна во всех рейтингах
         </p>
       ) : null}
     </div>
@@ -237,23 +258,9 @@ export function BpRewardMock({
       className={`bp-mock kind-${kind}${compact ? " is-compact" : ""}`}
       aria-label={`Пример: ${reward.name}`}
     >
-      {kind === "nick" && reward.image ? (
-        <div className={`bp-mock-rating${compact ? " is-compact" : ""}`}>
-          {!compact ? (
-            <p className="bp-mock-rating-label">рейтинг паблика · ник</p>
-          ) : null}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={reward.image}
-            alt={reward.name}
-            style={{ width: "100%", height: "auto", display: "block", borderRadius: 8 }}
-          />
-          {!compact ? (
-            <p className="bp-mock-rating-hint">{reward.preview}</p>
-          ) : null}
-        </div>
-      ) : kind === "nick" ? (
-        <RatingNickMock player={player} compact={compact} />
+      {kind === "nick" ? (
+        // Живой пример ника (салатовый / алый / золотой), не hero-арт сезона
+        <RatingNickMock player={player} reward={reward} compact={compact} />
       ) : kind === "customize" ? (
         <RatingPatchMock player={player} reward={reward} compact={compact} />
       ) : kind === "medal" ? (

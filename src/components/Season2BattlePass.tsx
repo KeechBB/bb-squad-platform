@@ -20,6 +20,7 @@ import {
 } from "@/lib/battlePassSeason3";
 import { buildS3LevelFaq } from "@/lib/battlePassSeason3Faq";
 import { NickPatchMark } from "@/components/NickPatchMark";
+import { BpRewardMock } from "@/components/BpRewardMock";
 import {
   normalizeProfileNickStyle,
   profileNickStyleCssClass,
@@ -559,24 +560,37 @@ export function Season2BattlePass({
                   </span>
                   {sideReward.preview || sideReward.hover}
                 </p>
-                <div
-                  className={`bp-s2-side-preview-art${
-                    sideReward.kind === "bg" ? " is-bg" : ""
-                  }${
-                    sideReward.id === "hw2-trophy" ||
-                    sideReward.id === "ny3-trophy-tree"
-                      ? " is-relic"
-                      : ""
-                  }${
-                    sideReward.id === "hw2-knife" ||
-                    sideReward.id === "hw2-gun"
-                      ? " is-blood-knife"
-                      : ""
-                  }`}
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={fullImage(sideReward)} alt="" />
-                </div>
+                {sideReward.kind === "nick" ? (
+                  <div className="bp-s2-side-preview-art is-nick-mock">
+                    <BpRewardMock
+                      reward={sideReward}
+                      player={{
+                        nick: selfNick || "Keech",
+                        name: selfName || "",
+                        avatarUrl: selfAvatarUrl,
+                      }}
+                    />
+                  </div>
+                ) : (
+                  <div
+                    className={`bp-s2-side-preview-art${
+                      sideReward.kind === "bg" ? " is-bg" : ""
+                    }${
+                      sideReward.id === "hw2-trophy" ||
+                      sideReward.id === "ny3-trophy-tree"
+                        ? " is-relic"
+                        : ""
+                    }${
+                      sideReward.id === "hw2-knife" ||
+                      sideReward.id === "hw2-gun"
+                        ? " is-blood-knife"
+                        : ""
+                    }`}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={fullImage(sideReward)} alt="" />
+                  </div>
+                )}
               </div>
             ) : showSideIdle ? (
               // eslint-disable-next-line @next/next/no-img-element
