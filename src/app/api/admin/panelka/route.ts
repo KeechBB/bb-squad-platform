@@ -51,7 +51,7 @@ const SQUAD_ID_RE = /^\d{1,3}$/;
 
 const STEAM_RE = /^7656\d{13}$/;
 const DURATION_RE = /^(0|\d+[mhd])$/i;
-const FACTION_RE = /^(WPMC|TLF|USMC|GFI|USA|RGF|CRF|VDV|CAF|MEI|BAF|IMF|ADF|PLA)$/;
+const FACTION_RE = /^(WPMC|TLF|USMC|GFI|USA|RGF|CRF|VDV|CAF|MEI|BAF|IMF|ADF|PLA|AFU)$/;
 const DECK_RE = /^(AirAssault|Armored|LightInfantry|Mechanized|Motorized|Support)$/;
 
 function cleanReason(raw: unknown, limit = 120): string {

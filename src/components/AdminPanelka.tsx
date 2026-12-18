@@ -54,6 +54,7 @@ const FACTIONS = [
   { id: "IMF", label: "Сербы" },
   { id: "ADF", label: "Австралия" },
   { id: "PLA", label: "Китай" },
+  { id: "AFU", label: "Украина" },
 ] as const;
 const DECKS = [
   "AirAssault",

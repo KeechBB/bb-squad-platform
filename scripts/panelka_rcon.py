@@ -57,6 +57,7 @@ FACTIONS = {
     "IMF": "Сербы",
     "ADF": "Австралия",
     "PLA": "Китай",
+    "AFU": "Украина",
 }
 DECKS = (
     "AirAssault",
