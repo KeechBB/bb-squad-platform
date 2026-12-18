@@ -1,4 +1,13 @@
 /* Navy rebrand of the live server panel. Scoped so the legacy panel stays intact. */
+body:has(.panelka-page) .site-top,
+body:has(.panelka-page) .site-footer,
+body:has(.panelka-page) .cookie-banner {
+  display: none;
+}
+body:has(.panelka-page) .shell {
+  max-width: none;
+  padding: 0;
+}
 .pn {
   --bg: #090f20;
   --surface: #101d34;
@@ -74,25 +83,36 @@
 }
 .pn button.pn-danger { border-color: #8a3e4c; color: #ffb4b8; }
 .pn-crest {
-  width: 84px;
-  height: 84px;
+  width: 110px;
+  height: 74px;
   display: grid;
   place-items: center;
 }
-.pn-crest img { width: 84px; height: 84px; object-fit: contain; }
+.pn-crest img { width: 110px; height: 110px; object-fit: contain; margin-top: 18px; }
 .pn-main {
   width: min(1380px, calc(100% - 24px));
   margin: 14px auto 0;
   position: relative;
   z-index: 1;
 }
-.pn-tools {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
+.pn-roster-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 168px minmax(280px, 1fr);
+  gap: 8px;
   align-items: end;
-  justify-content: space-between;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
+}
+.pn-tools {
+  display: grid;
+  gap: 8px;
+  align-content: end;
+  min-width: 0;
+}
+.pn-tools input[type="search"] { width: min(280px, 100%); }
+.pn-mascot-slot {
+  position: relative;
+  height: 0;
+  pointer-events: none;
 }
 .pn h2 { margin: 0; font-size: 22px; font-weight: 650; }
 .pn-muted { color: var(--muted); font-size: 13px; }
@@ -123,12 +143,13 @@
 .pn .panelka-mod-card a { color: #87d0f5; }
 .pn-maps {
   display: grid;
-  grid-template-columns: repeat(2, minmax(112px, 160px));
+  grid-template-columns: 1.4fr 0.8fr;
   gap: 8px;
+  min-height: 108px;
 }
 .pn-map {
   position: relative;
-  aspect-ratio: 1;
+  min-height: 108px;
   border: 0;
   border-radius: 8px;
   overflow: hidden;
@@ -137,6 +158,7 @@
   text-align: left;
   padding: 8px;
   cursor: pointer;
+  box-shadow: inset 0 0 0 1px #6188b63b;
 }
 .pn-map img {
   position: absolute;
@@ -146,12 +168,14 @@
   object-fit: cover;
   opacity: 0.72;
 }
-.pn-map span, .pn-map b { position: relative; z-index: 1; display: block; text-shadow: 0 1px 4px #000; }
+.pn-map span, .pn-map b, .pn-map small { position: relative; z-index: 1; display: block; text-shadow: 0 1px 4px #000; }
+.pn-map small { color: #d5e4f5; font-size: 12px; }
 .pn-mascot {
   position: absolute;
-  right: 8px;
-  top: 8px;
-  width: min(180px, 28vw);
+  left: 50%;
+  bottom: -8px;
+  transform: translateX(-50%);
+  width: 156px;
   pointer-events: none;
   z-index: 2;
   filter: drop-shadow(0 8px 16px #0008);
@@ -170,28 +194,74 @@
   min-width: 0;
 }
 .pn-team header {
-  min-height: 92px;
-  padding: 12px;
-  background: #18334f center/cover;
+  min-height: 188px;
+  padding: 16px 15px;
+  display: flex;
+  align-items: flex-end;
+  background: linear-gradient(108deg, #14283f 0%, #172b43 49%, #0e1828 100%);
   position: relative;
+  overflow: hidden;
+  isolation: isolate;
 }
-.pn-team.is-red header { background-color: #422938; }
+.pn-team.is-red header {
+  background: linear-gradient(108deg, #311d2a 0%, #35222c 49%, #201923 100%);
+}
+.pn-faction-art {
+  position: absolute;
+  z-index: 0;
+  inset: 0 0 0 auto;
+  width: 77%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+  mask-image: linear-gradient(90deg, transparent, #000 32%);
+}
 .pn-team header::after {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, #0a1424cc, transparent 70%);
+  z-index: 1;
+  background: linear-gradient(0deg, #0a111dcf 0%, #0b14274d 52%, transparent 100%);
 }
-.pn-team header > * { position: relative; z-index: 1; }
-.pn-squad { padding: 6px 8px 8px; border-top: 1px solid #293e59; }
+.pn-team-heading { position: relative; z-index: 2; }
+.pn-team-heading h3 {
+  margin: 0;
+  color: #fff;
+  font-size: clamp(1.45rem, 2.55vw, 2.05rem);
+  font-weight: 800;
+  letter-spacing: 0.055em;
+  line-height: 1.05;
+}
+.pn-team-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 7px;
+  color: #f2f3f5;
+  font-size: 13px;
+}
+.pn-squad { padding: 0 0 4px; }
 .pn-squad-head {
   display: flex;
   gap: 8px;
   align-items: center;
   justify-content: space-between;
+  min-height: 38px;
+  padding: 0 10px;
   font-size: 13px;
   font-weight: 700;
+  background: linear-gradient(90deg, #176cac99 0%, transparent 50%, #176cac99 100%);
+  border-block: 1px solid #2e425c;
 }
+.pn-team.is-red .pn-squad-head {
+  background: linear-gradient(90deg, #873c546b 0%, transparent 50%, #873c546b 100%);
+  border-block-color: #3e3447;
+}
+.pn-squad.is-loose .pn-squad-head {
+  background: #20304448;
+}
+.pn-squad-tools { display: flex; gap: 6px; align-items: center; }
+.pn-squad-tools .pn-btn { padding: 3px 7px; font-size: 12px; }
 .pn-player {
   width: 100%;
   display: flex;
@@ -202,10 +272,12 @@
   border: 0;
   border-top: 1px solid #24384f;
   color: #dedede;
-  padding: 6px 2px;
+  padding: 5px 10px;
   cursor: pointer;
   text-align: left;
 }
+.pn-player > span:first-child { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.pn-role-label { color: #b4c6de; font-size: 13px; white-space: nowrap; }
 .pn-player.is-admin .pn-nick { color: #ffb4b8; }
 .pn-player.is-mod .pn-nick { color: #9ad7ff; }
 .pn-player.is-camera .pn-nick { color: #c8b6ff; }
@@ -291,13 +363,17 @@
   .pn-teams, .pn-ops { grid-template-columns: 1fr; }
   .pn-chat-row { grid-template-columns: 1fr auto; }
   .pn-chat-row .pn-msg { grid-column: 1 / -1; }
-  .pn-mascot { width: 96px; opacity: 0.88; top: 4px; }
-  .pn-crest, .pn-crest img { width: 64px; height: 64px; }
+  .pn-roster-top { grid-template-columns: 88px minmax(0, 1fr); }
+  .pn-tools { grid-column: 1 / -1; }
+  .pn-mascot { width: 92px; }
+  .pn-crest { width: 72px; height: 64px; }
+  .pn-crest img { width: 72px; height: 72px; margin-top: 8px; }
   .pn-maps { grid-template-columns: 1fr 1fr; width: 100%; }
   .pn-tools input[type="search"] { width: 100%; }
   .pn-squad-head { flex-wrap: wrap; }
   .pn-table { font-size: 13px; }
   .pn-player { align-items: flex-start; }
+  .pn-team header { min-height: 154px; }
 }
 @media (max-width: 520px) {
   .pn-maps { grid-template-columns: 1fr; }

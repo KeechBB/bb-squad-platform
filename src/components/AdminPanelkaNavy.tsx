@@ -10,6 +10,7 @@ import type {
   PanelkaServer,
   PanelkaUpdateProgress,
 } from "@/lib/panelkaRcon";
+import unitFactions from "@/lib/panelkaUnitFactions.json";
 import "@/app/admin/panelka/panelka.css";
 import "@/app/admin/panelka/panelka-navy.css";
 
@@ -100,9 +101,28 @@ const ROLE_ICON: Record<string, string> = {
   leader: "lead-crewman",
 };
 
+const ROLE_BY_LABEL: Record<string, string> = {
+  сл: "lead-crewman",
+  стрелок: "recruit",
+  мед: "recruit",
+  рекрут: "recruit",
+  грена: "recruit",
+  лат: "scout",
+  хат: "scout",
+  маркс: "marksman",
+  пул: "machinegunner",
+  сапёр: "sapper",
+  сапер: "sapper",
+  рейд: "scout",
+  экипаж: "lead-crewman",
+  пилот: "pilot",
+};
+
 function roleSrc(role: string, leader: boolean) {
-  const key = role.toLowerCase().replace(/[^a-z]/g, "");
-  if (leader) return "/admin-panelka/role-icons/lead-crewman.png";
+  if (leader || role.trim().toUpperCase() === "СЛ") return "/admin-panelka/role-icons/lead-crewman.png";
+  const label = role.trim().toLowerCase();
+  if (ROLE_BY_LABEL[label]) return `/admin-panelka/role-icons/${ROLE_BY_LABEL[label]}.png`;
+  const key = label.replace(/[^a-z]/g, "");
   const hit = Object.keys(ROLE_ICON).find((k) => key.includes(k));
   return `/admin-panelka/role-icons/${hit ? ROLE_ICON[hit] : "recruit"}.png`;
 }
@@ -137,11 +157,39 @@ function mapArt(layerOrMap: string) {
   };
 }
 
-function factionArt(name: string) {
-  const id = name.toUpperCase().replace(/[^A-Z]/g, "");
-  const known = ["ADF", "BAF", "CAF", "MEI", "PLAAGF", "PLANMC", "PLA", "RGF", "TLF", "USA", "USMC", "VDV"];
-  const hit = known.find((k) => id.includes(k));
-  return hit ? `/admin-panelka/factions/${hit}_TeamImage.webp` : "";
+const UNIT_FACTION = unitFactions as Record<string, string>;
+const FACTION_FILE: Record<string, string> = {
+  ADF: "ADF_TeamImage.webp",
+  BAF: "BAF_TeamImage.webp",
+  CAF: "CAF_TeamImage.webp",
+  MEI: "MEI_TeamImage.webp",
+  PLA: "PLA_TeamImage.webp",
+  PLAAGF: "PLAAGF_TeamImage.webp",
+  PLANMC: "PLANMC_TeamImage.webp",
+  RGF: "RGF_TeamImage.webp",
+  TLF: "TLF_TeamImage.webp",
+  USA: "USA_TeamImage.webp",
+  USMC: "USMC_TeamImage.webp",
+  VDV: "VDV_TeamImage.webp",
+  GFI: "GFI_TeamImage.png",
+  WPMC: "WPMC_TeamImage.png",
+  IMF: "IMF_TeamImage.png",
+  CRF: "CRF_TeamImage.png",
+  AFU: "AFU_TeamImage.png",
+};
+
+function factionCode(teamName: string) {
+  const exact = UNIT_FACTION[teamName];
+  if (exact) return exact;
+  const id = teamName.toUpperCase().replace(/[^A-Z]/g, "");
+  const known = Object.keys(FACTION_FILE).sort((a, b) => b.length - a.length);
+  return known.find((k) => id.includes(k)) || "";
+}
+
+function factionArt(teamName: string) {
+  const code = factionCode(teamName);
+  const file = code ? FACTION_FILE[code] : "";
+  return file ? `/admin-panelka/factions/${file}` : "";
 }
 
 function channelClass(channel: string) {
@@ -486,7 +534,8 @@ export function AdminPanelkaNavy({
           {p.rights === "camera" ? <em>камера</em> : null}
           {p.health === "nok" ? <em>нок</em> : null}
           {p.health === "dead" ? <em>мёртв</em> : null}
-          <span className="pn-muted">{p.role}{p.vehicle ? ` · ${p.vehicle}` : ""}</span>
+          {p.vehicle ? <em>{p.vehicle}</em> : null}
+          <span className="pn-role-label">{p.leader ? "СЛ" : p.role}</span>
         </span>
       </button>
     );
@@ -538,34 +587,40 @@ export function AdminPanelkaNavy({
 
         {tab === "players" ? (
           <section>
-            <img className="pn-mascot" src="/admin-panelka/brand/blackberry-santa.webp" alt="" />
-            <div className="pn-tools">
-              <div>
-                <h2>Игроки на сервере</h2>
-                <div className="pn-metrics">
-                  <span>Игроки / места <b>{current ? `${current.players} / ${current.maxPlayers || 100}` : "–"}</b></span>
-                  <span>Очередь <b>{current?.queue ?? 0}</b></span>
-                  <span>{current?.name || selected}</span>
-                  {current?.error ? <span>{current.error}</span> : null}
+            <div className="pn-roster-top">
+              <div className="pn-tools">
+                <div>
+                  <h2>Игроки на сервере</h2>
+                  <div className="pn-metrics">
+                    <span>Игроки / места <b>{current ? `${current.players} / ${current.maxPlayers || 100}` : "–"}</b></span>
+                    <span>Очередь <b>{current?.queue ?? 0}</b></span>
+                    <span>{current?.name || selected}</span>
+                    {current?.layer ? <span>{current.layer}</span> : null}
+                    {current?.error ? <span>{current.error}</span> : null}
+                  </div>
                 </div>
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => queuePlayerSearch(e.target.value)}
+                  placeholder="Ник, ID, Steam или EOS"
+                  aria-label="Поиск игрока"
+                />
               </div>
-              <input
-                type="search"
-                value={search}
-                onChange={(e) => queuePlayerSearch(e.target.value)}
-                placeholder="Ник или Steam"
-                aria-label="Поиск игрока"
-              />
+              <div className="pn-mascot-slot">
+                <img className="pn-mascot" src="/admin-panelka/brand/blackberry-santa.webp" alt="" />
+              </div>
               <div className="pn-maps">
                 <button type="button" className="pn-map" onClick={() => setTab("server")}>
                   <img src={art.photo} alt="" />
                   <span>Текущая карта</span>
                   <b>{current?.map || "—"}</b>
+                  <small>{current?.layer || ""}</small>
                 </button>
                 <button type="button" className="pn-map" onClick={() => setTab("server")}>
                   <img src={art.mini} alt="" />
-                  <span>Слой</span>
-                  <b>{current?.layer || "нет данных"}</b>
+                  <span>Миникарта</span>
+                  <b>{current?.map || "—"}</b>
                 </button>
               </div>
             </div>
@@ -585,17 +640,28 @@ export function AdminPanelkaNavy({
               </div>
             ) : null}
             <div className="pn-teams">
-              {filteredTeams.map((team, idx) => (
+              {filteredTeams.map((team, idx) => {
+                const code = factionCode(team.name);
+                const artSrc = factionArt(team.name);
+                return (
                 <article key={team.id} className={`pn-team${idx ? " is-red" : ""}`}>
-                  <header style={factionArt(team.name) ? { backgroundImage: `url(${factionArt(team.name)})` } : undefined}>
-                    <h3>{team.name}</h3>
-                    <div className="pn-muted">Игроков: {team.count} · Тикеты: {team.tickets}</div>
+                  <header>
+                    {artSrc ? <img className="pn-faction-art" src={artSrc} alt="" /> : null}
+                    <div className="pn-team-heading">
+                      <h3>{code || team.name}</h3>
+                      <div className="pn-team-meta">
+                        <span>{team.name}</span>
+                        <span>Игроков: {team.count}</span>
+                        <span>Тикеты: {team.tickets}</span>
+                      </div>
+                    </div>
                   </header>
                   {(team.squads || []).map((sq) => (
                     <div key={sq.id} className="pn-squad">
                       <div className="pn-squad-head">
-                        <span>#{sq.id} {sq.name} · {sq.players.length}{sq.locked ? " · закрыт" : ""}</span>
-                        <span>
+                        <span>#{sq.id} {sq.name}{sq.locked ? " · закрыт" : ""}</span>
+                        <span className="pn-squad-tools">
+                          <b>{sq.players.length}</b>
                           <button type="button" className="pn-btn" disabled={Boolean(busy)} onClick={() => {
                             const name = window.prompt("Новое имя отряда", sq.name);
                             if (name) void send("rename-squad", { teamId: team.id, squadId: sq.id, squadName: name });
@@ -608,12 +674,13 @@ export function AdminPanelkaNavy({
                       {sq.players.map((p) => renderPlayer(p))}
                     </div>
                   ))}
-                  <div className="pn-squad">
-                    <div className="pn-squad-head"><span>Без отряда · {team.loose.length}</span></div>
+                  <div className="pn-squad is-loose">
+                    <div className="pn-squad-head"><span>Без отряда</span><b>{team.loose.length}</b></div>
                     {team.loose.map((p) => renderPlayer(p))}
                   </div>
                 </article>
-              ))}
+                );
+              })}
             </div>
             <section className="pn-chat">
               <h3>Чат сервера</h3>
