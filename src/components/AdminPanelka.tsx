@@ -83,6 +83,7 @@ export type RosterPerson = {
   health?: "alive" | "nok" | "dead" | string;
   rights?: "admin" | "moderator" | "camera" | string;
   clanColor?: string | null;
+  vip?: boolean;
 };
 
 type RosterSquad = {

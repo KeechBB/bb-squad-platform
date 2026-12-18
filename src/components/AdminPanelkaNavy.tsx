@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   PlayerModModal,
   type RosterPerson,
@@ -171,11 +171,31 @@ const FACTION_FILE: Record<string, string> = {
   USA: "USA_TeamImage.webp",
   USMC: "USMC_TeamImage.webp",
   VDV: "VDV_TeamImage.webp",
-  GFI: "GFI_TeamImage.png",
-  WPMC: "WPMC_TeamImage.png",
-  IMF: "IMF_TeamImage.png",
-  CRF: "CRF_TeamImage.png",
-  AFU: "AFU_TeamImage.png",
+  GFI: "GFI_TeamImage.webp",
+  WPMC: "WPMC_TeamImage.webp",
+  IMF: "IMF_TeamImage.webp",
+  CRF: "CRF_TeamImage.webp",
+  AFU: "AFU_TeamImage.webp",
+};
+
+const FACTION_LABEL: Record<string, string> = {
+  WPMC: "ЧВК СТАРОЕ",
+  TLF: "Турция",
+  USMC: "Морская Пехота",
+  GFI: "Иран",
+  USA: "Америка",
+  RGF: "Россия",
+  CRF: "Новая канада",
+  VDV: "ВДВ",
+  CAF: "Канада",
+  MEI: "Талибы",
+  BAF: "Англия",
+  IMF: "Сербы",
+  ADF: "Австралия",
+  PLA: "Китай",
+  PLANMC: "морская пехота китая",
+  PLAAGF: "десант Китая",
+  AFU: "Украина",
 };
 
 function factionCode(teamName: string) {
@@ -207,10 +227,10 @@ function stubPlayer(steamId: string, name: string): RosterPerson {
 function playerClass(p: RosterPerson) {
   const rights = p.rights || "";
   const bits = ["pn-player"];
+  if (p.vip) bits.push("is-vip");
   if (rights === "admin") bits.push("is-admin");
   else if (rights === "moderator") bits.push("is-mod");
   else if (rights === "camera") bits.push("is-camera");
-  else if (p.clanColor) bits.push("is-clan");
   if (p.health === "nok") bits.push("is-nok");
   if (p.health === "dead") bits.push("is-dead");
   return bits.join(" ");
@@ -260,6 +280,7 @@ export function AdminPanelkaNavy({
   const [updateProgress, setUpdateProgress] = useState<Record<string, PanelkaUpdateProgress>>({});
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [hitBusy, setHitBusy] = useState(false);
+  const [dataAt, setDataAt] = useState("");
   const searchTimer = useRef(0);
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
@@ -285,7 +306,10 @@ export function AdminPanelkaNavy({
     const res = await fetch(`/api/admin/panelka?op=roster&key=${encodeURIComponent(key)}${q}`, { cache: "no-store" });
     const data = (await res.json()) as { ok?: boolean; teams?: RosterTeam[] };
     if (selectedRef.current !== key) return;
-    if (data.ok && data.teams) setTeams(data.teams);
+    if (data.ok && data.teams) {
+      setTeams(data.teams);
+      setDataAt(new Date().toLocaleString("ru-RU", { timeZone: "Europe/Moscow" }));
+    }
   }, []);
 
   const loadChat = useCallback(async (key: string) => {
@@ -348,7 +372,7 @@ export function AdminPanelkaNavy({
     void loadLeaves(selected);
     void loadMods(selected);
     const t = window.setInterval(() => {
-      void loadRoster(selected, true);
+      void loadRoster(selected, false);
       void loadChat(selected);
     }, 12000);
     return () => window.clearInterval(t);
@@ -514,24 +538,22 @@ export function AdminPanelkaNavy({
   const art = mapArt(current?.layer || current?.map || "");
 
   function renderPlayer(p: RosterPerson) {
-    const style =
-      !p.rights && p.clanColor ? ({ ["--clan-nick" as string]: p.clanColor } as CSSProperties) : undefined;
     return (
       <button
         key={p.steamId || p.name}
         type="button"
         className={playerClass(p)}
-        style={style}
         onClick={() => setPlayer(p)}
       >
         <span>
           <img className="pn-role" src={roleSrc(p.role || "", p.leader)} alt="" />{" "}
           <span className="pn-nick">{p.name}</span>
+          {p.vip ? <em className="pn-vip">VIP</em> : null}
         </span>
         <span className="pn-flags">
-          {p.rights === "admin" ? <em>админ</em> : null}
-          {p.rights === "moderator" ? <em>мод</em> : null}
-          {p.rights === "camera" ? <em>камера</em> : null}
+          {p.rights === "admin" ? <em className="is-admin">АДМИН</em> : null}
+          {p.rights === "moderator" ? <em className="is-mod">МОД</em> : null}
+          {p.rights === "camera" ? <em className="is-camera">КАМЕРА</em> : null}
           {p.health === "nok" ? <em>нок</em> : null}
           {p.health === "dead" ? <em>мёртв</em> : null}
           {p.vehicle ? <em>{p.vehicle}</em> : null}
@@ -606,6 +628,7 @@ export function AdminPanelkaNavy({
                   placeholder="Ник, ID, Steam или EOS"
                   aria-label="Поиск игрока"
                 />
+                <p className="pn-data-at">{dataAt ? `Данные на ${dataAt} МСК` : "Данные ещё не пришли"}</p>
               </div>
               <div className="pn-mascot-slot">
                 <img className="pn-mascot" src="/admin-panelka/brand/blackberry-santa.webp" alt="" />
@@ -619,8 +642,9 @@ export function AdminPanelkaNavy({
                 </button>
                 <button type="button" className="pn-map" onClick={() => setTab("server")}>
                   <img src={art.mini} alt="" />
-                  <span>Миникарта</span>
-                  <b>{current?.map || "—"}</b>
+                  <span>Следующая карта</span>
+                  <b>Поставить карту</b>
+                  <small>Открыть выбор слоя</small>
                 </button>
               </div>
             </div>
@@ -650,6 +674,7 @@ export function AdminPanelkaNavy({
                     <div className="pn-team-heading">
                       <h3>{code || team.name}</h3>
                       <div className="pn-team-meta">
+                        <span>{code ? `${code} — ${FACTION_LABEL[code] || team.name}` : team.name}</span>
                         <span>{team.name}</span>
                         <span>Игроков: {team.count}</span>
                         <span>Тикеты: {team.tickets}</span>

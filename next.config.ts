@@ -93,6 +93,16 @@ const nextConfig: NextConfig = {
       // После общего no-store: картинки главной лежат в public/ без хэша в имени.
       // Версия в адресе (?v=) сбрасывает кэш, когда арт меняют.
       {
+        source: "/admin-panelka/:path*",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=2592000",
+          },
+          ...SECURITY_HEADERS,
+        ],
+      },
+      {
         source: "/home-hub/:path*",
         headers: [
           {

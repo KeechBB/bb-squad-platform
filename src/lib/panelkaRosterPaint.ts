@@ -9,6 +9,7 @@ type PaintPlayer = {
   name?: string;
   rights?: string;
   clanColor?: string | null;
+  vip?: boolean;
 };
 
 type PaintTeam = {
@@ -46,7 +47,8 @@ function collectSteamIds(teams: PaintTeam[]): string[] {
 
 function paintPlayer(
   player: PaintPlayer,
-  site: Map<string, { role: AppRole; clanId: string; clanTag: string }>
+  site: Map<string, { role: AppRole; clanId: string; clanTag: string }>,
+  vips: Set<string>
 ) {
   const sid = String(player.steamId || "");
   const gameRight = String(player.rights || "");
@@ -73,6 +75,7 @@ function paintPlayer(
 
   player.rights = rights;
   player.clanColor = clanColor;
+  player.vip = Boolean(sid && vips.has(sid));
 }
 
 /** Сайт-роли + цвет клана поверх staff из Admins.cfg (камера). */
@@ -84,18 +87,31 @@ export async function enrichPanelkaRosterPaint<T extends { teams?: PaintTeam[] }
 
   const steamIds = collectSteamIds(teams);
   const site = new Map<string, { role: AppRole; clanId: string; clanTag: string }>();
+  const vips = new Set<string>();
   if (steamIds.length) {
-    const users = await prisma.user.findMany({
-      where: { steamId: { in: steamIds } },
-      select: {
-        steamId: true,
-        role: true,
-        clanMemberships: {
-          take: 1,
-          select: { clan: { select: { id: true, tag: true } } },
+    const now = new Date();
+    const [users, vipRows] = await Promise.all([
+      prisma.user.findMany({
+        where: { steamId: { in: steamIds } },
+        select: {
+          steamId: true,
+          role: true,
+          clanMemberships: {
+            take: 1,
+            select: { clan: { select: { id: true, tag: true } } },
+          },
         },
-      },
-    });
+      }),
+      prisma.panelkaVipGrant.findMany({
+        where: {
+          steamId: { in: steamIds },
+          active: true,
+          revokedAt: null,
+          OR: [{ forever: true }, { endsAt: null }, { endsAt: { gt: now } }],
+        },
+        select: { steamId: true },
+      }),
+    ]);
     for (const u of users) {
       if (!u.steamId) continue;
       const clan = u.clanMemberships[0]?.clan;
@@ -105,13 +121,16 @@ export async function enrichPanelkaRosterPaint<T extends { teams?: PaintTeam[] }
         clanTag: clan?.tag || "",
       });
     }
+    for (const row of vipRows) {
+      if (row.steamId) vips.add(row.steamId);
+    }
   }
 
   for (const team of teams) {
     for (const squad of team.squads || []) {
-      for (const p of squad.players || []) paintPlayer(p, site);
+      for (const p of squad.players || []) paintPlayer(p, site, vips);
     }
-    for (const p of team.loose || []) paintPlayer(p, site);
+    for (const p of team.loose || []) paintPlayer(p, site, vips);
   }
   return data;
 }
