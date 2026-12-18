@@ -23,7 +23,10 @@ export async function GET() {
       {
         ok: true,
         tiers: [],
-        ranking: payload.ranking,
+        ranking: {
+          ...payload.ranking,
+          byLevelTier: { 1: [], 2: [], 3: [] },
+        },
         updatedAt: payload.updatedAt,
       },
       { headers: CORS }

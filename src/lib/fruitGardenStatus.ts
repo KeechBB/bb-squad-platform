@@ -29,7 +29,7 @@ export type FruitGardenStatus = {
 };
 
 function rosterNames(key: FruitGardenKey): string[] {
-  const cached = readPanelkaRosterDiskCache(key, 45);
+  const cached = readPanelkaRosterDiskCache(key, 90);
   if (!cached) return [];
   const names: string[] = [];
   for (const team of cached.teams as {
@@ -50,8 +50,17 @@ function rosterNames(key: FruitGardenKey): string[] {
   return names;
 }
 
-function withRoster(status: FruitGardenStatus): FruitGardenStatus {
-  return { ...status, roster: rosterNames(status.key) };
+async function withRoster(status: FruitGardenStatus): Promise<FruitGardenStatus> {
+  let roster = rosterNames(status.key);
+  if (!roster.length && status.players > 0) {
+    try {
+      await runPanelka(["roster", status.key], 12000);
+    } catch {
+      /* names stay empty until the next poll */
+    }
+    roster = rosterNames(status.key);
+  }
+  return { ...status, roster };
 }
 
 const CACHE_DIR = path.join(process.cwd(), "data", "cache");
