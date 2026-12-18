@@ -4333,6 +4333,13 @@ ROLE_LABELS = {
     "Pilot": "пилот",
     "Recruit": "рекрут",
     "MachineGunner": "пул",
+    "Engineer": "инж",
+    "Sniper": "снайп",
+    "Scout": "скаут",
+    "SLCrewman": "эк.сл",
+    "SLPilot": "пил.сл",
+    "CrewmanSL": "эк.сл",
+    "PilotSL": "пил.сл",
 }
 
 

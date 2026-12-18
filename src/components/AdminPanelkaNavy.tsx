@@ -139,45 +139,52 @@ type StaffRow = {
 type SearchHit = { steamId: string; nick: string; lastSeenAt: string | null };
 
 const ROLE_ICON: Record<string, string> = {
-  rifleman: "recruit",
+  rifleman: "rifleman",
   recruit: "recruit",
-  medic: "recruit",
-  grenadier: "recruit",
-  lat: "scout",
-  hat: "scout",
+  medic: "medic",
+  grenadier: "grenadier",
+  lat: "lat",
+  hat: "hat",
   marksman: "marksman",
   sniper: "sniper",
   machinegunner: "machinegunner",
   autorifleman: "machinegunner",
   engineer: "engineer",
   sapper: "sapper",
-  crewman: "lead-crewman",
+  crewman: "crewman",
   pilot: "pilot",
-  squadleader: "lead-crewman",
-  leader: "lead-crewman",
+  squadleader: "sl",
+  leader: "sl",
+  raider: "raider",
+  engineer: "engineer",
 };
 
 const ROLE_BY_LABEL: Record<string, string> = {
-  сл: "lead-crewman",
-  стрелок: "recruit",
-  мед: "recruit",
+  сл: "sl",
+  стрелок: "rifleman",
+  мед: "medic",
   рекрут: "recruit",
-  грена: "recruit",
-  лат: "scout",
-  хат: "scout",
+  грена: "grenadier",
+  лат: "lat",
+  хат: "hat",
   маркс: "marksman",
   пул: "machinegunner",
   сапёр: "sapper",
   сапер: "sapper",
-  рейд: "scout",
-  экипаж: "lead-crewman",
+  рейд: "raider",
+  экипаж: "crewman",
   пилот: "pilot",
+  инж: "engineer",
+  снайп: "sniper",
+  скаут: "scout",
+  "эк.сл": "lead-crewman",
+  "пил.сл": "lead-pilot",
 };
 
 function roleSrc(role: string, leader: boolean) {
-  if (leader || role.trim().toUpperCase() === "СЛ") return "/admin-panelka/role-icons/lead-crewman.png";
   const label = role.trim().toLowerCase();
   if (ROLE_BY_LABEL[label]) return `/admin-panelka/role-icons/${ROLE_BY_LABEL[label]}.png`;
+  if (leader || label === "сл") return "/admin-panelka/role-icons/sl.png";
   const key = label.replace(/[^a-z]/g, "");
   const hit = Object.keys(ROLE_ICON).find((k) => key.includes(k));
   return `/admin-panelka/role-icons/${hit ? ROLE_ICON[hit] : "recruit"}.png`;
