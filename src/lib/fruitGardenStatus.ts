@@ -65,6 +65,7 @@ async function withRoster(status: FruitGardenStatus): Promise<FruitGardenStatus>
 
 const CACHE_DIR = path.join(process.cwd(), "data", "cache");
 const CACHE_TTL_MS = 8_000;
+const CACHE_STALE_MS = 60_000;
 
 function cachePath(key: FruitGardenKey): string {
   return path.join(
@@ -137,7 +138,7 @@ async function readCache(key: FruitGardenKey): Promise<FruitGardenStatus | null>
     const raw = await fs.readFile(cachePath(key), "utf8");
     const data = JSON.parse(raw) as FruitGardenStatus & { cachedAt?: number };
     const age = Date.now() - Number(data.cachedAt || 0);
-    if (!Number.isFinite(age) || age > CACHE_TTL_MS) return null;
+    if (!Number.isFinite(age) || age > CACHE_STALE_MS) return null;
     if (!data || data.key !== key) return null;
     return data;
   } catch {
@@ -167,8 +168,30 @@ export async function getFruitGardenStatus(
   const key = parseFruitGardenKey(opts?.key);
   if (!opts?.force) {
     const cached = await readCache(key);
-    if (cached) return withRoster(cached);
+    if (cached) {
+      const age = Date.now() - Number((cached as FruitGardenStatus & { cachedAt?: number }).cachedAt || 0);
+      if (age > CACHE_TTL_MS) {
+        void refreshFruitGarden(key);
+      }
+      return withRoster(cached);
+    }
   }
+  return refreshFruitGarden(key);
+}
+
+const refreshing = new Map<FruitGardenKey, Promise<FruitGardenStatus>>();
+
+async function refreshFruitGarden(key: FruitGardenKey): Promise<FruitGardenStatus> {
+  const pending = refreshing.get(key);
+  if (pending) return pending;
+  const job = refreshFruitGardenNow(key).finally(() => {
+    refreshing.delete(key);
+  });
+  refreshing.set(key, job);
+  return job;
+}
+
+async function refreshFruitGardenNow(key: FruitGardenKey): Promise<FruitGardenStatus> {
   try {
     const data = (await runPanelka(["status", key], 25000)) as {
       ok?: boolean;
