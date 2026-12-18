@@ -28,8 +28,8 @@ export type FruitGardenStatus = {
   roster: string[];
 };
 
-function rosterNames(key: FruitGardenKey): string[] {
-  const cached = readPanelkaRosterDiskCache(key, 90);
+function rosterNames(key: FruitGardenKey, maxAgeSec = 90): string[] {
+  const cached = readPanelkaRosterDiskCache(key, maxAgeSec);
   if (!cached) return [];
   const names: string[] = [];
   for (const team of cached.teams as {
@@ -50,15 +50,24 @@ function rosterNames(key: FruitGardenKey): string[] {
   return names;
 }
 
+const rosterRefresh = new Set<FruitGardenKey>();
+
+function refreshRosterInBackground(key: FruitGardenKey) {
+  if (rosterRefresh.has(key)) return;
+  rosterRefresh.add(key);
+  void runPanelka(["roster", key], 12000)
+    .catch(() => null)
+    .finally(() => {
+      rosterRefresh.delete(key);
+    });
+}
+
 async function withRoster(status: FruitGardenStatus): Promise<FruitGardenStatus> {
   let roster = rosterNames(status.key);
   if (!roster.length && status.players > 0) {
-    try {
-      await runPanelka(["roster", status.key], 12000);
-    } catch {
-      /* names stay empty until the next poll */
-    }
-    roster = rosterNames(status.key);
+    // Last names stay on screen while RCON refreshes. The request itself does not wait.
+    roster = rosterNames(status.key, 15 * 60);
+    refreshRosterInBackground(status.key);
   }
   return { ...status, roster };
 }
