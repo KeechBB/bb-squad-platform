@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { AdminPanelka } from "@/components/AdminPanelka";
+import { AdminPanelkaNavy } from "@/components/AdminPanelkaNavy";
 import { getSession } from "@/lib/auth";
 import { getUserRole, isAdmin, syncBuiltinAdmins } from "@/lib/admin";
 import { canAccessPanelka, panelkaAllowedKeys } from "@/lib/roles";
@@ -21,7 +21,7 @@ export default async function PanelkaPage() {
   const allowedKeys = panelkaAllowedKeys(role);
   return (
     <main className="panelka-page">
-      <AdminPanelka
+      <AdminPanelkaNavy
         backHref="/admin"
         backLabel="К админке"
         allowedKeys={allowedKeys ? [...allowedKeys] : null}
