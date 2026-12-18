@@ -552,6 +552,10 @@ body:has(.panelka-page) .shell {
 .ops-faction-menu button.is-on small,
 .ops-faction-menu button:hover small { color: #d6e8ff; }
 .ops-faction-menu .is-span { grid-column: 1 / -1; }
+@media (max-height: 800px) {
+  .ops-faction-menu { gap: 2px; padding: 4px; }
+  .ops-faction-menu button { min-height: 26px; padding: 2px 7px; }
+}
 .ops-map-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .ops-map-buttons .pn-primary { background: #91cdf2; color: #0b2136; border-color: #91cdf2; }
 .ops-next, .ops-presets, .ops-more { padding: 9px 12px 8px; border-top: 1px solid var(--line); }

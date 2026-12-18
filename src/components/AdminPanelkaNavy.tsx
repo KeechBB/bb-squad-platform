@@ -340,7 +340,7 @@ function FactionPick({ value, onChange }: { value: string; onChange: (next: stri
     const spaceBelow = window.innerHeight - rect.bottom - 8;
     const spaceAbove = rect.top - 8;
     const menuNeed = 368;
-    const openUp = spaceBelow < menuNeed && spaceAbove > spaceBelow;
+    const openUp = spaceBelow < menuNeed && spaceAbove >= spaceBelow;
     const maxHeight = Math.max(180, Math.min(menuNeed, openUp ? spaceAbove : spaceBelow));
     const left = Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - width - 8));
     setBox(openUp
