@@ -28,7 +28,7 @@ export async function fulfillVipPurchaseOrder(opts: {
   });
   if (!order) return { ok: false, error: "order_not_found" };
   if (order.status === "PAID") return { ok: true, already: true };
-  if (order.status !== "PENDING") {
+  if (order.status !== "PENDING" && order.status !== "FULFILLING") {
     return { ok: false, error: `bad_status_${order.status}` };
   }
 
@@ -39,6 +39,30 @@ export async function fulfillVipPurchaseOrder(opts: {
   if (!isVipPlanId(order.planId) || !isVipTermId(order.termId)) {
     return { ok: false, error: "bad_plan" };
   }
+
+  const staleBefore = new Date(Date.now() - 10 * 60_000);
+  const claimed = await prisma.vipPurchaseOrder.updateMany({
+    where: {
+      id: order.id,
+      OR: [
+        { status: "PENDING" },
+        { status: "FULFILLING", updatedAt: { lt: staleBefore } },
+      ],
+    },
+    data: {
+      status: "FULFILLING",
+      providerPaymentId: opts.providerPaymentId || order.providerPaymentId,
+    },
+  });
+  if (claimed.count !== 1) {
+    const again = await prisma.vipPurchaseOrder.findUnique({
+      where: { id: order.id },
+      select: { status: true },
+    });
+    if (again?.status === "PAID") return { ok: true, already: true };
+    return { ok: false, error: "already_fulfilling" };
+  }
+
   const planId: VipPlanId = order.planId;
   const termId: VipTermId = order.termId;
   const months = TERM_MONTHS[termId];
@@ -63,6 +87,7 @@ export async function fulfillVipPurchaseOrder(opts: {
     await prisma.vipPurchaseOrder.update({
       where: { id: order.id },
       data: {
+        status: "PENDING",
         note: `Оплата ок, выдача VIP не удалась: ${granted.error}`,
         providerPaymentId: opts.providerPaymentId || order.providerPaymentId,
       },

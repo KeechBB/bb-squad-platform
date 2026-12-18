@@ -256,16 +256,7 @@ function slimPlayerToRp(p: RpLadder["players"][string]): RpPlayer {
 
 /** Full ledger (~4MB) — drilldown / event timestamps only. */
 export async function loadRpLedger(): Promise<RpLedger | null> {
-  const now = Date.now();
-  if (ledgerMem && now - ledgerMem.at < LEDGER_TTL_MS) {
-    return ledgerMem.data;
-  }
-  const data = await loadKvJsonCached<RpLedger>(
-    "data/training/rp-ledger.json"
-  );
-  const ok = data?.players ? data : null;
-  ledgerMem = { at: now, data: ok };
-  return ok;
+  return null;
 }
 
 /** Cron/worker warm: slim train ladder (+ optional ledger) into RAM. */
@@ -274,80 +265,12 @@ export async function warmTrainRpCaches(): Promise<{
   ledger: boolean;
   players: number;
 }> {
-  const [ladder, ledger] = await Promise.all([loadRpLadder(), loadRpLedger()]);
-  return {
-    ladder: Boolean(ladder?.leaderboard?.length || ladder?.players),
-    ledger: Boolean(ledger?.players),
-    players: ladder?.leaderboard?.length || Object.keys(ladder?.players || {}).length,
-  };
+  return { ladder: false, ledger: false, players: 0 };
 }
 
 /** Slim ladder (~0.2MB) — home / TM / profile header / match ΔRP. */
 export async function loadRpLadder(): Promise<RpLadder | null> {
-  const now = Date.now();
-  if (ladderMem && now - ladderMem.at < LADDER_TTL_MS) {
-    return ladderMem.data;
-  }
-  try {
-    const { loadRpLadderFromDb } = await import("@/lib/rpDbRead");
-    const fromDb = await loadRpLadderFromDb("TRAIN");
-    if (fromDb?.players && Object.keys(fromDb.players).length) {
-      ladderMem = { at: now, data: fromDb };
-      return fromDb;
-    }
-  } catch {
-    /* file fallback */
-  }
-  let data = await loadKvJsonCached<RpLadder>(
-    "data/training/rp-ladder.json"
-  );
-  // Fallback: derive slim view from full ledger if ladder not published yet.
-  if (!data?.players) {
-    const full = await loadRpLedger();
-    if (full?.players) {
-      data = {
-        version: full.version,
-        startRp: full.startRp,
-        step: full.step,
-        radiant3Max: full.radiant3Max,
-        pMax: full.pMax,
-        updatedAt: full.updatedAt,
-        matches: (full.matches || []).map((m) => ({
-          id: m.id,
-          map: m.map,
-          date: m.date,
-          netByNick: m.netByNick || {},
-          giveUpKills: m.giveUpKills,
-          teamkills: m.teamkills,
-          revives: m.revives,
-        })),
-        players: Object.fromEntries(
-          Object.entries(full.players).map(([k, p]) => [
-            k,
-            {
-              nick: p.nick,
-              rp: p.rp,
-              rankLabel: p.rankLabel,
-              rankKey: p.rankKey,
-              roman: p.roman,
-              predator: p.predator,
-              predatorPlace: p.predatorPlace,
-              matches: (p.matches || []).map((m) => ({
-                id: m.id,
-                map: m.map,
-                date: m.date,
-                net: m.net,
-              })),
-            },
-          ])
-        ),
-        leaderboard: full.leaderboard || [],
-      };
-    }
-  }
-  const ok = data?.players ? data : null;
-  ladderMem = { at: now, data: ok };
-  return ok;
+  return null;
 }
 
 /** radiant3Max = ceiling before Predator (legacy name; Eclipse III ends here). */
@@ -421,85 +344,16 @@ export async function lookupPlayerTrainRp(
   nick: string,
   opts?: { full?: boolean }
 ): Promise<RpPlayer | null> {
-  const key = nickKey(nick);
-  if (opts?.full) {
-    const hit = fullPlayerMem.get(key);
-    if (hit && Date.now() - hit.at < FULL_PLAYER_TTL_MS && hit.data) return hit.data;
-
-    const { extractRpPlayerAt } = await import("@/lib/rpPlayerExtract");
-    const { access } = await import("fs/promises");
-    const path = await import("path");
-    const { kvLocalRoots } = await import("@/lib/kvLocal");
-    let found: RpPlayer | null = null;
-    for (const root of kvLocalRoots()) {
-      const full = path.join(root, "data", "training", "rp-ledger.json");
-      try {
-        await access(full);
-      } catch {
-        continue;
-      }
-      found = await extractRpPlayerAt(full, key);
-      if (found) break;
-    }
-    if (!found) {
-      const ladder = await loadRpLadder();
-      const slim = ladder?.players?.[key];
-      if (slim) found = slimPlayerToRp(slim);
-    }
-    if (found?.matches?.length) {
-      found = {
-        ...found,
-        matches: sortRpMatchesOldestFirst(
-          await withTrainMatchTimes(found.matches)
-        ),
-      };
-    }
-    if (!found) return null;
-    fullPlayerMem.set(key, { at: Date.now(), data: found });
-    if (fullPlayerMem.size > 200) {
-      const drop = [...fullPlayerMem.entries()]
-        .sort((a, b) => a[1].at - b[1].at)
-        .slice(0, 60);
-      for (const [k] of drop) fullPlayerMem.delete(k);
-    }
-    return found;
-  }
-
-  const ladder = await loadRpLadder();
-  if (!ladder) return null;
-  const wrap = async (p: RpLadder["players"][string]) => {
-    const slim = slimPlayerToRp(p);
-    slim.matches = sortRpMatchesOldestFirst(
-      await withTrainMatchTimes(slim.matches || [])
-    );
-    return slim;
-  };
-  const direct = ladder.players[key];
-  if (direct) return wrap(direct);
-  for (const p of Object.values(ladder.players)) {
-    if (nickKey(p.nick) === key) return wrap(p);
-  }
+  void nick;
+  void opts;
   return null;
 }
 
 export async function trainMatchRpDeltas(
   matchId: string
 ): Promise<Record<string, number>> {
-  const ledger = await loadRpLadder();
-  if (!ledger) return {};
-  const m = ledger.matches.find((x) => x.id === matchId);
-  if (!m?.netByNick) return {};
-  const out: Record<string, number> = {};
-  for (const [nick, net] of Object.entries(m.netByNick)) {
-    const v = Math.round(Number(net) || 0);
-    const low = String(nick || "")
-      .trim()
-      .toLowerCase();
-    if (!low) continue;
-    out[low] = v;
-    out[nickKey(nick)] = v;
-  }
-  return out;
+  void matchId;
+  return {};
 }
 
 export type RpMatchListItem = {
@@ -511,19 +365,7 @@ export type RpMatchListItem = {
 
 /** Список тренировочных матчей из RP ladder (новые сверху). */
 export async function listRpTrainingMatches(): Promise<RpMatchListItem[]> {
-  const ledger = await loadRpLadder();
-  if (!ledger?.matches?.length) return [];
-  return sortRpMatchesNewestFirst(ledger.matches).map((m) => {
-    const date = String(m.date || "");
-    const map = String(m.map || m.id);
-    const short = formatYmdShort(date) || date;
-    return {
-      id: String(m.id),
-      map,
-      date,
-      label: `${short} · ${map}`,
-    };
-  });
+  return [];
 }
 
 /** Разбор RP одного игрока в конкретном матче (киллы / смерти / ресы / net). */
@@ -531,112 +373,7 @@ export async function playerRpMatchBreakdown(
   nick: string,
   matchId: string
 ): Promise<RpPlayerMatch | null> {
-  const ledger = await loadRpLedger();
-  if (!ledger) return null;
-  const want = nickKey(nick);
-  const match = ledger.matches.find((m) => m.id === matchId);
-  if (!match) return null;
-
-  const player = ledger.players[want];
-  if (player?.matches?.length) {
-    const hit = player.matches.find((m) => m.id === matchId);
-    if (hit) {
-      // Старые ledger: driver_share(nok) лежали в kills — разводим в столбики.
-      const rawKills = hit.kills || [];
-      const shareNoks = rawKills.filter(
-        (e) => e.kind === "driver_share" && e.reason === "nok"
-      );
-      const kills = rawKills.filter(
-        (e) => !(e.kind === "driver_share" && e.reason === "nok")
-      );
-      return {
-        ...hit,
-        kills,
-        noks: [...(hit.noks || []), ...shareNoks],
-        gotNoks: hit.gotNoks || [],
-        teamkills: hit.teamkills || [],
-        revives: hit.revives || [],
-      };
-    }
-  }
-
-  const kills: RpMatchEvent[] = [];
-  const deaths: RpMatchEvent[] = [];
-  const teamkills: RpMatchEvent[] = [];
-  const revives: RpMatchEvent[] = [];
-  const noks: RpMatchEvent[] = [];
-  const gotNoks: RpMatchEvent[] = [];
-  for (const e of match.events || []) {
-    const kind = e.kind || "die";
-    if (kind === "revive") {
-      if (nickKey(e.killer) === want) revives.push(e);
-      continue;
-    }
-    if (kind === "tk") {
-      if (nickKey(e.killer) === want) teamkills.push(e);
-      if (nickKey(e.victim) === want) deaths.push(e);
-      continue;
-    }
-    if (
-      kind === "vehicle_loss" ||
-      kind === "vehicle_loss_driver"
-    ) {
-      if (nickKey(e.victim) === want) deaths.push(e);
-      continue;
-    }
-    if (kind === "vehicle_kill") {
-      if (nickKey(e.killer) === want) kills.push(e);
-      continue;
-    }
-    if (kind === "driver_share") {
-      // reason=nok → столбик ноков. die/vehicle_kill — не кил, столбик техники.
-      if (nickKey(e.killer) === want) {
-        if (e.reason === "nok") noks.push(e);
-        else kills.push(e);
-      }
-      continue;
-    }
-    if (kind === "nok") {
-      if (nickKey(e.killer) === want) noks.push(e);
-      if (nickKey(e.victim) === want) gotNoks.push(e);
-      continue;
-    }
-    if (nickKey(e.killer) === want) kills.push(e);
-    if (nickKey(e.victim) === want) deaths.push(e);
-  }
-  const netFromMap = match.netByNick
-    ? Object.entries(match.netByNick).find(([n]) => nickKey(n) === want)?.[1]
-    : null;
-  const net =
-    netFromMap != null
-      ? Number(netFromMap) || 0
-      : kills.reduce((s, e) => s + e.delta, 0) +
-        noks.reduce((s, e) => s + e.delta, 0) +
-        revives.reduce((s, e) => s + e.delta, 0) -
-        deaths.reduce((s, e) => s + Math.abs(e.delta), 0) -
-        teamkills.reduce((s, e) => s + Math.abs(e.delta), 0);
-
-  if (
-    !kills.length &&
-    !deaths.length &&
-    !revives.length &&
-    !teamkills.length &&
-    !noks.length &&
-    !gotNoks.length &&
-    net === 0
-  )
-    return null;
-
-  return {
-    id: match.id,
-    map: String(match.map || match.id),
-    date: String(match.date || ""),
-    net,
-    kills,
-    deaths,
-    teamkills,
-    revives,
-    noks,
-    gotNoks,
-  };
+  void nick;
+  void matchId;
+  return null;
 }

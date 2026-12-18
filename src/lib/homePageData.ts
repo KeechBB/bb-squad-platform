@@ -1,11 +1,10 @@
 import { snapshotOrBuild } from "@/lib/diskSnapshot";
 import { buildCalendarMatches } from "@/lib/kvForecast";
 import {
-  buildHomeTrainPwrBoard,
   emptyHomeTrainPwrBoard,
   type HomeTrainPwrBoard,
 } from "@/lib/homeTrainPwr";
-import { buildHomeTierBoard, emptyHomeTierBoard } from "@/lib/homeTierBoard";
+import { emptyHomeTierBoard, type HomeTierBoardData } from "@/lib/homeTierBoard";
 import { buildPublicRpLeaderboard } from "@/lib/publicRp";
 import type { NickPatchPublicRow } from "@/lib/nickPatchesCache";
 
@@ -21,7 +20,7 @@ export type HomePublicTopRow = {
 type HomeDashboardCached = {
   previews: Awaited<ReturnType<typeof buildCalendarMatches>>["previews"];
   pwrBoard: HomeTrainPwrBoard;
-  tierBoard: Awaited<ReturnType<typeof buildHomeTierBoard>>;
+  tierBoard: HomeTierBoardData;
   publicTop: HomePublicTopRow[];
 };
 
@@ -58,9 +57,8 @@ async function buildHomeDashboard(): Promise<HomeDashboardCached> {
               ReturnType<typeof buildCalendarMatches>
             >["previews"]
         ),
-      // Slim train ladder only (~0.2MB) — was stubbed empty; cron warms /api/home-train-pwr.
-      buildHomeTrainPwrBoard().catch(() => emptyHomeTrainPwrBoard()),
-      buildHomeTierBoard().catch(() => emptyHomeTierBoard()),
+      Promise.resolve(emptyHomeTrainPwrBoard()),
+      Promise.resolve(emptyHomeTierBoard()),
       livePublicTop(),
     ]);
     return { previews, pwrBoard, tierBoard, publicTop };
@@ -112,24 +110,18 @@ export async function getHomeDashboardData(): Promise<HomeDashboardCached> {
   );
   const publicTop =
     data.publicTop.length > 0 ? data.publicTop : await livePublicTop();
-  // Heal empty stub snapshots left from the intentional-empty era.
-  const pwrBoard =
-    data.pwrBoard.top10.length > 0
-      ? data.pwrBoard
-      : await buildHomeTrainPwrBoard().catch(() => data.pwrBoard);
+  const pwrBoard = emptyHomeTrainPwrBoard();
+  const tierBoard = emptyHomeTierBoard();
   try {
     const { loadNickPatchByNick } = await import("@/lib/nickPatchesCache");
     const cosmetics = await loadNickPatchByNick();
     const next = {
       ...data,
       publicTop: applyLiveNickCosmetics(publicTop, cosmetics),
-      pwrBoard: {
-        ...pwrBoard,
-        top10: applyLiveNickCosmetics(pwrBoard.top10, cosmetics),
-      },
+      pwrBoard,
+      tierBoard,
     };
     const nicks = [
-      ...next.pwrBoard.top10.map((r) => r.nick),
       ...next.publicTop.map((r) => r.nick),
     ];
     void import("@/lib/profileViewSnapshot").then((m) =>
@@ -137,6 +129,6 @@ export async function getHomeDashboardData(): Promise<HomeDashboardCached> {
     );
     return next;
   } catch {
-    return { ...data, publicTop };
+    return { ...data, publicTop, pwrBoard, tierBoard };
   }
 }

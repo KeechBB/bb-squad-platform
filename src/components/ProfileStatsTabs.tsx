@@ -65,7 +65,6 @@ function CombatBody({
       : undefined;
 
   const pub = mode === "public" ? (stats as PlayerPublicCombatStats) : null;
-  const train = mode === "train" ? (stats as PlayerTrainCombatStats) : null;
   const ratingRp = pub
     ? {
         title: "Рейтинг паблика",
@@ -74,16 +73,7 @@ function CombatBody({
         rankKey: pub.rankKey ?? null,
         predatorPlace: pub.predatorPlace ?? null,
       }
-    : train
-      ? {
-          title: "Рейтинг тренировок",
-          rp: null,
-          rankLabel: null,
-          rankKey: null,
-          split: true,
-          nick: train.nick,
-        }
-      : null;
+    : null;
 
   return (
     <ProfileCombatGrid

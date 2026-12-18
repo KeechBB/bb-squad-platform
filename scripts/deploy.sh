@@ -88,6 +88,8 @@ ensure_swap() {
 
 echo "==> $(date -Is) deploy in $ROOT"
 
+bash "$ROOT/scripts/ensure_cron_secret.sh"
+
 enable_maintenance
 
 echo "==> git pull"
@@ -138,15 +140,17 @@ if [[ -f data/faction-level-daily.json ]]; then
   cp -a data/faction-level-daily.json data/faction-level-daily.json.deploybak
   echo "==> preserve data/faction-level-daily.json"
 fi
-# CRITICAL: never stash-before-pull (esp. never stash -u). Old deploy stashed SCP
-# edits / untracked runtime and never popped them → lost BP / faction HQ / RP.
-# Source of truth = GitHub ONLY. Every deploy hard-resets to origin/main.
-# Edit on PC → commit+push (scripts/deploy_from_pc.ps1) → then this script.
-# Local VPS edits in src/docs/scripts/public are discarded on purpose.
-echo "==> fetch + reset --hard origin/main (GitHub is sole truth)"
+# CRITICAL: never stash, never reset --hard, never git clean.
+# Hard reset wiped live runtime (BP, faction HQ, RP). Fast-forward only.
+# If the tree cannot fast-forward, abort and leave the live site untouched.
+echo "==> fetch + merge --ff-only origin/main (no reset)"
 git fetch origin
 BEFORE="$(git rev-parse --short HEAD 2>/dev/null || echo '?')"
-git reset --hard origin/main
+if ! git merge --ff-only origin/main; then
+  echo "==> ABORT: cannot fast-forward to origin/main. Live files were not reset." >&2
+  git status --porcelain >&2 || true
+  exit 1
+fi
 AFTER="$(git rev-parse --short HEAD 2>/dev/null || echo '?')"
 echo "==> HEAD $BEFORE → $AFTER"
 if [[ -n "$(git status --porcelain -- src docs scripts package.json package-lock.json public 2>/dev/null | grep -v '^public/replay-maps' || true)" ]]; then
@@ -285,7 +289,8 @@ bash scripts/ensure_angel_boards.sh || true
 DISK_PUB="$ROOT/data/public"
 KV_PUB="$ROOT/data/kv-cache/data/public"
 mkdir -p "$KV_PUB"
-for pubf in rp-ledger.json rp-ladder.json match-history.json; do
+# Full ledger is multi-GB. Copying it on every deploy stalls the disk and the site.
+for pubf in rp-ladder.json match-history.json; do
   if [[ -f "$DISK_PUB/$pubf" ]]; then
     cp -a "$DISK_PUB/$pubf" "$KV_PUB/$pubf"
     echo "==> mirror $pubf → kv-cache (disk is canonical)"
@@ -463,16 +468,9 @@ fi
 # Home boards warm — WITHOUT public-rating (owned by bb-squad-warm-public above).
 cat >/etc/cron.d/bb-squad-warm <<EOF
 CRON_TZ=Europe/Moscow
-*/5 * * * * root curl -sk --max-time 60 -o /dev/null https://127.0.0.1/api/warm/rp-ledgers -H 'Host: bb-squad.ru' --resolve bb-squad.ru:443:127.0.0.1; curl -sk --max-time 25 -o /dev/null https://127.0.0.1/api/home-cw-pwr -H 'Host: bb-squad.ru' --resolve bb-squad.ru:443:127.0.0.1; curl -sk --max-time 25 -o /dev/null https://127.0.0.1/api/home-attendance-streaks -H 'Host: bb-squad.ru' --resolve bb-squad.ru:443:127.0.0.1; curl -sk --max-time 15 -o /dev/null https://127.0.0.1/api/home-mvp -H 'Host: bb-squad.ru' --resolve bb-squad.ru:443:127.0.0.1; curl -sk --max-time 15 -o /dev/null https://127.0.0.1/api/home-train-pwr -H 'Host: bb-squad.ru' --resolve bb-squad.ru:443:127.0.0.1
+*/5 * * * * root curl -sk --max-time 60 -o /dev/null https://127.0.0.1/api/warm/rp-ledgers -H 'Host: bb-squad.ru' -H 'x-cron-secret: ${WARM_SECRET}' --resolve bb-squad.ru:443:127.0.0.1; curl -sk --max-time 25 -o /dev/null https://127.0.0.1/api/home-cw-pwr -H 'Host: bb-squad.ru' --resolve bb-squad.ru:443:127.0.0.1; curl -sk --max-time 25 -o /dev/null https://127.0.0.1/api/home-attendance-streaks -H 'Host: bb-squad.ru' --resolve bb-squad.ru:443:127.0.0.1; curl -sk --max-time 15 -o /dev/null https://127.0.0.1/api/home-mvp -H 'Host: bb-squad.ru' --resolve bb-squad.ru:443:127.0.0.1
 EOF
 chmod 644 /etc/cron.d/bb-squad-warm
-
-# tier-board живёт вне git (KV autofit) — подтянуть с локального blackberry-kv зеркала
-if [[ -f /var/www/blackberry-kv/data/tier-board.json ]]; then
-  mkdir -p "$ROOT/data/kv-cache/data"
-  cp -f /var/www/blackberry-kv/data/tier-board.json "$ROOT/data/kv-cache/data/tier-board.json"
-  echo "==> tier-board.json restored into kv-cache/data"
-fi
 
 echo "==> attendance hourly publish cron (:00 MSK)"
 chmod +x "$ROOT/scripts/publish_attendance_hourly.sh" 2>/dev/null || true

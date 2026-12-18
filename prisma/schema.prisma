@@ -308,6 +308,7 @@ model BbCoinOrder {
 
 enum VipPurchaseStatus {
   PENDING
+  FULFILLING
   PAID
   FAILED
   CANCELLED

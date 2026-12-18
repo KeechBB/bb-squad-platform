@@ -1,3 +1,7 @@
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/lib/auth";
+import { getUserClanMembership } from "@/lib/clanAccess";
+import { isBuiltinSuperAdmin } from "@/lib/admin";
 import { liveSubscribe } from "@/lib/liveBus";
 
 export const runtime = "nodejs";
@@ -6,7 +10,15 @@ export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ id: string }> };
 
 export async function GET(req: Request, ctx: Ctx) {
+  const session = await getServerSession(authOptions);
+  const steamId = session?.user?.steamId || "";
+  if (!steamId) return new Response("Unauthorized", { status: 401 });
   const { id } = await ctx.params;
+  const membership = await getUserClanMembership(steamId);
+  const sameClan = membership?.membership.clanId === id;
+  if (!sameClan && !isBuiltinSuperAdmin(steamId)) {
+    return new Response("Forbidden", { status: 403 });
+  }
   const channel = `clan:${id}`;
   const encoder = new TextEncoder();
 

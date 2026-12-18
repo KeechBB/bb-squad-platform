@@ -107,7 +107,9 @@ export async function GET(_req: Request, ctx: Ctx) {
       logoUrl: f.logoUrl,
       color: f.color,
     })),
-    salaryPlayers: allPlayers.map((p) => ({
+    salaryPlayers: allPlayers
+      .filter((p) => isKeech || p.factionId === factionId)
+      .map((p) => ({
       userId: p.userId,
       nick: p.nick,
       seat: p.seat,

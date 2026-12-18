@@ -1,6 +1,10 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { runPanelka, type PanelkaServer } from "@/lib/panelkaRcon";
+import {
+  readPanelkaRosterDiskCache,
+  runPanelka,
+  type PanelkaServer,
+} from "@/lib/panelkaRcon";
 
 export type FruitGardenKey = "PB1" | "PB2";
 
@@ -21,7 +25,34 @@ export type FruitGardenStatus = {
   live: boolean;
   updatedAt: string;
   error: string | null;
+  roster: string[];
 };
+
+function rosterNames(key: FruitGardenKey): string[] {
+  const cached = readPanelkaRosterDiskCache(key, 45);
+  if (!cached) return [];
+  const names: string[] = [];
+  for (const team of cached.teams as {
+    squads?: { players?: { name?: string }[] }[];
+    loose?: { name?: string }[];
+  }[]) {
+    for (const sq of team.squads || []) {
+      for (const p of sq.players || []) {
+        const name = String(p?.name || "").trim();
+        if (name) names.push(name);
+      }
+    }
+    for (const p of team.loose || []) {
+      const name = String(p?.name || "").trim();
+      if (name) names.push(name);
+    }
+  }
+  return names;
+}
+
+function withRoster(status: FruitGardenStatus): FruitGardenStatus {
+  return { ...status, roster: rosterNames(status.key) };
+}
 
 const CACHE_DIR = path.join(process.cwd(), "data", "cache");
 const CACHE_TTL_MS = 8_000;
@@ -88,6 +119,7 @@ function normalize(
     live: !err && map !== "нет ответа",
     updatedAt: new Date().toISOString(),
     error: err,
+    roster: [],
   };
 }
 
@@ -126,7 +158,7 @@ export async function getFruitGardenStatus(
   const key = parseFruitGardenKey(opts?.key);
   if (!opts?.force) {
     const cached = await readCache(key);
-    if (cached) return cached;
+    if (cached) return withRoster(cached);
   }
   try {
     const data = (await runPanelka(["status", key], 25000)) as {
@@ -136,14 +168,14 @@ export async function getFruitGardenStatus(
     const row = Array.isArray(data?.servers) ? data.servers[0] : null;
     const status = normalize(key, row);
     await writeCache(status);
-    return status;
+    return withRoster(status);
   } catch (e) {
     const cached = await readCache(key);
     if (cached) {
-      return {
+      return withRoster({
         ...cached,
         error: cached.error || (e instanceof Error ? e.message : "нет ответа"),
-      };
+      });
     }
     return normalize(key, {
       key,

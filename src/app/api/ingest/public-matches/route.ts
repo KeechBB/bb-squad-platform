@@ -46,7 +46,7 @@ export async function POST(req: Request) {
   }
 
   const events = Array.isArray(body.events) ? body.events : [];
-  if (events.length > 500) {
+  if (events.length > 2000) {
     return NextResponse.json({ error: "too many events" }, { status: 400 });
   }
   if (events.length === 0) {

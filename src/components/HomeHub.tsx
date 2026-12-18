@@ -7,6 +7,7 @@ import { HomeHubTiles } from "@/components/HomeHubTiles";
 import { HOME_HUB_SHOW_TILES, type HomeHubTile } from "@/lib/homeHub";
 import type { HubTileLayout } from "@/lib/homeHubLayoutShared";
 import type { EventDayProgress } from "@/lib/eventDay";
+import type { FruitGardenStatus } from "@/lib/fruitGardenStatus";
 
 type Props = {
   showCw: boolean;
@@ -15,6 +16,7 @@ type Props = {
   tiles: HomeHubTile[];
   eventDay: EventDayProgress;
   eventDayLoggedIn: boolean;
+  fruit?: { PB1?: FruitGardenStatus; PB2?: FruitGardenStatus };
 };
 
 const HUB_SNOW = Array.from({ length: 28 }, (_, i) => i);
@@ -26,6 +28,7 @@ export function HomeHub({
   tiles,
   eventDay,
   eventDayLoggedIn,
+  fruit,
 }: Props) {
   return (
     <div className="home-hub" aria-label="Разделы платформы">
@@ -73,7 +76,7 @@ export function HomeHub({
 
       <HomeEventDay progress={eventDay} loggedIn={eventDayLoggedIn} />
 
-      <HomeFruitGardenOnline />
+      <HomeFruitGardenOnline initial={fruit} />
 
       <div className="home-hub-poly">
         {HOME_HUB_SHOW_TILES ? (

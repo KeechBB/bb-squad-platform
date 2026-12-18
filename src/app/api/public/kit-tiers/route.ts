@@ -22,7 +22,7 @@ export async function GET() {
     return NextResponse.json(
       {
         ok: true,
-        tiers: payload.tiers,
+        tiers: [],
         ranking: payload.ranking,
         updatedAt: payload.updatedAt,
       },

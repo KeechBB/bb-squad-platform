@@ -3,7 +3,6 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { buildPlayerPublicCombatStats } from "@/lib/publicCombat";
 import { lookupPlayerPublicRp } from "@/lib/publicRp";
-import { lookupPlayerTrainPwr } from "@/lib/homeTrainPwr";
 import { readStoredProfileView } from "@/lib/profileViewSnapshot";
 
 export const runtime = "nodejs";
@@ -50,10 +49,7 @@ export async function GET(req: Request) {
 
   // Быстрые части — без лишнего prisma.user
   if (part === "train-pwr") {
-    const trainPwr = nick
-      ? await lookupPlayerTrainPwr(nick).catch(() => null)
-      : null;
-    return NextResponse.json({ trainPwr }, { headers: hdr });
+    return NextResponse.json({ trainPwr: null }, { headers: hdr });
   }
 
   if (part === "public-head") {
@@ -69,13 +65,12 @@ export async function GET(req: Request) {
   }
 
   if (part === "head") {
-    const [trainPwr, rp, combat] = await Promise.all([
-      nick ? lookupPlayerTrainPwr(nick).catch(() => null) : null,
+    const [rp, combat] = await Promise.all([
       nick ? lookupPlayerPublicRp(nick).catch(() => null) : null,
       nick ? buildPlayerPublicCombatStats(nick).catch(() => null) : null,
     ]);
     return NextResponse.json(
-      { trainPwr, publicSummary: { rp, combat } },
+      { trainPwr: null, publicSummary: { rp, combat } },
       { headers: hdr }
     );
   }

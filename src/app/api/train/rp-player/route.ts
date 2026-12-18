@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
-import { lookupPlayerTrainRp } from "@/lib/trainRp";
 
 export const dynamic = "force-dynamic";
 
@@ -13,9 +12,9 @@ export async function GET(req: Request) {
   if (!nick) {
     return NextResponse.json({ error: "nick required" }, { status: 400 });
   }
-  const player = await lookupPlayerTrainRp(nick, { full: true });
+  void nick;
   return NextResponse.json(
-    { player },
+    { player: null },
     {
       headers: {
         "Cache-Control": "private, max-age=60, stale-while-revalidate=120",

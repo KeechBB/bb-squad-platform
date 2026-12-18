@@ -1,17 +1,12 @@
 import { TrainingSessionsCard } from "@/components/TrainingSessionsCard";
 import { ProfilePublicRatingCard } from "@/components/ProfilePublicRatingCard";
-import { ProfileTrainPwrCard } from "@/components/ProfileTrainPwrCard";
 import { loadUserTrainingStats } from "@/lib/trainingStats";
 import { loadUserPublicAttendanceStats } from "@/lib/publicAttendance";
 import { lookupPublicProfileSummary } from "@/lib/publicCombat";
-import { lookupPlayerTrainPwr } from "@/lib/homeTrainPwr";
 
-/** Поток: карточка тренировочного PWR без блокировки shell. */
-export async function ProfileTrainPwrSlot({ nick }: { nick: string }) {
-  const trainPwr = nick
-    ? await lookupPlayerTrainPwr(nick).catch(() => null)
-    : null;
-  return <ProfileTrainPwrCard stats={trainPwr} compareNick={nick} />;
+/** Тренировочный RP снят. Слот больше ничего не рисует. */
+export async function ProfileTrainPwrSlot(_props: { nick: string }) {
+  return null;
 }
 
 /** Поток: паблик RP/combat без блокировки shell. */

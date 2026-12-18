@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { getHomeDashboardData } from "@/lib/homePageData";
 import { emptyHomeTrainPwrBoard } from "@/lib/homeTrainPwr";
 
 export const dynamic = "force-dynamic";
@@ -10,8 +9,7 @@ const hdr = {
 
 export async function GET() {
   try {
-    const data = await getHomeDashboardData();
-    return NextResponse.json(data.pwrBoard, { headers: hdr });
+    return NextResponse.json(emptyHomeTrainPwrBoard(), { headers: hdr });
   } catch (e) {
     return NextResponse.json(
       {

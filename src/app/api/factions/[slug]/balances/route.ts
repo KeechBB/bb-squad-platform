@@ -34,6 +34,10 @@ export async function GET(req: Request, ctx: Ctx) {
   const factionId = String(url.searchParams.get("factionId") || "").trim();
   const userId = String(url.searchParams.get("userId") || "").trim();
 
+  if (factionId && factionId !== loaded.view.id && !loaded.view.keech) {
+    return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  }
+
   if (factionId) {
     const f = await prisma.faction.findUnique({
       where: { id: factionId },
@@ -55,6 +59,13 @@ export async function GET(req: Request, ctx: Ctx) {
   }
 
   if (userId) {
+    const sameFaction = await prisma.factionMember.findFirst({
+      where: { factionId: loaded.view.id, userId },
+      select: { id: true },
+    });
+    if (!sameFaction && !loaded.view.keech && loaded.me?.id !== userId) {
+      return NextResponse.json({ error: "forbidden" }, { status: 403 });
+    }
     const u = await prisma.user.findUnique({
       where: { id: userId },
       select: {
@@ -86,11 +97,25 @@ export async function GET(req: Request, ctx: Ctx) {
     });
   }
 
-  const [factions, players, selfList] = await Promise.all([
+  const [allFactions, allPlayers, selfList] = await Promise.all([
     listBalanceFactions(),
     listBalancePlayers(),
     getSelfListStatus(loaded.me?.id ?? null),
   ]);
+  const factions = loaded.view.keech
+    ? allFactions
+    : allFactions.filter((f) => f.id === loaded.view.id);
+  const players = (loaded.view.keech
+    ? allPlayers
+    : allPlayers.filter((p) => p.factionId === loaded.view.id)
+  ).map((p) => ({
+    ...p,
+    steamId: loaded.view.canManage || loaded.view.keech ? p.steamId : null,
+    balance:
+      loaded.view.canManage || loaded.view.keech || p.userId === loaded.me?.id
+        ? p.balance
+        : 0,
+  }));
 
   return NextResponse.json({
     minYmd: BALANCES_DAY_MIN_YMD,

@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { hitmapAveragesByTier } from "@/lib/squadHits";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,9 +17,8 @@ export async function OPTIONS() {
 /** Средние карты попаданий по тирам 1–4 (для аналитики ТМ в KV). */
 export async function GET() {
   try {
-    const tiers = await hitmapAveragesByTier();
     return NextResponse.json(
-      { ok: true, tiers, updatedAt: new Date().toISOString() },
+      { ok: true, tiers: [], updatedAt: new Date().toISOString() },
       { headers: CORS }
     );
   } catch (e) {

@@ -1,13 +1,23 @@
 import { NextResponse } from "next/server";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/lib/auth";
 import {
   isProfileHistoryKind,
   pageProfileLines,
   rebuildAllPublicLines,
 } from "@/lib/profileMatchLines";
+import { clientIp, rateLimitOk } from "@/lib/rateLimit";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
+  const session = await getServerSession(authOptions);
+  if (!session?.user?.steamId || !session.user.profileComplete) {
+    return NextResponse.json({ error: "auth" }, { status: 401 });
+  }
+  if (!rateLimitOk(`history:${clientIp(req)}`, 60, 60_000)) {
+    return NextResponse.json({ error: "slow down" }, { status: 429 });
+  }
   const url = new URL(req.url);
   const nick = url.searchParams.get("nick")?.trim() || "";
   const steamId = url.searchParams.get("steamId")?.trim() || "";

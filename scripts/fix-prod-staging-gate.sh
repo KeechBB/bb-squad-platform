@@ -8,7 +8,7 @@ echo "==> $(date -Is) fix prod staging-gate leak"
 
 cd "$PROD"
 git fetch origin main
-git reset --hard origin/main
+git merge --ff-only origin/main
 
 # Strip gate flags from PROD .env (keep staging copy alone)
 if [[ -f .env ]]; then

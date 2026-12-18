@@ -3,18 +3,19 @@ import { getPublicRatingPagePayload } from "@/lib/publicRatingPageCache";
 
 export const dynamic = "force-dynamic";
 
-/** Рейтинг паблика уже в первом ответе — снимок с диска, без второго запроса на 342 КБ. */
+/** Первый экран — только верх таблицы. Полный снимок клиент догружает сам. */
 export default async function PublicRatingPage() {
   const data = await getPublicRatingPagePayload();
   return (
     <main className="public-rating-page">
       <PublicRatingLoader
         initial={{
-          rows: data.board.rows,
+          rows: data.board.rows.slice(0, 50),
           matches: data.board.matches,
           updatedAt: data.board.updatedAt,
-          matchHistory: data.matchHistory,
+          matchHistory: data.matchHistory.slice(0, 40),
         }}
+        hydrateFull
       />
     </main>
   );

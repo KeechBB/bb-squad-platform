@@ -59,9 +59,9 @@ export function ClanRosterChart({ buckets }: Props) {
   return (
     <aside className="clan-roster-chart" aria-label="Распределение состава">
       <p className="eyebrow">состав</p>
-      <h3 className="clan-roster-chart-title">Ранги</h3>
+      <h3 className="clan-roster-chart-title">Состав</h3>
       <p className="muted clan-roster-chart-lead">
-        Резерв и тиры 1–4. Новички без тира — Тир 4.
+        Игроки клана по ролям в составе.
       </p>
 
       {total === 0 ? (

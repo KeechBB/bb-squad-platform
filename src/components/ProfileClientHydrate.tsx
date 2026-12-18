@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { ProfileTrainPwrCard } from "@/components/ProfileTrainPwrCard";
 import { ProfilePublicRatingCard } from "@/components/ProfilePublicRatingCard";
 import { TrainingSessionsCard } from "@/components/TrainingSessionsCard";
 import { ProfileStatsTabs } from "@/components/ProfileStatsTabs";
@@ -259,11 +258,6 @@ export function ProfileClientHydrate({
   if (slot === "head") {
     return (
       <>
-        {loading && !trainPwr ? (
-          <Fallback label="Загрузка Train PWR…" />
-        ) : (
-          <ProfileTrainPwrCard stats={trainPwr} compareNick={nick} />
-        )}
         {loading && !publicSummary ? (
           <Fallback label="Загрузка паблик-рейтинга…" />
         ) : failed && !publicSummary ? (

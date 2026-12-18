@@ -236,19 +236,10 @@ export async function buildPlayerCareerFeed(nick: string): Promise<PlayerCareerF
 
   const [kv, board, rpLedger, pubLedger, tierLogs, bpState] = await Promise.all([
     buildPlayerKvStats(want).catch(() => null),
-    loadKvJson<TierBoardJson>("data/tier-board.json"),
-    loadRpLadder().catch(() => null),
+    Promise.resolve(null as TierBoardJson | null),
+    Promise.resolve(null as Awaited<ReturnType<typeof loadRpLadder>>),
     loadPublicRpLadder().catch(() => null),
-    prisma.tierChangeLog
-      .findMany({
-        where: {
-          nick: { equals: want, mode: "insensitive" },
-          changedAt: { gte: new Date(`${cutoff}T00:00:00.000Z`) },
-        },
-        orderBy: { changedAt: "desc" },
-        take: 30,
-      })
-      .catch(() => [] as Awaited<ReturnType<typeof prisma.tierChangeLog.findMany>>),
+    Promise.resolve([] as Awaited<ReturnType<typeof prisma.tierChangeLog.findMany>>),
     loadBattlePassState().catch(() => null),
   ]);
 

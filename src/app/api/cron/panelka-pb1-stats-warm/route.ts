@@ -3,31 +3,13 @@ import {
   warmPanelkaPb1StatsBatch,
   verifyPb1StatsSample,
 } from "@/lib/panelkaPlayerPb1Stats";
+import { cronSecretOk } from "@/lib/cronAuth";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 180;
 
 function authorized(req: NextRequest): boolean {
-  const secret = (
-    process.env.CRON_SECRET ||
-    process.env.ATTENDANCE_CRON_SECRET ||
-    ""
-  ).trim();
-  const hdr =
-    req.headers.get("x-cron-secret") ||
-    req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ||
-    "";
-  if (secret && hdr === secret) return true;
-  if (req.headers.get("x-bb-panelka-pb1-warm") === "1") return true;
-  const host = (req.headers.get("host") || "").toLowerCase();
-  const xf = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim();
-  const loopbackHost =
-    host.startsWith("127.0.0.1") ||
-    host.startsWith("localhost") ||
-    host.startsWith("[::1]");
-  const loopbackXf = !xf || xf === "127.0.0.1" || xf === "::1";
-  if (loopbackHost && loopbackXf) return true;
-  return false;
+  return cronSecretOk(req);
 }
 
 /** Warm PB1 player-card stats cache (admin panel). */

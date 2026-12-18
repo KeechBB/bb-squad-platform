@@ -3,24 +3,13 @@ import {
   nightBetWindowAt,
   settleNightBetWindow,
 } from "@/lib/factionNightBets";
+import { cronSecretOk } from "@/lib/cronAuth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 function authorized(req: Request): boolean {
-  const secret =
-    process.env.CRON_SECRET ||
-    process.env.ATTENDANCE_CRON_SECRET ||
-    "";
-  if (!secret) {
-    // localhost cron without secret (как faction-race header)
-    const h = req.headers.get("x-bb-night-bets-cron");
-    return h === "1";
-  }
-  const auth = req.headers.get("authorization") || "";
-  const bearer = auth.startsWith("Bearer ") ? auth.slice(7) : "";
-  const hdr = req.headers.get("x-cron-secret") || "";
-  return bearer === secret || hdr === secret || req.headers.get("x-bb-night-bets-cron") === "1";
+  return cronSecretOk(req);
 }
 
 /** Итог ставок ровно после 01:00 МСК (кто набрал больше гринда за тренировку). */

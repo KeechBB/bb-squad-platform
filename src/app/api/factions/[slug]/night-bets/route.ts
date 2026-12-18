@@ -60,6 +60,9 @@ export async function GET(req: Request, ctx: Ctx) {
   if (loaded.error || !loaded.view) {
     return NextResponse.json({ error: "Нет доступа" }, { status: 404 });
   }
+  if (!steamId || (!loaded.view.mySeat && !loaded.view.keech)) {
+    return NextResponse.json({ error: "Нет доступа" }, { status: 403 });
+  }
 
   const view = loaded.view;
   const keech = Boolean(steamId && isBuiltinSuperAdmin(steamId));

@@ -12,7 +12,6 @@ import {
 } from "@/components/ProfileMatchStatsModal";
 import { PublicRpGuide } from "@/components/PublicRpGuide";
 import { NickPatchMark } from "@/components/NickPatchMark";
-import { Season3NySoonBanner } from "@/components/Season3NySoonBanner";
 import {
   normalizeProfileNickStyle,
   profileNickStyleCssClass,
@@ -1094,7 +1093,6 @@ export function PublicRatingClient({
         onClose={() => setMatchOpen(null)}
       />
 
-      <Season3NySoonBanner className="bp-ny-soon-page" />
     </div>
   );
 }

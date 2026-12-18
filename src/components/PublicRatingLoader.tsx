@@ -12,12 +12,18 @@ type Payload = {
   matchHistory: PublicMatchRow[];
 };
 
-export function PublicRatingLoader({ initial }: { initial?: Payload | null }) {
+export function PublicRatingLoader({
+  initial,
+  hydrateFull = false,
+}: {
+  initial?: Payload | null;
+  hydrateFull?: boolean;
+}) {
   const [data, setData] = useState<Payload | null>(initial || null);
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
-    if (initial) return;
+    if (initial && !hydrateFull) return;
     let cancelled = false;
     (async () => {
       try {
@@ -28,7 +34,7 @@ export function PublicRatingLoader({ initial }: { initial?: Payload | null }) {
         const json = (await res.json()) as Payload;
         if (!cancelled) setData(json);
       } catch (e) {
-        if (!cancelled) {
+        if (!cancelled && !initial) {
           setErr(e instanceof Error ? e.message : "load failed");
         }
       }
@@ -36,7 +42,7 @@ export function PublicRatingLoader({ initial }: { initial?: Payload | null }) {
     return () => {
       cancelled = true;
     };
-  }, [initial]);
+  }, [initial, hydrateFull]);
 
   if (err) {
     return (

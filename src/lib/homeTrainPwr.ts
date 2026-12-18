@@ -505,84 +505,15 @@ export async function buildTrainPwrLeaderboard(): Promise<TrainPwrLeaderboard> {
 }
 
 export async function buildHomeTrainPwrBoard(): Promise<HomeTrainPwrBoard> {
-  const { buildTrainRpLeaderboard } = await import("@/lib/trainRp");
-  const { loadNickPatchByNick } = await import("@/lib/nickPatchesCache");
-  const [board, cosmetics] = await Promise.all([
-    buildTrainRpLeaderboard(),
-    loadNickPatchByNick().catch(() => new Map()),
-  ]);
-  const rows: HomeTrainPwrRow[] = board.rows.map((r) => {
-    const rp = Math.round(Number(r.rp) || 0);
-    const cos = cosmetics.get(String(r.nick || "").trim().toLowerCase());
-    return {
-      nick: r.nick,
-      rp,
-      pwr: rp,
-      rankLabel: r.rankLabel,
-      rankKey: r.rankKey,
-      games: r.games,
-      place: r.place,
-      predatorPlace: r.predatorPlace ?? null,
-      nickPatch: cos?.patchId || null,
-      nickStyle: cos?.styleId || null,
-    };
-  });
-  return {
-    top10: rows.slice(0, 10),
-    players: board.players,
-    matches: board.matches,
-    updatedAt: board.updatedAt,
-  };
+  return emptyHomeTrainPwrBoard();
 }
 
 /** Профиль: RP / Rank / место + разбор по картам. */
 export async function lookupPlayerTrainPwr(
   nick: string
 ): Promise<HomeTrainPwrRow | null> {
-  const clean = String(nick || "").trim();
-  if (!clean) return null;
-  const { loadRpLadder } = await import("@/lib/trainRp");
-  // slim ladder only (~0.2MB) — drilldown loads full ledger via /api/train/rp-player
-  const ladder = await loadRpLadder();
-  if (!ladder?.players) return null;
-  const key = nickKey(clean);
-  const player =
-    ladder.players[key] ||
-    Object.values(ladder.players).find((p) => nickKey(p.nick) === key) ||
-    null;
-  if (!player) return null;
-  const place =
-    (ladder.leaderboard || []).findIndex(
-      (r) => nickKey(r.nick) === nickKey(player.nick)
-    ) + 1 || null;
-  const rp = Math.round(Number(player.rp) || 0);
-  const rankLabel = player.predatorPlace
-    ? `PREDATOR #${player.predatorPlace}`
-    : player.rankLabel;
-  return {
-    nick: player.nick,
-    rp,
-    pwr: rp,
-    rankLabel,
-    rankKey: player.rankKey,
-    games: player.matches?.length || 0,
-    place: place || (ladder.leaderboard?.length || 0) + 1,
-    predatorPlace: player.predatorPlace ?? null,
-    matches: await (
-      await import("@/lib/trainRp")
-    ).withTrainMatchTimes(
-      (player.matches || []).map((m) => ({
-        id: m.id,
-        map: m.map,
-        date: m.date,
-        net: m.net,
-        kills: [],
-        deaths: [],
-        teamkills: [],
-        revives: [],
-      }))
-    ),
-  };
+  void nick;
+  return null;
 }
 
 export type TrainMatchHistoryRow = {
@@ -1246,13 +1177,12 @@ export async function buildPlayerTrainCombatStats(
   async function withTrainRp(
     base: typeof emptyBase & { nick: string }
   ): Promise<PlayerTrainCombatStats> {
-    const trainRp = await lookupPlayerTrainPwr(base.nick).catch(() => null);
     return {
       ...base,
-      rp: trainRp?.rp ?? null,
-      rankLabel: trainRp?.rankLabel ?? null,
-      rankKey: trainRp?.rankKey ?? null,
-      predatorPlace: trainRp?.predatorPlace ?? null,
+      rp: null,
+      rankLabel: null,
+      rankKey: null,
+      predatorPlace: null,
     };
   }
 

@@ -3,8 +3,10 @@
 # Crontab MSK: 0 1 * * * (+ дубль 1 1 на случай лага).
 set -euo pipefail
 URL="${AUCTION_SETTLE_CRON_URL:-http://127.0.0.1:3000/api/cron/auction-settle}"
+# shellcheck source=cron_secret_header.sh
+source "$(dirname "$0")/cron_secret_header.sh"
 curl -fsS -X POST "$URL" \
-  -H "x-bb-auction-settle-cron: 1" \
+  "${CRON_HDR[@]}" \
   -H "content-type: application/json" \
   -d '{}'
 echo

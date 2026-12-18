@@ -53,7 +53,30 @@ export async function GET(_req: Request, ctx: Ctx) {
   if (error) return error;
   const { id } = await ctx.params;
 
-  const user = await prisma.user.findUnique({ where: { id } });
+  const user = await prisma.user.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      steamId: true,
+      steamName: true,
+      steamAvatar: true,
+      avatarUrl: true,
+      name: true,
+      nick: true,
+      age: true,
+      role: true,
+      profileComplete: true,
+      regNo: true,
+      createdAt: true,
+      lastSeenAt: true,
+      discordTag: true,
+      telegram: true,
+      reserveUntil: true,
+      reserveReason: true,
+      dayOffUntil: true,
+      dayOffReason: true,
+    },
+  });
   if (!user) {
     return NextResponse.json({ error: "Не найден" }, { status: 404 });
   }

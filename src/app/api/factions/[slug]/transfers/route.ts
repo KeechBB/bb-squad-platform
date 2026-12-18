@@ -48,6 +48,9 @@ export async function GET(_req: Request, ctx: Ctx) {
   if (loaded.error || !loaded.view) {
     return NextResponse.json({ error: "Нет доступа" }, { status: 404 });
   }
+  if (!session?.user?.steamId || (!loaded.view.mySeat && !loaded.view.keech)) {
+    return NextResponse.json({ error: "Нет доступа" }, { status: 403 });
+  }
 
   // Догон гринда ДО выдачи сводок — иначе UI отдаёт кэш без свежих каток.
   await creditGrindRecentTrains(80).catch((e) => {
@@ -471,7 +474,10 @@ export async function GET(_req: Request, ctx: Ctx) {
         label: `${e.amount > 0 ? "+" : ""}${e.amount} ${BD_MARK}`,
         userId: e.userId || null,
         nick: (u?.nick || u?.steamName || null) as string | null,
-        steamId: (u?.steamId || null) as string | null,
+        steamId:
+          loaded.view.canManage || loaded.view.keech
+            ? ((u?.steamId || null) as string | null)
+            : null,
       };
     }),
     grindMatches,

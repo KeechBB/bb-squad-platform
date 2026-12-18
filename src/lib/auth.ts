@@ -8,6 +8,11 @@ import {
   isBuiltinSuperAdmin,
 } from "@/lib/admin";
 
+const sessionUserMem = new Map<
+  string,
+  { at: number; user: NonNullable<Awaited<ReturnType<typeof prisma.user.findUnique>>> }
+>();
+
 const callbacks: NextAuthOptions["callbacks"] = {
   async signIn({ account, profile }) {
     if (account?.provider !== "steam" || !profile) return false;
@@ -87,9 +92,17 @@ const callbacks: NextAuthOptions["callbacks"] = {
     }
 
     if (token.steamId) {
-      const user = await prisma.user.findUnique({
-        where: { steamId: token.steamId },
-      });
+      const steamId = String(token.steamId);
+      const hit = sessionUserMem.get(steamId);
+      const user =
+        hit && Date.now() - hit.at < 15_000
+          ? hit.user
+          : await prisma.user.findUnique({
+              where: { steamId },
+            });
+      if (user && !(hit && Date.now() - hit.at < 15_000)) {
+        sessionUserMem.set(steamId, { at: Date.now(), user });
+      }
       if (user) {
         token.id = user.id;
         token.name = user.name;

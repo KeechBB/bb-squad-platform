@@ -826,6 +826,23 @@ def process_match(
     }
 
 
+def _ledger_match_ids() -> set[str]:
+    """Match ids from the slim ladder. Avoids parsing the multi-GB ledger."""
+    if not OUT_LADDER_PRIMARY.is_file():
+        return set()
+    try:
+        data = json.loads(OUT_LADDER_PRIMARY.read_text(encoding="utf-8"))
+    except Exception as e:
+        print(f"warn: could not read {OUT_LADDER_PRIMARY}: {e}", flush=True)
+        return set()
+    ids: set[str] = set()
+    for m in (data.get("matches") or []) if isinstance(data, dict) else []:
+        mid = str((m or {}).get("id") or "")
+        if mid:
+            ids.add(mid)
+    return ids
+
+
 def _load_existing_ledger() -> dict | None:
     """Read only the canonical disk ledger — never kv-cache / KV mirrors."""
     if not OUT_PRIMARY.is_file():
@@ -1228,6 +1245,15 @@ def main() -> None:
                 f"ABORT --full: discovered {len(matches)} matches would shrink "
                 f"live history ({guard_m}). Use BB_PUBLIC_RP_FULL_FORCE=1 only "
                 f"if you really mean it.",
+                flush=True,
+            )
+            return
+
+    if not force_full and not rescore_ids and not args.rescore_last and not str(args.rescore_from or "").strip():
+        done_fast = _ledger_match_ids()
+        if done_fast and all(m["id"] in done_fast for m in matches):
+            print(
+                f"public RP up to date ({len(done_fast)} matches) — nothing to append",
                 flush=True,
             )
             return

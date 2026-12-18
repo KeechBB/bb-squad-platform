@@ -11,7 +11,6 @@ import { loadPublicRpOneFromDb } from "@/lib/rpDbRead";
 import { lookupPlayerPublicRp } from "@/lib/publicRp";
 import {
   buildPlayerTrainCombatStats,
-  lookupPlayerTrainPwr,
 } from "@/lib/homeTrainPwr";
 import { loadPlayerProfileHeavy } from "@/lib/playerProfileHeavy";
 import { loadReadyHistories } from "@/lib/profileMatchLines";
@@ -132,7 +131,7 @@ export async function buildProfileViewPayload(
   const collision = collisionBySiteNick(nick);
   const [trainPwr, livePlayer, combat, training, publicAtt, cwAtt, heavy] =
     await Promise.all([
-      lookupPlayerTrainPwr(nick).catch(() => null),
+      Promise.resolve(null),
       lookupPlayerPublicRp(nick, { steamId: steamForNick }).catch(() => null),
       buildPlayerPublicCombatStats(nick, { steamId: steamForNick }).catch(
         () => null

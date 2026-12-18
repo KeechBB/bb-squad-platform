@@ -1660,4 +1660,5 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    print("train RP retired — ledger rebuild skipped", flush=True)
+    raise SystemExit(0)

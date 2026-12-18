@@ -16,7 +16,7 @@ const PWR = {
   roleMax: 0.65,
   roleAvg: 0.35,
   impact: { role: 0.55, surv: 0.2, win: 0.25 },
-  tierMult: { 1: 1.4, 2: 1.3, 3: 1.2, 4: 1.1 } as Record<number, number>,
+  tierMult: { 1: 1, 2: 1, 3: 1, 4: 1 } as Record<number, number>,
   kdLowMult: 0.9,
 };
 

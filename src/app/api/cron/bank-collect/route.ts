@@ -1,23 +1,12 @@
 import { NextResponse } from "next/server";
 import { collectDueBankPayments } from "@/lib/bank";
+import { cronSecretOk } from "@/lib/cronAuth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 function authorized(req: Request): boolean {
-  const secret =
-    process.env.CRON_SECRET || process.env.ATTENDANCE_CRON_SECRET || "";
-  if (!secret) {
-    return req.headers.get("x-bb-bank-cron") === "1";
-  }
-  const auth = req.headers.get("authorization") || "";
-  const bearer = auth.startsWith("Bearer ") ? auth.slice(7) : "";
-  const hdr = req.headers.get("x-cron-secret") || "";
-  return (
-    bearer === secret ||
-    hdr === secret ||
-    req.headers.get("x-bb-bank-cron") === "1"
-  );
+  return cronSecretOk(req);
 }
 
 export async function POST(req: Request) {

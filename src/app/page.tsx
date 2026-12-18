@@ -27,6 +27,7 @@ import { factionSlugForSteam } from "@/lib/factions";
 import { buildEventDayProgress } from "@/lib/eventDay";
 import { ensureEventDayNickPatches } from "@/lib/profileBgUnlocks";
 import { prisma } from "@/lib/prisma";
+import { getFruitGardenStatus } from "@/lib/fruitGardenStatus";
 
 export const dynamic = "force-dynamic";
 
@@ -57,12 +58,16 @@ export default async function HomePage() {
     tileLayout,
     homeClanId,
     homeFactionSlug,
+    fruitPb1,
+    fruitPb2,
   ] = await Promise.all([
     getHomeDashboardData(),
     viewerIsBlackberry(userId),
     readHubTileLayout(),
     getUserHomeClanId(session?.user?.steamId),
     factionSlugForSteam(session?.user?.steamId),
+    getFruitGardenStatus({ key: "PB1" }).catch(() => null),
+    getFruitGardenStatus({ key: "PB2" }).catch(() => null),
   ]);
   const hubTiles = withViewerHubHrefs(HOME_HUB_TILES, {
     clanId: homeClanId,
@@ -175,6 +180,10 @@ export default async function HomePage() {
             tiles={hubTiles}
             eventDay={eventDay}
             eventDayLoggedIn={eventDayLoggedIn}
+            fruit={{
+              PB1: fruitPb1 || undefined,
+              PB2: fruitPb2 || undefined,
+            }}
           />
         ) : (
           <>
