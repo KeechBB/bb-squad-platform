@@ -7,9 +7,7 @@ import type {
   CompareSide,
   RpMatchListItem,
 } from "@/lib/playerCompare";
-import type { RpMatchEvent, RpPlayerMatch } from "@/lib/trainRp";
 import { formatYmdShort } from "@/lib/formatYmd";
-import { formatRpEventLabel, isVehicleRpEvent } from "@/lib/rpVehicleLabels";
 import { HitmapSilhouette } from "@/components/HitmapSilhouette";
 
 type Props = {
@@ -102,110 +100,19 @@ function StatCell({
   );
 }
 
-function fmtDelta(n: number) {
-  const v = Math.round(Number(n) || 0);
-  return v > 0 ? `+${v}` : String(v);
-}
-
-function romanFromPwr(pwr: number) {
-  const band = Math.min(9, Math.max(0, Math.floor(Math.max(0, pwr) / 100)));
-  const roman = ["I", "II", "III"] as const;
-  return roman[band % 3];
-}
-
-function pwrBarPct(pwr: number) {
-  return Math.max(8, Math.min(100, (Math.max(0, pwr) / 1000) * 100));
-}
-
-function RpEventList({
-  title,
-  kind,
-  events,
-}: {
-  title: string;
-  kind: "gain" | "loss";
-  events: RpMatchEvent[];
-}) {
-  const sum =
-    kind === "gain"
-      ? events.reduce((s, e) => s + e.delta, 0)
-      : -events.reduce((s, e) => s + Math.abs(e.delta), 0);
-  return (
-    <section className="compare-rp-ev-col">
-      <h5 className={`rp-breakdown-col-title ${kind === "gain" ? "gain" : "loss"}`}>
-        {title} ({events.length})
-      </h5>
-      <ul className="rp-breakdown-list compare-rp-ev-list">
-        {events.length === 0 ? (
-          <li className="muted">Нет</li>
-        ) : (
-          events.map((e, i) => {
-            const side = kind === "gain" ? "kill" : "death";
-            const vehicle = isVehicleRpEvent(e);
-            const text = vehicle
-              ? formatRpEventLabel(e, side)
-              : kind === "gain"
-                ? e.victim
-                : e.killer;
-            return (
-              <li key={`${kind}-${i}`}>
-                <span className="rp-ev-time">{e.time}</span>
-                <span className="rp-ev-nick" title={text}>
-                  {text}
-                </span>
-                <span
-                  className="rp-ev-bar-wrap"
-                  title={`weight ${kind === "gain" ? e.victimPwr : e.killerPwr}`}
-                >
-                  <span
-                    className={`rp-ev-bar ${kind === "gain" ? "gain" : "loss"}`}
-                    style={{
-                      width: `${pwrBarPct(
-                        kind === "gain" ? e.victimPwr : e.killerPwr
-                      )}%`,
-                    }}
-                  />
-                  <span className="rp-ev-roman">
-                    {romanFromPwr(kind === "gain" ? e.victimPwr : e.killerPwr)}
-                  </span>
-                </span>
-                <span
-                  className={`rp-ev-delta ${kind === "gain" ? "plus" : "minus"}`}
-                >
-                  {kind === "gain"
-                    ? fmtDelta(e.delta)
-                    : fmtDelta(-Math.abs(e.delta))}
-                </span>
-              </li>
-            );
-          })
-        )}
-      </ul>
-      <p className={`rp-breakdown-sum ${kind === "gain" ? "plus" : "minus"}`}>
-        Sum {fmtDelta(sum)}
-      </p>
-    </section>
-  );
-}
-
 function MatchRpSide({
   nick,
-  match,
   combat,
   hitmap,
-  otherNet,
   otherCombat,
   otherHitmap,
 }: {
   nick: string;
-  match: RpPlayerMatch | null;
   combat: CompareMatchBundle["meCombat"];
   hitmap: CompareMatchBundle["meHitmap"];
-  otherNet: number | null;
   otherCombat: CompareMatchBundle["meCombat"];
   otherHitmap: CompareMatchBundle["meHitmap"];
 }) {
-  const net = match ? Math.round(match.net) : null;
   const hm = hitmap || {
     bones: {},
     total: 0,
@@ -225,14 +132,6 @@ function MatchRpSide({
     <section className="compare-match-side">
       <header className="compare-match-side-head">
         <h4>{nick}</h4>
-        <div
-          className={`compare-match-net${
-            isBetter(net, otherNet) ? " is-better" : ""
-          }`}
-        >
-          <span className="muted">RP за катку</span>
-          <strong>{net == null ? "—" : fmtDelta(net)}</strong>
-        </div>
       </header>
 
       {combat ? (
@@ -265,24 +164,6 @@ function MatchRpSide({
         </div>
       ) : (
         <p className="muted compare-hitmap-empty">Нет статы по этой катке</p>
-      )}
-
-      {match ? (
-        <div className="compare-rp-ev-grid">
-          <RpEventList title="+ получил" kind="gain" events={match.kills} />
-          <RpEventList title="− отдал" kind="loss" events={match.deaths} />
-          {(match.revives?.length || 0) > 0 ? (
-            <RpEventList
-              title="+ поднял"
-              kind="gain"
-              events={match.revives || []}
-            />
-          ) : null}
-        </div>
-      ) : (
-        <p className="muted compare-hitmap-empty">
-          Нет RP-событий (не было give-up киллов)
-        </p>
       )}
 
       <div className="compare-match-hitmap">
@@ -352,35 +233,20 @@ function MatchCompareBlock({
           Катка · {dateShort} · {match.map}
         </h3>
         <p className="muted">
-          Стата матча · попадания · RP: за кого получил / кому отдал
+          Стата матча · попадания
         </p>
       </div>
       <div className="compare-match-pair">
         <MatchRpSide
           nick={leftNick}
-          match={match.me}
           combat={match.meCombat}
           hitmap={match.meHitmap}
-          otherNet={match.other ? Math.round(match.other.net) : null}
           otherCombat={match.otherCombat}
           otherHitmap={match.otherHitmap}
         />
         <div className="compare-vs-mid compare-match-mid">
           <span>VS</span>
           <div className="compare-diff">
-            <div
-              className={deltaCls(
-                match.me ? Math.round(match.me.net) : null,
-                match.other ? Math.round(match.other.net) : null
-              )}
-            >
-              RP{" "}
-              {match.me && match.other
-                ? fmtDelta(
-                    Math.round(match.me.net) - Math.round(match.other.net)
-                  )
-                : "—"}
-            </div>
             <div
               className={deltaCls(
                 match.meCombat?.kd ?? null,
@@ -401,10 +267,8 @@ function MatchCompareBlock({
         </div>
         <MatchRpSide
           nick={rightNick}
-          match={match.other}
           combat={match.otherCombat}
           hitmap={match.otherHitmap}
-          otherNet={match.me ? Math.round(match.me.net) : null}
           otherCombat={match.meCombat}
           otherHitmap={match.meHitmap}
         />
@@ -491,8 +355,6 @@ function SideBlock({
   const cw = side.cw;
   const oTrain = other.train;
   const oCw = other.cw;
-  const rpBetter = isBetter(side.rp, other.rp);
-  const placeBetter = isBetter(side.place, other.place, false);
 
   const trainAvgKills =
     train?.avgKills != null && train.matches > 0
@@ -528,20 +390,6 @@ function SideBlock({
     <div className="compare-side">
       <header className="compare-side-head">
         <h3>{side.nick}</h3>
-        <div className={`compare-rp-row${rpBetter ? " is-better" : ""}`}>
-          <span className={`home-pwr-badge rank-${side.rankKey}`}>
-            {side.rankLabel}
-          </span>
-          <strong>{side.rp != null ? Math.round(side.rp) : "—"}</strong>
-          <span className="muted">RP</span>
-          {side.place != null ? (
-            <span
-              className={`muted compare-place${placeBetter ? " is-better" : ""}`}
-            >
-              #{side.place}
-            </span>
-          ) : null}
-        </div>
       </header>
 
       <div className="compare-stats-grid">

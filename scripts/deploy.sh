@@ -154,10 +154,10 @@ fi
 AFTER="$(git rev-parse --short HEAD 2>/dev/null || echo '?')"
 echo "==> HEAD $BEFORE → $AFTER"
 if [[ -n "$(git status --porcelain -- src docs scripts package.json package-lock.json public 2>/dev/null | grep -v '^public/replay-maps' || true)" ]]; then
-  echo "==> WARN: still dirty after reset (unexpected paths):" >&2
+  echo "==> WARN: still dirty after fast-forward (unexpected paths):" >&2
   git status --porcelain -- src docs scripts package.json package-lock.json public 2>/dev/null | grep -v '^public/replay-maps' >&2 || true
 fi
-# Some ops use reset --hard after fetch; restore preserved files either way.
+# Restore preserved runtime files after the fast-forward.
 for f in "${PRESERVE_PUBLIC[@]}"; do
   if [[ -f "$f.deploybak" ]]; then
     # Prefer the larger bak — never let a concurrent deploy's stub overwrite live BP.

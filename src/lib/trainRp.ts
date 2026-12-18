@@ -357,9 +357,38 @@ export type RpMatchListItem = {
   label: string;
 };
 
-/** Список тренировочных матчей из RP ladder (новые сверху). */
+/** Список тренировочных матчей из календаря (новые сверху). RP больше не источник. */
 export async function listRpTrainingMatches(): Promise<RpMatchListItem[]> {
-  return [];
+  const index = await loadKvJsonCached<{
+    months?: { year?: number; month?: number; url?: string }[];
+  }>("data/training-index.json");
+  const out: RpMatchListItem[] = [];
+  for (const month of index?.months || []) {
+    if (!month.url) continue;
+    const doc = await loadKvJsonCached<{
+      matches?: { id?: string; map?: string; day?: number }[];
+    }>(month.url.replace(/^\//, ""));
+    const year = Number(month.year) || 0;
+    const mon = Number(month.month) || 0;
+    for (const match of doc?.matches || []) {
+      const id = String(match.id || "");
+      if (!id) continue;
+      const day = Number(match.day) || 0;
+      const date =
+        year && mon && day
+          ? `${year}-${String(mon).padStart(2, "0")}-${String(day).padStart(2, "0")}`
+          : "";
+      const map = String(match.map || id);
+      out.push({
+        id,
+        map,
+        date,
+        label: date ? `${date} · ${map}` : map,
+      });
+    }
+  }
+  out.sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+  return out;
 }
 
 /** Разбор RP одного игрока в конкретном матче (киллы / смерти / ресы / net). */

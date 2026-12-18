@@ -531,18 +531,12 @@ export function ProfileMatchStatsModal({ open, onClose }: Props) {
       };
     }
 
-    const kind = open.kind === "train" ? "train" : "cw";
     Promise.all([
       fetch(kvUrl(open.playersUrl), { cache: "no-store" }).then(async (res) => {
         if (!res.ok) throw new Error("Нет файла статистики");
         return res.json();
       }),
-      fetch(
-        `/api/match-pwr-delta?kind=${kind}&matchId=${encodeURIComponent(open.matchId)}`,
-        { cache: "no-store" }
-      )
-        .then(async (res) => (res.ok ? res.json() : { deltas: {} }))
-        .catch(() => ({ deltas: {} })),
+      Promise.resolve({ deltas: {} }),
     ])
       .then(([json, deltaPayload]) => {
         if (cancelled) return;
@@ -726,9 +720,7 @@ export function ProfileMatchStatsModal({ open, onClose }: Props) {
     });
   }, [rows, sortKey, sortDir, pwrDeltas]);
 
-  const showPwrDelta =
-    tab === "total" &&
-    (open?.kind === "train" || open?.kind === "public");
+  const showPwrDelta = tab === "total" && open?.kind === "public";
   const hideWarScore =
     open?.kind === "train" ||
     open?.kind === "public" ||

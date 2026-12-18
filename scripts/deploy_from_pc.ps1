@@ -44,7 +44,7 @@ Write-Host "==> commits ahead of origin/main: $ahead"
 git push origin main
 
 $sha = (git rev-parse --short HEAD).Trim()
-Write-Host "==> SSH deploy HEAD=$sha (VPS will reset --hard origin/main)"
+Write-Host "==> SSH deploy HEAD=$sha (VPS fast-forward only)"
 ssh -i $key -o ConnectTimeout=30 root@178.72.181.111 "cd /var/www/bb-squad-platform && bash scripts/deploy.sh"
 if ($LASTEXITCODE -ne 0) {
   throw "VPS deploy failed (exit $LASTEXITCODE)"

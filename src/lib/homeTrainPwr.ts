@@ -1,4 +1,4 @@
-import { readdirSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { loadTierIndex } from "@/lib/loadTierIndex";
 import { pickMvps } from "@/lib/homeMvp";
@@ -581,34 +581,45 @@ type TrainCorpusDoc = TrainPlayersDoc & {
 };
 
 /**
- * Уничтоженная техника: slim train ladder (~1MB) уже несёт vehicleKills.
- * Полный rp-ledger больше не парсим на request path.
+ * Уничтоженная техника берётся из файлов табло тренировок.
+ * RP-лестница для этого больше не читается.
  */
 function loadTrainVehicleKillIndex(): Promise<Record<string, Record<string, number>>> {
-  return memoTtl("train-vehicle-kills-v2-slim", PROFILE_CORPUS_TTL_MS, async () => {
-    const ladder = await loadFromKv<{
-      players?: Record<
-        string,
-        {
-          nick?: string;
-          matches?: { id?: string; vehicleKills?: number }[];
-        }
-      >;
-    }>("data/training/rp-ladder.json");
+  return memoTtl("train-vehicle-kills-v3-players", PROFILE_CORPUS_TTL_MS, async () => {
     const out: Record<string, Record<string, number>> = {};
-    for (const [bucket, p] of Object.entries(ladder?.players || {})) {
-      for (const m of p?.matches || []) {
-        const id = String(m?.id || "");
-        if (!id) continue;
-        const n = Math.max(0, Math.floor(Number(m?.vehicleKills) || 0));
-        if (!n) continue;
-        const slot = out[id] || (out[id] = {});
-        for (const raw of [p?.nick, bucket]) {
-          const k = nickKey(String(raw || ""));
+    for (const root of kvLocalRoots()) {
+      const dir = path.join(root, "data", "training", "players");
+      let names: string[] = [];
+      try {
+        names = readdirSync(dir).filter((n) => n.endsWith(".json"));
+      } catch {
+        continue;
+      }
+      for (const name of names) {
+        const id = name.replace(/\.json$/i, "");
+        let doc: {
+          players?: { nick?: string; vehicleKills?: number }[];
+          teamA?: { nick?: string; vehicleKills?: number }[];
+          teamB?: { nick?: string; vehicleKills?: number }[];
+        };
+        try {
+          doc = JSON.parse(readFileSync(path.join(dir, name), "utf8"));
+        } catch {
+          continue;
+        }
+        const rows = doc.players?.length
+          ? doc.players
+          : [...(doc.teamA || []), ...(doc.teamB || [])];
+        for (const row of rows) {
+          const n = Math.max(0, Math.floor(Number(row?.vehicleKills) || 0));
+          if (!n) continue;
+          const k = nickKey(String(row?.nick || ""));
           if (!k) continue;
+          const slot = out[id] || (out[id] = {});
           slot[k] = Math.max(slot[k] || 0, n);
         }
       }
+      if (Object.keys(out).length) break;
     }
     return out;
   });
@@ -730,7 +741,7 @@ function trainCorpusStamp(): string {
     const dir = path.join(root, "data", "training");
     try {
       const names = readdirSync(dir)
-        .filter((n) => n === "rp-ladder.json" || /^\d{4}-\d{2}\.json$/.test(n))
+        .filter((n) => /^\d{4}-\d{2}\.json$/.test(n))
         .sort();
       for (const name of names) {
         bits.push(
@@ -859,77 +870,8 @@ export async function buildPlayerTrainMatchHistory(
 
   if (!matchMetas.length) return [];
 
-  const { loadRpLadder, rpRankFromScore, lookupPlayerTrainRp } = await import(
-    "@/lib/trainRp"
-  );
-  const ladder = await loadRpLadder();
-  const rpPlayer = await lookupPlayerTrainRp(clean);
-
-  const ratedMatches = rpPlayer?.matches || [];
-  const ratedIds = new Set(ratedMatches.map((m) => m.id).filter(Boolean));
-  const rpNetByMatch = new Map<string, number>();
-  for (const m of ratedMatches) {
-    if (!m.id) continue;
-    rpNetByMatch.set(m.id, Number(m.net) || 0);
-  }
-  if (ladder?.matches) {
-    for (const m of ladder.matches) {
-      if (!m.id) continue;
-      // net из ladder для любых наших каток (даже если ещё нет в карточке игрока)
-      let sum = 0;
-      let hit = false;
-      for (const [n, net] of Object.entries(m.netByNick || {})) {
-        if (resolveKey(n) === want) {
-          sum += Number(net) || 0;
-          hit = true;
-        }
-      }
-      if (hit) {
-        if (!rpNetByMatch.has(m.id) || Number(rpNetByMatch.get(m.id)) === 0) {
-          rpNetByMatch.set(m.id, sum);
-        }
-        ratedIds.add(m.id);
-      }
-    }
-  }
-  const startRp = Number(ladder?.startRp) || 1000;
-  const step = Number(ladder?.step) || 150;
-  const radiant3Max = Number(ladder?.radiant3Max) || 4950;
-
-  // Общий ledger «angel» — RP только владельцу строки табло (ближайший спавн).
-  if (collision?.steamId) {
-    for (const meta of matchMetas) {
-      const ymd = `${meta.year}-${pad2(meta.month)}-${pad2(meta.day)}`;
-      const hm = String(meta.timeMsk || "").trim().slice(0, 5) || null;
-      if (!angelBoardOwner(ymd, hm)) {
-        rpNetByMatch.delete(meta.id);
-        ratedIds.delete(meta.id);
-      }
-    }
-  }
-
-  // Кумулятив RP только по каткам, которые реально в ledger (есть net).
   const rpAfterByMatch = new Map<string, number>();
   const rpDeltaByMatch = new Map<string, number>();
-  {
-    const metaOrder = new Map(
-      matchMetas.filter((m) => m.id).map((m) => [m.id, m.sortKey || ""])
-    );
-    const orderedIds = [...rpNetByMatch.keys()]
-      .filter((id) => metaOrder.has(id) || ratedIds.has(id))
-      .sort((a, b) => {
-        const ka = metaOrder.get(a) || `9999-${a}`;
-        const kb = metaOrder.get(b) || `9999-${b}`;
-        return ka.localeCompare(kb) || a.localeCompare(b);
-      });
-    let cum = 0;
-    for (const id of orderedIds) {
-      const net = rpNetByMatch.get(id)!;
-      cum += net;
-      rpDeltaByMatch.set(id, Math.round(net));
-      rpAfterByMatch.set(id, Math.round(startRp + cum));
-    }
-  }
 
   const history: TrainMatchHistoryRow[] = [];
   const metaById = new Map(matchMetas.map((m) => [m.id, m]));
@@ -1021,13 +963,13 @@ export async function buildPlayerTrainMatchHistory(
     }
     const dateLabel = `${pad2(meta.day)}.${pad2(meta.month)}.${meta.year}`;
     const timeRaw = String(meta.timeMsk || "").trim();
-    const hasRp = rpAfterByMatch.has(meta.id);
-    const rpDelta = hasRp ? rpDeltaByMatch.get(meta.id)! : null;
-    const rpAfter = hasRp ? rpAfterByMatch.get(meta.id)! : null;
-    const rk =
-      rpAfter != null
-        ? rpRankFromScore(rpAfter, step, radiant3Max)
-        : { label: "—", rankKey: "" };
+    const rpDelta = rpDeltaByMatch.has(meta.id)
+      ? rpDeltaByMatch.get(meta.id)!
+      : null;
+    const rpAfter = rpAfterByMatch.has(meta.id)
+      ? rpAfterByMatch.get(meta.id)!
+      : null;
+    const rk = { label: "—", rankKey: "" };
     history.push({
       matchId: meta.id,
       dateLabel,

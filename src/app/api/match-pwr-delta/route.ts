@@ -1,9 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import {
-  buildCwMatchPwrDeltas,
-  buildTrainMatchPwrDeltas,
-} from "@/lib/matchPwrDelta";
-
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
@@ -16,10 +11,7 @@ export async function GET(req: NextRequest) {
     );
   }
   try {
-    const deltas =
-      kind === "cw"
-        ? await buildCwMatchPwrDeltas(matchId)
-        : await buildTrainMatchPwrDeltas(matchId);
+    const deltas = {};
     return NextResponse.json(
       { matchId, kind, deltas },
       {
