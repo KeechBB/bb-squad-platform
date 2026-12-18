@@ -12,7 +12,6 @@ import {
   syncBbSquadsFromKv,
 } from "@/lib/bbStackAuto";
 import { computeCwTuByNick } from "@/lib/kvStats";
-import { loadTierIndex } from "@/lib/loadTierIndex";
 import { canAssignClanSquadMembers } from "@/lib/titles";
 import { clanLiveChannel, livePublish } from "@/lib/liveBus";
 import { personLabel, writeActionLog } from "@/lib/actionLog";
@@ -45,7 +44,7 @@ export async function GET(_req: Request, ctx: Ctx) {
   const bbAuto = clan ? isBbClan(clan.tag, clan.name) : false;
   if (bbAuto) await removeDepartedBlackberryMembers(clanId);
   const nickKey = (n: string) => n.trim().toLowerCase().replace(/\s+/g, "");
-  const [squads, tuByNick, tierMap, freq, clanMembers] = await Promise.all([
+  const [squads, tuByNick, freq, clanMembers] = await Promise.all([
     prisma.clanSquad.findMany({
       where: { clanId },
       orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
@@ -67,7 +66,6 @@ export async function GET(_req: Request, ctx: Ctx) {
       },
     }),
     computeCwTuByNick().catch(() => new Map<string, number>()),
-    loadTierIndex(),
     bbAuto
       ? computeBbStackFrequency().catch(() => [])
       : Promise.resolve([]),
@@ -98,7 +96,6 @@ export async function GET(_req: Request, ctx: Ctx) {
       main: r.main,
       junior: r.junior,
       total: r.total,
-      tier: r.tier,
       stack: r.stack,
       tu: tuByNick.get(key) ?? null,
       userId: userByNick.get(key) ?? null,
@@ -110,9 +107,8 @@ export async function GET(_req: Request, ctx: Ctx) {
     members: s.members.map((m) => {
       const nick = (m.user.nick || m.user.steamName || "").trim();
       const key = nickKey(nick);
-      const tier = tierMap.get(key) ?? (nick ? 4 : null);
       const tu = key ? tuByNick.get(key) ?? null : null;
-      return { ...m, tier, tu };
+      return { ...m, tu };
     }),
   }));
 

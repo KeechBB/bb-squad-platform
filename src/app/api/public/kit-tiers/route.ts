@@ -15,16 +15,22 @@ export async function OPTIONS() {
   return new NextResponse(null, { status: 204, headers: CORS });
 }
 
-/** Средние % китов по тирам 1–4 + рейтинг ур.1–3 (для «Прочая статистика» ТМ). */
+/** Рейтинг китов без разбивки по тирам игроков. */
 export async function GET() {
   try {
     const payload = await getKitTiersCached();
+    const players = (payload.ranking.players || []).map(({ nick, total, levels }) => ({
+      nick,
+      total,
+      levels,
+    }));
     return NextResponse.json(
       {
         ok: true,
         tiers: [],
         ranking: {
           ...payload.ranking,
+          players,
           byLevelTier: { 1: [], 2: [], 3: [] },
         },
         updatedAt: payload.updatedAt,
