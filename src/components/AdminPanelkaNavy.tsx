@@ -903,16 +903,32 @@ export function AdminPanelkaNavy({
               </div>
               <div className="pn-maps">
                 <button type="button" className="pn-map" onClick={() => setTab("server")}>
-                  <img src={liveArt.photo} alt="" />
-                  <span>Текущая карта</span>
-                  <b>{current?.map || "—"}</b>
-                  <small>{current?.layer || ""}</small>
+                  <span className="pn-map-scene">
+                    <img src={liveArt.photo} alt="" />
+                    <span>Текущая карта</span>
+                    <b>{current?.map || "—"}</b>
+                    <small>{current?.layer || ""}</small>
+                  </span>
+                  <span className="pn-map-mini"><img src={liveArt.mini} alt="" /></span>
                 </button>
-                <button type="button" className="pn-map" onClick={() => setTab("server")}>
-                  <img src={assignedNext ? mapArt(assignedNext).mini : liveArt.mini} alt="" />
-                  <span>Следующая карта</span>
-                  <b>{assignedNext || "Поставить карту"}</b>
-                  <small>{assignedNext ? "Назначена следующей" : "Открыть выбор слоя"}</small>
+                <button type="button" className={`pn-map${assignedNext ? "" : " is-empty"}`} onClick={() => setTab("server")}>
+                  {assignedNext ? (
+                    <>
+                      <span className="pn-map-scene">
+                        <img src={mapArt(assignedNext).photo} alt="" />
+                        <span>Следующая карта</span>
+                        <b>{assignedNext}</b>
+                        <small>Назначена следующей</small>
+                      </span>
+                      <span className="pn-map-mini"><img src={mapArt(assignedNext).mini} alt="" /></span>
+                    </>
+                  ) : (
+                    <span className="pn-map-scene">
+                      <span>Следующая карта</span>
+                      <b>Поставить карту</b>
+                      <small>Открыть выбор слоя</small>
+                    </span>
+                  )}
                 </button>
               </div>
             </div>

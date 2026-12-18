@@ -164,12 +164,13 @@ body:has(.panelka-page) .shell {
 .pn .panelka-mod-card a { color: #87d0f5; }
 .pn-maps {
   display: grid;
-  grid-template-columns: 1.4fr 0.8fr;
+  grid-template-columns: 1fr 1fr;
   gap: 8px;
   min-height: 108px;
 }
 .pn-map {
-  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 108px;
   min-height: 108px;
   border: 0;
   border-radius: 8px;
@@ -177,11 +178,24 @@ body:has(.panelka-page) .shell {
   background: #121f34;
   color: white;
   text-align: left;
-  padding: 8px;
+  padding: 0;
   cursor: pointer;
   box-shadow: inset 0 0 0 1px #6188b63b;
 }
-.pn-map img {
+.pn-map.is-empty {
+  display: block;
+  background: #101c32;
+  padding: 8px;
+}
+.pn-map-scene {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px;
+}
+.pn-map-scene img {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -189,7 +203,19 @@ body:has(.panelka-page) .shell {
   object-fit: cover;
   opacity: 0.72;
 }
-.pn-map span, .pn-map b, .pn-map small { position: relative; z-index: 1; display: block; text-shadow: 0 1px 4px #000; }
+.pn-map-mini {
+  display: block;
+  min-width: 0;
+  border-inline-start: 1px solid #53718b;
+  background: #13283f;
+}
+.pn-map-mini img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.pn-map-scene > span, .pn-map b, .pn-map small { position: relative; z-index: 1; display: block; text-shadow: 0 1px 4px #000; }
 .pn-map small { color: #d5e4f5; font-size: 12px; }
 .pn-mascot {
   position: absolute;
@@ -517,7 +543,8 @@ body:has(.panelka-page) .shell {
   .pn-mascot { width: 92px; bottom: -38px; }
   .pn-crest { width: 72px; height: 64px; }
   .pn-crest img { width: 72px; height: 72px; margin-top: 0; }
-  .pn-maps { grid-template-columns: 1fr 1fr; width: 100%; }
+  .pn-maps { grid-template-columns: 1fr; width: 100%; }
+  .pn-map { grid-template-columns: minmax(0, 1fr) 88px; }
   .pn-tools input[type="search"] { width: 100%; }
   .pn-squad-head { flex-wrap: wrap; }
   .pn-table { font-size: 13px; }
