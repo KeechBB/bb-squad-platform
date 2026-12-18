@@ -169,13 +169,7 @@ export type RpLadder = {
   leaderboard: Omit<RpLeaderRow, "place" | "games">[];
 };
 
-const LEDGER_TTL_MS = 90_000;
 const LADDER_TTL_MS = 90_000;
-const FULL_PLAYER_TTL_MS = 120_000;
-let ledgerMem: { at: number; data: RpLedger | null } | null = null;
-let ladderMem: { at: number; data: RpLadder | null } | null = null;
-/** Extracted full player slices — avoid re-walking ledger.players for drilldown. */
-const fullPlayerMem = new Map<string, { at: number; data: RpPlayer | null }>();
 
 function nickKey(n: string) {
   return String(n || "")
