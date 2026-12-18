@@ -322,6 +322,114 @@ function factionArt(teamName: string) {
   return file ? `/admin-panelka/factions/${file}` : "";
 }
 
+function FactionPick({ value, onChange }: { value: string; onChange: (next: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [box, setBox] = useState<{ top?: number; bottom?: number; left: number; width: number; maxHeight: number }>({
+    top: 8,
+    left: 8,
+    width: 240,
+    maxHeight: 320,
+  });
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  const place = useCallback(() => {
+    const rect = btnRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const width = Math.max(rect.width, 240);
+    const spaceBelow = window.innerHeight - rect.bottom - 8;
+    const spaceAbove = rect.top - 8;
+    const openUp = spaceBelow < 280 && spaceAbove > spaceBelow;
+    const maxHeight = Math.max(180, Math.min(380, openUp ? spaceAbove : spaceBelow));
+    const left = Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - width - 8));
+    setBox(openUp
+      ? { bottom: window.innerHeight - rect.top + 4, left, width, maxHeight }
+      : { top: rect.bottom + 4, left, width, maxHeight });
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    place();
+    const onDoc = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (btnRef.current?.contains(target) || menuRef.current?.contains(target)) return;
+      setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    const onScroll = (event: Event) => {
+      if (menuRef.current?.contains(event.target as Node)) return;
+      setOpen(false);
+    };
+    document.addEventListener("mousedown", onDoc);
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", onScroll, true);
+    return () => {
+      document.removeEventListener("mousedown", onDoc);
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", onScroll, true);
+    };
+  }, [open, place]);
+
+  const current = value ? FACTIONS.find((faction) => faction.id === value)?.label || value : "Стандартный состав";
+  const pick = (next: string) => {
+    onChange(next);
+    setOpen(false);
+  };
+
+  return (
+    <div className="ops-faction-pick">
+      <button
+        ref={btnRef}
+        type="button"
+        className="ops-faction-btn"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => {
+          if (!open) place();
+          setOpen((prev) => !prev);
+        }}
+      >
+        {current}
+      </button>
+      {open ? (
+        <div
+          ref={menuRef}
+          className="ops-faction-menu"
+          role="listbox"
+          style={{ top: box.top, bottom: box.bottom, left: box.left, width: box.width, maxHeight: box.maxHeight }}
+        >
+          <button
+            type="button"
+            role="option"
+            aria-selected={!value}
+            className={!value ? "is-span is-on" : "is-span"}
+            onClick={() => pick("")}
+          >
+            Стандартный состав
+          </button>
+          {FACTIONS.map((faction) => (
+            <button
+              key={faction.id}
+              type="button"
+              role="option"
+              aria-selected={value === faction.id}
+              className={value === faction.id ? "is-on" : ""}
+              onClick={() => pick(faction.id)}
+            >
+              <span>{faction.label}</span>
+              <small>{faction.id}</small>
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function channelClass(channel: string) {
   const c = channel.toLowerCase();
   if (c.includes("admin")) return "ch-admin";
@@ -1123,10 +1231,7 @@ export function AdminPanelkaNavy({
                         </div>
                       </div>
                       <label>Команда 1
-                        <select value={faction1} onChange={(e) => setFaction1(e.target.value)}>
-                          <option value="">Стандартный состав</option>
-                          {FACTIONS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
-                        </select>
+                        <FactionPick value={faction1} onChange={setFaction1} />
                       </label>
                       <label>Подразделение
                         <select value={deck1} disabled={!faction1} onChange={(e) => setDeck1(e.target.value)}>
@@ -1144,10 +1249,7 @@ export function AdminPanelkaNavy({
                         </div>
                       </div>
                       <label>Команда 2
-                        <select value={faction2} onChange={(e) => setFaction2(e.target.value)}>
-                          <option value="">Стандартный состав</option>
-                          {FACTIONS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
-                        </select>
+                        <FactionPick value={faction2} onChange={setFaction2} />
                       </label>
                       <label>Подразделение
                         <select value={deck2} disabled={!faction2} onChange={(e) => setDeck2(e.target.value)}>

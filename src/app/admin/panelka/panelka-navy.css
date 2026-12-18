@@ -494,6 +494,64 @@ body:has(.panelka-page) .shell {
 .ops-team-caption { position: relative; display: grid; padding: 9px 10px; gap: 2px; }
 .ops-team-caption strong { font-size: 1.18rem; line-height: 1; }
 .ops-team-caption small { font-size: 0.74rem; color: #e0ebf8; }
+.ops-faction-pick { position: relative; min-width: 0; }
+.ops-faction-btn {
+  width: 100%;
+  min-height: 34px;
+  padding: 8px 28px 8px 10px;
+  border: 1px solid #456281;
+  border-radius: 8px;
+  background: #0b182d;
+  color: #e8f2ff;
+  text-align: left;
+  cursor: pointer;
+  position: relative;
+}
+.ops-faction-btn::after {
+  content: "";
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 5px solid #d5e6f8;
+  transform: translateY(-40%);
+}
+.ops-faction-menu {
+  position: fixed;
+  z-index: 80;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  padding: 6px;
+  overflow: auto;
+  background: #0b182d;
+  border: 1px solid #6f93b8;
+  border-radius: 8px;
+  box-shadow: 0 14px 32px #000a;
+}
+.ops-faction-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 32px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #e8f2ff;
+  text-align: left;
+  cursor: pointer;
+}
+.ops-faction-menu button small { color: #9eb6d2; font-size: 0.68rem; font-weight: 700; }
+.ops-faction-menu button:hover,
+.ops-faction-menu button.is-on { background: #1967d2; color: #fff; }
+.ops-faction-menu button.is-on small,
+.ops-faction-menu button:hover small { color: #d6e8ff; }
+.ops-faction-menu .is-span { grid-column: 1 / -1; }
 .ops-map-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .ops-map-buttons .pn-primary { background: #91cdf2; color: #0b2136; border-color: #91cdf2; }
 .ops-next, .ops-presets, .ops-more { padding: 9px 12px 8px; border-top: 1px solid var(--line); }
