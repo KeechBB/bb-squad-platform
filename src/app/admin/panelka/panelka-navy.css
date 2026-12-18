@@ -107,7 +107,7 @@ body:has(.panelka-page) .shell {
   display: grid;
   place-items: center;
 }
-.pn-crest img { width: 110px; height: 110px; object-fit: contain; margin-top: 18px; }
+.pn-crest img { width: 110px; height: 110px; object-fit: contain; margin-top: 8px; }
 .pn-main {
   width: min(1760px, calc(100% - 16px));
   margin: 14px auto 0;
@@ -130,6 +130,7 @@ body:has(.panelka-page) .shell {
 .pn-tools input[type="search"] { width: min(280px, 100%); }
 .pn-mascot-slot {
   position: relative;
+  z-index: 3;
   height: 0;
   pointer-events: none;
 }
@@ -193,11 +194,11 @@ body:has(.panelka-page) .shell {
 .pn-mascot {
   position: absolute;
   left: 50%;
-  bottom: -8px;
+  bottom: -64px;
   transform: translateX(-50%);
   width: 156px;
   pointer-events: none;
-  z-index: 2;
+  z-index: 4;
   filter: drop-shadow(0 8px 16px #0008);
 }
 .pn-teams {
@@ -205,6 +206,8 @@ body:has(.panelka-page) .shell {
   grid-template-columns: 1fr 1fr;
   gap: 10px;
   margin-top: 12px;
+  position: relative;
+  z-index: 0;
 }
 .pn-team {
   background: #101c32;
@@ -511,9 +514,9 @@ body:has(.panelka-page) .shell {
   .pn-chat-row .pn-msg { grid-column: 1 / -1; }
   .pn-roster-top { grid-template-columns: 88px minmax(0, 1fr); }
   .pn-tools { grid-column: 1 / -1; }
-  .pn-mascot { width: 92px; }
+  .pn-mascot { width: 92px; bottom: -38px; }
   .pn-crest { width: 72px; height: 64px; }
-  .pn-crest img { width: 72px; height: 72px; margin-top: 8px; }
+  .pn-crest img { width: 72px; height: 72px; margin-top: 0; }
   .pn-maps { grid-template-columns: 1fr 1fr; width: 100%; }
   .pn-tools input[type="search"] { width: 100%; }
   .pn-squad-head { flex-wrap: wrap; }
