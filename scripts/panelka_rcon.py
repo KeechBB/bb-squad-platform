@@ -1083,6 +1083,7 @@ def local_buildid(key):
 def server_row(key):
     info = rcon(key, "ShowServerInfo")
     current = rcon(key, "ShowCurrentMap")
+    nxt = rcon(key, "ShowNextMap")
     uptime = None
     try:
         for pid in game_pids(host(key)):
@@ -1098,6 +1099,7 @@ def server_row(key):
         "key": key,
         "info": info,
         "current": current,
+        "next": nxt,
         "uptimeSec": uptime,
         "roundSec": round_sec,
         "matchState": match_state,
@@ -3868,6 +3870,17 @@ def pretty_map(current: str, info: dict) -> tuple[str, str]:
     return layer.replace("_", " "), layer
 
 
+def pretty_next(raw: str) -> str:
+    text = (raw or "").strip()
+    if not text or "not defined" in text.lower():
+        return ""
+    match = re.search(r"layer is (\S+)", text, re.I)
+    if match:
+        return match.group(1).strip().rstrip(",")
+    match = re.search(r"Next (?:map|level) is (.+)", text, re.I)
+    return (match.group(1).strip() if match else text)[:80]
+
+
 def parse_info(raw: str) -> dict:
     start = raw.find("{")
     if start < 0:
@@ -3908,6 +3921,7 @@ def _status_row(row: dict) -> dict:
             "uptimeSec": None,
             "roundSec": None,
             "matchState": None,
+            "nextLayer": "",
             "error": row["error"],
         }
     info = parse_info(row.get("info") or "")
@@ -3952,6 +3966,7 @@ def _status_row(row: dict) -> dict:
         "roundSec": round_sec,
         "matchState": match_state,
         "buildId": build_id or None,
+        "nextLayer": pretty_next(str(row.get("next") or "")),
         "error": None,
     }
 
@@ -4263,6 +4278,7 @@ def status(only_key: str | None = None) -> dict:
             "uptimeSec": None,
             "roundSec": None,
             "matchState": None,
+            "nextLayer": "",
             "error": "нет ответа",
         }
         return {"ok": True, "servers": [row], "key": only_key}

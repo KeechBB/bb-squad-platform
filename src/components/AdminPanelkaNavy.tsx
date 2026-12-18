@@ -39,7 +39,63 @@ const FACTIONS = [
   { id: "ADF", label: "Австралия" },
   { id: "PLA", label: "Китай" },
 ] as const;
-const DECKS = ["AirAssault", "Armored", "LightInfantry", "Mechanized", "Motorized", "Support"] as const;
+const DECKS = [
+  { id: "AirAssault", label: "десант" },
+  { id: "Armored", label: "броня" },
+  { id: "LightInfantry", label: "лёгкая пехота" },
+  { id: "Mechanized", label: "мех" },
+  { id: "Motorized", label: "мото" },
+  { id: "Support", label: "поддержка" },
+] as const;
+const LAYER_MODES = ["TrackAttack", "Destruction", "Insurgency", "Invasion", "Skirmish", "RAAS", "AAS", "Seed", "TC"];
+const MODE_TITLE: Record<string, string> = {
+  AAS: "AAS · Advance and Secure",
+  RAAS: "RAAS · Random Advance and Secure",
+  Invasion: "Invasion",
+  Skirmish: "Skirmish",
+  Insurgency: "Insurgency",
+  Destruction: "Destruction",
+  TrackAttack: "Track Attack",
+  Seed: "Seed",
+  TC: "Territory Control",
+};
+const MAP_TITLE: Record<string, string> = {
+  AlBasrah: "Al Basrah",
+  Anvil: "Anvil",
+  BlackCoast: "Black Coast",
+  Chora: "Chora",
+  Fallujah: "Fallujah",
+  FoolsRoad: "Fool's Road",
+  GooseBay: "Goose Bay",
+  Gorodok: "Gorodok",
+  Harju: "Harju",
+  JensensRange: "Jensen's Range",
+  Kamdesh: "Kamdesh",
+  Kohat: "Kohat Toi",
+  Kokan: "Kokan",
+  Lashkar: "Lashkar Valley",
+  Logar: "Logar Valley",
+  Manicouagan: "Manicouagan",
+  Mestia: "Mestia",
+  Mutaha: "Mutaha",
+  Narva: "Narva",
+  OskilRiver: "Oskil River",
+  PacificProvingGrounds: "Pacific Proving Grounds",
+  Sanxian_Islands: "Sanxian Islands",
+  Skorpo: "Skorpo",
+  Sumari: "Sumari Bala",
+  Tallil: "Tallil Outskirts",
+  Yehorivka: "Yehorivka",
+};
+const PACK_LABEL: Record<string, string> = {
+  SQ: "Ваниль SQ",
+  JENSEN: "Jensen",
+  FCL: "FCL",
+  CSL: "CSL",
+  SEC: "SEC",
+  HOTDROP: "HotDrop",
+  LOADER: "LOADER",
+};
 
 type ModeName = (typeof MODES)[number];
 type Tab = "players" | "server" | "departures" | "audit" | "registry";
@@ -143,6 +199,52 @@ function guessMapFile(raw: string) {
   return hit || "Yehorivka";
 }
 
+function splitLayer(id: string) {
+  const parts = id.split("_").filter(Boolean);
+  const modeIdx = parts.findIndex((part) => LAYER_MODES.some((mode) => part.toLowerCase() === mode.toLowerCase()));
+  if (modeIdx < 0) return { map: parts[0] || id, mode: "Layer", variant: id };
+  return {
+    map: parts.slice(0, modeIdx).join("_") || parts[0] || id,
+    mode: parts[modeIdx],
+    variant: parts.slice(modeIdx + 1).join("_") || parts[modeIdx],
+  };
+}
+
+function mapTitle(layerOrMap: string) {
+  const file = guessMapFile(layerOrMap);
+  return MAP_TITLE[file] || file.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ");
+}
+
+function miniAsset(layerOrMap: string) {
+  return mapArt(layerOrMap).mini.split("/").pop()?.replace(/\.webp$/, "") || "";
+}
+
+type ObjectiveLayer = {
+  mode: string;
+  texture: string;
+  points: [string, number, number, number][];
+  zones?: (string | number)[][];
+  version?: string;
+  count?: number;
+};
+
+function objectiveSummary(data: ObjectiveLayer, sdk: string) {
+  const count = data.points.filter((p) => !/^main$/i.test(p[0])).length;
+  const tip = count
+    ? `${data.mode === "RAAS" || data.mode === "Invasion" ? "Возможных точек" : data.mode === "TerritoryControl" ? "Секторов" : data.mode === "Destruction" || data.mode === "Insurgency" ? "Возможных целей" : "Точек"}: ${count}`
+    : "На схеме только базы";
+  return `${tip} · SDK ${data.version || sdk}`;
+}
+
+function objectiveKind(data: ObjectiveLayer, point: [string, number, number, number]) {
+  if (/^main$/i.test(point[0])) return "base";
+  if (data.mode === "TerritoryControl") return "sector";
+  if (data.mode === "RAAS") return "branch";
+  if (data.mode === "Invasion") return "phase";
+  if (data.mode === "Destruction" || data.mode === "Insurgency") return "cache";
+  return "flag";
+}
+
 function mapArt(layerOrMap: string) {
   const file = guessMapFile(layerOrMap);
   const mini =
@@ -236,6 +338,68 @@ function playerClass(p: RosterPerson) {
   return bits.join(" ");
 }
 
+function ObjectiveOverlay({
+  data,
+  compact,
+}: {
+  data: ObjectiveLayer;
+  compact: boolean;
+}) {
+  const r = compact ? 14 : 12;
+  const flags = data.points.filter((p) => !/^main$/i.test(p[0]));
+  const chain =
+    ["AAS", "Seed", "Skirmish"].includes(data.mode) &&
+    flags.length > 1 &&
+    flags.every((p) => p[1] > 0) &&
+    new Set(flags.map((p) => p[1])).size === flags.length &&
+    [...flags].sort((a, b) => a[1] - b[1]).every((p, i, rows) => i === 0 || p[1] === rows[i - 1][1] + 1);
+  const ordered = chain ? [...flags].sort((a, b) => a[1] - b[1]) : [];
+  return (
+    <svg className={`ops-objective-overlay${compact ? " is-compact" : ""}`} viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
+      {!compact
+        ? (data.zones || []).map((zone, idx) => {
+            const [pointIndex, shape, ...values] = zone;
+            const kind = objectiveKind(data, data.points[Number(pointIndex)] || ["", 0, 0, 0]);
+            if (shape === "e") {
+              const [cx, cy, rx, ry] = values.map(Number);
+              return <ellipse key={`z-${idx}`} className={`ops-obj-zone ops-obj-${kind}`} cx={cx} cy={cy} rx={rx} ry={ry} />;
+            }
+            if (shape === "p") {
+              const pts = values.filter((_, j) => j % 2 === 0).map((x, j) => `${x},${values[j * 2 + 1]}`).join(" ");
+              return <polygon key={`z-${idx}`} className={`ops-obj-zone ops-obj-${kind}`} points={pts} />;
+            }
+            return null;
+          })
+        : null}
+      {chain ? <polyline className="ops-objective-chain" points={ordered.map((p) => `${p[2]},${p[3]}`).join(" ")} fill="none" /> : null}
+      {data.points.map((point, idx) => {
+        const [name, order, x, y] = point;
+        const kind = objectiveKind(data, point);
+        const label = kind === "base" ? String(order + 1) : order > 0 ? String(order) : "";
+        return (
+          <g key={`${name}-${idx}`} className={`ops-obj-marker ops-obj-${kind}`} transform={`translate(${x} ${y})`}>
+            <title>{kind === "base" ? `База ${order + 1}` : name}</title>
+            {kind === "base" ? <rect x={-r} y={-r} width={r * 2} height={r * 2} rx={3} /> : null}
+            {kind === "sector" || kind === "phase" || kind === "cache" ? (
+              <polygon
+                points={Array.from({ length: kind === "sector" ? 6 : 4 }, (_, j) => {
+                  const a = (2 * Math.PI * j) / (kind === "sector" ? 6 : 4) - Math.PI / 2;
+                  const scale = kind === "cache" ? 0.48 : 1;
+                  return `${(Math.cos(a) * r * scale).toFixed(1)},${(Math.sin(a) * r * scale).toFixed(1)}`;
+                }).join(" ")}
+              />
+            ) : null}
+            {kind !== "base" && kind !== "sector" && kind !== "phase" && kind !== "cache" ? <circle r={r} /> : null}
+            {!compact && label && kind !== "sector" ? (
+              <text x={0} y={5} textAnchor="middle">{label}</text>
+            ) : null}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
 export function AdminPanelkaNavy({
   backHref = "/admin",
   backLabel = "К админке",
@@ -262,7 +426,6 @@ export function AdminPanelkaNavy({
   const [layersError, setLayersError] = useState("");
   const [mode, setMode] = useState<ModeName>("SQ");
   const [pickedLayer, setPickedLayer] = useState("");
-  const [layerQ, setLayerQ] = useState("");
   const [faction1, setFaction1] = useState("");
   const [faction2, setFaction2] = useState("");
   const [deck1, setDeck1] = useState("");
@@ -281,6 +444,13 @@ export function AdminPanelkaNavy({
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [hitBusy, setHitBusy] = useState(false);
   const [dataAt, setDataAt] = useState("");
+  const [nextByKey, setNextByKey] = useState<Record<string, string>>({});
+  const [objectives, setObjectives] = useState<{ version: string; layers: Record<string, ObjectiveLayer> } | null>(null);
+  const [objectiveOpen, setObjectiveOpen] = useState(false);
+  const [presetName, setPresetName] = useState("");
+  const [presetPick, setPresetPick] = useState("");
+  const [presets, setPresets] = useState<{ name: string; layer: string }[]>([]);
+  const objectiveDialog = useRef<HTMLDialogElement | null>(null);
   const searchTimer = useRef(0);
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
@@ -387,6 +557,36 @@ export function AdminPanelkaNavy({
   }, [mode, visibleModes]);
 
   useEffect(() => {
+    const list = layers?.[mode] || [];
+    if (!list.length) {
+      if (pickedLayer) setPickedLayer("");
+      return;
+    }
+    if (!list.includes(pickedLayer)) setPickedLayer(list[0]);
+  }, [layers, mode, pickedLayer]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetch("/admin-panelka/objectives.json", { cache: "force-cache" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { version?: string; layers?: Record<string, ObjectiveLayer> } | null) => {
+        if (cancelled || !data?.layers) return;
+        setObjectives({ version: data.version || "", layers: data.layers });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    const node = objectiveDialog.current;
+    if (!node) return;
+    if (objectiveOpen && !node.open) node.showModal();
+    if (!objectiveOpen && node.open) node.close();
+  }, [objectiveOpen]);
+
+  useEffect(() => {
     if (updatingKeys.length < 1) return;
     let cancelled = false;
     let timer = 0;
@@ -444,7 +644,12 @@ export function AdminPanelkaNavy({
         void loadRoster(selected, false);
         void loadStatus();
         void loadMods(selected);
-        if (action === "change-now") window.setTimeout(() => void loadStatus(), 25000);
+        if (action === "change-now" || action === "change-next" || action === "end") {
+          window.setTimeout(() => void loadStatus(), action === "change-now" ? 25000 : 1500);
+        }
+        if (action === "end" || action === "change-now") {
+          setNextByKey((prev) => ({ ...prev, [selected]: "" }));
+        }
       }
       return ok;
     } catch {
@@ -533,9 +738,65 @@ export function AdminPanelkaNavy({
     loose: (team.loose || []).filter((p) => !q || p.name.toLowerCase().includes(q) || p.steamId.includes(q)),
   }));
 
-  const layerNeedle = layerQ.trim().toLowerCase();
-  const shownLayers = (layers?.[mode] || []).filter((layer) => !layerNeedle || layer.toLowerCase().includes(layerNeedle));
-  const art = mapArt(current?.layer || current?.map || "");
+  const packLayers = layers?.[mode] || [];
+  const parsedPack = packLayers.map((layer) => ({ layer, ...splitLayer(layer) }));
+  const mapChoices = [...new Set(parsedPack.map((row) => row.map))].sort((a, b) => a.localeCompare(b));
+  const pickedParts = pickedLayer ? splitLayer(pickedLayer) : null;
+  const activeMap = pickedParts?.map || mapChoices[0] || "";
+  const modeChoices = [...new Set(parsedPack.filter((row) => row.map === activeMap).map((row) => row.mode))];
+  const activeMode = pickedParts?.mode || modeChoices[0] || "";
+  const variantChoices = parsedPack.filter((row) => row.map === activeMap && row.mode === activeMode);
+  const previewLayer = pickedLayer || current?.layer || current?.map || "";
+  const art = mapArt(previewLayer);
+  const liveArt = mapArt(current?.layer || current?.map || "");
+  const assignedNext = (current?.nextLayer || "").trim() || nextByKey[selected] || "";
+  const objectiveLayer = pickedLayer && objectives?.layers[pickedLayer]?.texture === miniAsset(pickedLayer)
+    ? objectives.layers[pickedLayer]
+    : null;
+  const factionReady = Boolean(faction1 && faction2 && faction1 !== faction2);
+  const factionHalf = Boolean(faction1 || faction2 || deck1 || deck2) && !factionReady;
+  const team1Art = factionArt(faction1 || teams[0]?.name || "");
+  const team2Art = factionArt(faction2 || teams[1]?.name || "");
+  const selectedVersion = versions?.servers?.find((s) => s.key === selected);
+
+  function chooseLayer(nextMap: string, nextMode: string, nextVariant?: string) {
+    const rows = parsedPack.filter((row) => row.map === nextMap && (!nextMode || row.mode === nextMode));
+    const hit = rows.find((row) => !nextVariant || row.variant === nextVariant) || rows[0];
+    setPickedLayer(hit?.layer || "");
+  }
+
+  function layerExtra() {
+    if (!pickedLayer) return null;
+    if (factionHalf) {
+      setNotice(faction1 && faction2 && faction1 === faction2 ? "фракции команд должны отличаться" : "выбери фракции обеих команд или оставь обе пустыми");
+      return null;
+    }
+    return {
+      layer: pickedLayer,
+      ...(factionReady ? { faction1, faction2, deck1, deck2 } : {}),
+    };
+  }
+
+  async function assignNext(layer = pickedLayer) {
+    const extra = layer === pickedLayer ? layerExtra() : { layer };
+    if (!extra) return;
+    const ok = await send("change-next", extra);
+    if (ok) setNextByKey((prev) => ({ ...prev, [selected]: extra.layer }));
+  }
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem("bb-panelka-presets");
+      if (raw) setPresets(JSON.parse(raw) as { name: string; layer: string }[]);
+    } catch {
+      setPresets([]);
+    }
+  }, []);
+
+  function savePresets(next: { name: string; layer: string }[]) {
+    setPresets(next);
+    window.localStorage.setItem("bb-panelka-presets", JSON.stringify(next));
+  }
 
   function renderPlayer(p: RosterPerson) {
     return (
@@ -635,16 +896,16 @@ export function AdminPanelkaNavy({
               </div>
               <div className="pn-maps">
                 <button type="button" className="pn-map" onClick={() => setTab("server")}>
-                  <img src={art.photo} alt="" />
+                  <img src={liveArt.photo} alt="" />
                   <span>Текущая карта</span>
                   <b>{current?.map || "—"}</b>
                   <small>{current?.layer || ""}</small>
                 </button>
                 <button type="button" className="pn-map" onClick={() => setTab("server")}>
-                  <img src={art.mini} alt="" />
+                  <img src={assignedNext ? mapArt(assignedNext).mini : liveArt.mini} alt="" />
                   <span>Следующая карта</span>
-                  <b>Поставить карту</b>
-                  <small>Открыть выбор слоя</small>
+                  <b>{assignedNext || "Поставить карту"}</b>
+                  <small>{assignedNext ? "Назначена следующей" : "Открыть выбор слоя"}</small>
                 </button>
               </div>
             </div>
@@ -738,176 +999,287 @@ export function AdminPanelkaNavy({
         ) : null}
 
         {tab === "server" ? (
-          <section>
-            <div className="pn-servers">
+          <section className="ops-shell">
+            <div className="ops-title">
+              <div>
+                <p className="ops-kicker">BLACKBERRY / УПРАВЛЕНИЕ</p>
+                <h2>Панель серверов</h2>
+              </div>
+            </div>
+            <div className="ops-server-strip" role="group" aria-label="Выбор сервера для управления">
               {visibleKeys.map((key) => {
                 const row = servers.find((s) => s.key === key);
-                const ver = versions?.servers?.find((s) => s.key === key);
                 return (
-                  <button
-                    key={key}
-                    type="button"
-                    className={`pn-btn pn-server-card${selected === key ? " is-on" : ""}`}
-                    onClick={() => setSelected(key)}
-                  >
-                    <b>{key} · {row ? `${row.players}/${row.maxPlayers || 100}` : "…"}</b>
-                    <small>{row?.layer || row?.map || "нет карты"}</small>
-                    <small>очередь {row?.queue ?? 0}{ver?.stale ? " · билд устарел" : ver?.buildId ? ` · ${ver.buildId}` : ""}</small>
+                  <button key={key} type="button" aria-pressed={selected === key} onClick={() => setSelected(key)}>
+                    <strong>{key}</strong>
+                    <small>{row ? `${row.players}/${row.maxPlayers || 100}` : "…"}</small>
                   </button>
                 );
               })}
             </div>
-            <div className="pn-ops">
-              <div className="pn-box">
-                <h3>Смена карты</h3>
-                <p className="pn-muted">Сейчас: {current?.layer || current?.map || "нет данных"}</p>
-                {layersError ? <p className="pn-notice">{layersError}</p> : null}
-                {!layers && !layersError ? <p className="pn-muted">Гружу реестр карт…</p> : null}
-                <div className="pn-nav">
-                  {visibleModes.map((m) => (
-                    <button key={m} type="button" aria-pressed={mode === m} onClick={() => { setMode(m); setPickedLayer(""); }}>
-                      {m === "SQ" ? "Ваниль SQ" : m === "HOTDROP" ? "HotDrop" : m}
-                    </button>
-                  ))}
-                </div>
-                <input
-                  className="pn-layer-search"
-                  value={layerQ}
-                  onChange={(e) => setLayerQ(e.target.value)}
-                  placeholder="Найти слой"
-                  aria-label="Найти слой"
-                />
-                <div className="pn-layer-list">
-                  {shownLayers.map((layer) => (
-                    <button key={layer} type="button" className={`pn-btn${pickedLayer === layer ? " is-on" : ""}`} onClick={() => setPickedLayer(layer)}>
-                      {layer}
-                    </button>
-                  ))}
-                </div>
-                {pickedLayer ? (
-                  <div style={{ display: "grid", gap: 8, marginTop: 8 }}>
-                    <b>{pickedLayer}</b>
-                    <label>Команда 1
-                      <select value={faction1} onChange={(e) => setFaction1(e.target.value)}>
-                        <option value="">без выбора</option>
-                        {FACTIONS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
-                      </select>
-                    </label>
-                    <select value={deck1} disabled={!faction1} onChange={(e) => setDeck1(e.target.value)}>
-                      <option value="">дека любая</option>
-                      {DECKS.map((d) => <option key={d}>{d}</option>)}
-                    </select>
-                    <label>Команда 2
-                      <select value={faction2} onChange={(e) => setFaction2(e.target.value)}>
-                        <option value="">без выбора</option>
-                        {FACTIONS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
-                      </select>
-                    </label>
-                    <select value={deck2} disabled={!faction2} onChange={(e) => setDeck2(e.target.value)}>
-                      <option value="">дека любая</option>
-                      {DECKS.map((d) => <option key={d}>{d}</option>)}
-                    </select>
-                    <div className="pn-nav">
-                      <button type="button" className="pn-btn" disabled={Boolean(busy)} onClick={() => void send("change-next", {
-                        layer: pickedLayer,
-                        ...(faction1 && faction2 ? { faction1, faction2, deck1, deck2 } : {}),
-                      })}>Назначить следующей</button>
-                      <button type="button" className="pn-btn pn-primary" disabled={Boolean(busy)} onClick={() => {
-                        if (window.confirm(`Сменить карту сейчас на ${pickedLayer}?`)) {
-                          void send("change-now", {
-                            layer: pickedLayer,
-                            ...(faction1 && faction2 ? { faction1, faction2, deck1, deck2 } : {}),
-                          });
-                        }
-                      }}>Сменить сейчас</button>
+            <p className="ops-selected">
+              {selected}
+              {current?.name ? ` · ${current.name}` : ""}
+              {current ? ` · ${current.players}/${current.maxPlayers || 100}` : ""}
+              {` · очередь ${current?.queue ?? 0}`}
+              {current?.error ? ` · ${current.error}` : ""}
+            </p>
+            <div className="ops-maps">
+              <div>
+                <span>Текущий матч</span>
+                <strong>{current?.layer || current?.map || "нет данных"}</strong>
+              </div>
+              <div>
+                <span>После раунда</span>
+                <strong>{assignedNext || "Голосование игроков"}</strong>
+              </div>
+            </div>
+            <div className="ops-workspace">
+              <section className="ops-map-work">
+                <div className="ops-section-head"><span>01</span><h3>Смена карты</h3></div>
+                <div className="ops-map-preview">
+                  <div className="ops-map-hero">
+                    <img className="ops-hero-image" src={art.photo} alt="" />
+                    <div className="ops-map-caption">
+                      <span>{pickedLayer ? `${MODE_TITLE[activeMode] || activeMode} · ${pickedLayer}` : current?.layer || "Карта не выбрана"}</span>
+                      <strong>{previewLayer ? mapTitle(previewLayer) : "—"}</strong>
                     </div>
                   </div>
-                ) : null}
-              </div>
-              <div className="pn-box">
-                <h3>Матч и сервер</h3>
-                <div className="pn-nav">
-                  <button type="button" className="pn-btn" disabled={Boolean(busy)} onClick={() => { if (window.confirm(`Рестарт матча на ${selected}?`)) void send("restart"); }}>Рестарт матча</button>
-                  <button type="button" className="pn-btn" disabled={Boolean(busy)} onClick={() => { if (window.confirm(`Закончить карту на ${selected}?`)) void send("end"); }}>Закончить карту</button>
-                  <button type="button" className="pn-btn pn-danger" disabled={Boolean(busy)} onClick={() => { if (window.confirm(`Полный рестарт ${selected}?`)) void send("server-restart"); }}>Рестарт сервера</button>
+                  <button type="button" className="ops-minimap" onClick={() => setObjectiveOpen(true)} aria-haspopup="dialog">
+                    <img src={art.mini} alt="" />
+                    {objectiveLayer ? <ObjectiveOverlay data={objectiveLayer} compact /> : null}
+                    <span className="ops-minimap-expand">Увеличить</span>
+                  </button>
                 </div>
-                <h3 style={{ marginTop: 14 }}>Рестарт нескольких</h3>
-                <div className="pn-nav">
-                  {visibleKeys.map((key) => (
-                    <label key={key}>
-                      <input
-                        type="checkbox"
-                        checked={Boolean(restartKeys[key])}
-                        onChange={(e) => setRestartKeys((prev) => ({ ...prev, [key]: e.target.checked }))}
-                      />{" "}
-                      {key}
+                <div className="ops-objective-tools">
+                  <button type="button" className="pn-btn" onClick={() => setObjectiveOpen(true)}>Триггеры режима</button>
+                  <span>
+                    {objectiveLayer
+                      ? objectiveSummary(objectiveLayer, objectives?.version || "")
+                      : pickedLayer
+                        ? "Для этого варианта нет подтверждённых координат."
+                        : "Выбери вариант режима."}
+                  </span>
+                </div>
+                <div className="ops-config">
+                  {layersError ? <p className="pn-notice">{layersError}</p> : null}
+                  {!layers && !layersError ? <p className="pn-muted">Гружу реестр карт…</p> : null}
+                  <div className="ops-pickers">
+                    <label>Набор карт
+                      <select value={mode} onChange={(e) => { setMode(e.target.value as ModeName); setPickedLayer(""); }}>
+                        {visibleModes.map((m) => (
+                          <option key={m} value={m}>{PACK_LABEL[m] || m}</option>
+                        ))}
+                      </select>
                     </label>
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  className="pn-btn pn-danger"
-                  disabled={Boolean(busy)}
-                  onClick={() => void sendMulti("server-restart-multi", visibleKeys.filter((k) => restartKeys[k]))}
-                >
-                  Перезагрузить выбранные
-                </button>
-                <h3 style={{ marginTop: 14 }}>Версия игры</h3>
-                <p className="pn-muted">
-                  Steam {versions?.steamBuildId || "…"}
-                  {versions?.anyStale ? " · есть устаревшие сервера" : ""}
-                </p>
-                <div className="pn-nav">
-                  {visibleKeys.map((key) => (
-                    <label key={key}>
-                      <input
-                        type="checkbox"
-                        checked={Boolean(updateKeys[key])}
-                        onChange={(e) => setUpdateKeys((prev) => ({ ...prev, [key]: e.target.checked }))}
-                      />{" "}
-                      {key}
+                    <label>Карта
+                      <select value={activeMap} disabled={!mapChoices.length} onChange={(e) => chooseLayer(e.target.value, "")}>
+                        {mapChoices.map((mapName) => <option key={mapName} value={mapName}>{mapTitle(mapName)}</option>)}
+                      </select>
                     </label>
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  className="pn-btn"
-                  disabled={Boolean(busy) || updatingKeys.length > 0}
-                  onClick={() => void sendMulti("server-update-multi", visibleKeys.filter((k) => updateKeys[k]))}
-                >
-                  {updatingKeys.length ? "Обновляю…" : "Обновить выбранные"}
-                </button>
-                {Object.keys(updateProgress).length ? (
-                  <div className="pn-progress">
-                    {Object.entries(updateProgress).map(([key, row]) => (
-                      <div key={key}>
-                        <span>{key} · {row.failed ? "ошибка" : row.done ? "готово" : `${row.pct ?? 0}%`}</span>
-                        <i style={{ width: `${Math.max(0, Math.min(100, row.pct || 0))}%` }} />
-                      </div>
-                    ))}
+                    <label>Режим
+                      <select value={activeMode} disabled={!modeChoices.length} onChange={(e) => chooseLayer(activeMap, e.target.value)}>
+                        {modeChoices.map((modeName) => <option key={modeName} value={modeName}>{MODE_TITLE[modeName] || modeName}</option>)}
+                      </select>
+                    </label>
+                    <label className="ops-layer-choice">Вариант режима
+                      <select value={pickedLayer} disabled={!variantChoices.length} onChange={(e) => setPickedLayer(e.target.value)}>
+                        {variantChoices.map((row) => <option key={row.layer} value={row.layer}>{row.layer}</option>)}
+                      </select>
+                    </label>
                   </div>
-                ) : null}
-                <h3 style={{ marginTop: 14 }}>Моды Workshop</h3>
-                <p className="pn-muted">Пакет карт доступен, только если мод стоит на этом сервере.</p>
-                <div style={{ display: "flex", gap: 8 }}>
-                  <input value={modDraft} onChange={(e) => setModDraft(e.target.value)} placeholder="Workshop ID или ссылка" />
-                  <button type="button" className="pn-btn" disabled={Boolean(busy)} onClick={() => { if (modDraft.trim()) void send("mod-install", { mod: modDraft.trim() }); }}>Установить</button>
+                  <p className="ops-helper">Модовый набор появляется, только если этот мод стоит на выбранном сервере.</p>
+                  <div className="ops-team-selects">
+                    <div>
+                      <div className="ops-team-art">
+                        {team1Art ? <img className="ops-team-image" src={team1Art} alt="" /> : null}
+                        <div className="ops-team-caption">
+                          <strong>{faction1 || factionCode(teams[0]?.name || "") || "T1"}</strong>
+                          <small>{faction1 ? FACTIONS.find((f) => f.id === faction1)?.label : teams[0]?.name || "Команда 1"}</small>
+                        </div>
+                      </div>
+                      <label>Команда 1
+                        <select value={faction1} onChange={(e) => setFaction1(e.target.value)}>
+                          <option value="">Стандартный состав</option>
+                          {FACTIONS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+                        </select>
+                      </label>
+                      <label>Подразделение
+                        <select value={deck1} disabled={!faction1} onChange={(e) => setDeck1(e.target.value)}>
+                          <option value="">Стандартный состав</option>
+                          {DECKS.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
+                        </select>
+                      </label>
+                    </div>
+                    <div>
+                      <div className="ops-team-art">
+                        {team2Art ? <img className="ops-team-image" src={team2Art} alt="" /> : null}
+                        <div className="ops-team-caption">
+                          <strong>{faction2 || factionCode(teams[1]?.name || "") || "T2"}</strong>
+                          <small>{faction2 ? FACTIONS.find((f) => f.id === faction2)?.label : teams[1]?.name || "Команда 2"}</small>
+                        </div>
+                      </div>
+                      <label>Команда 2
+                        <select value={faction2} onChange={(e) => setFaction2(e.target.value)}>
+                          <option value="">Стандартный состав</option>
+                          {FACTIONS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+                        </select>
+                      </label>
+                      <label>Подразделение
+                        <select value={deck2} disabled={!faction2} onChange={(e) => setDeck2(e.target.value)}>
+                          <option value="">Стандартный состав</option>
+                          {DECKS.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
+                        </select>
+                      </label>
+                    </div>
+                  </div>
+                  <p className={`ops-helper${factionHalf ? " is-bad" : ""}`}>
+                    {factionHalf
+                      ? "Выбери фракции для обеих команд или оставь обе без выбора."
+                      : "Без ручного выбора используется стандартный состав режима."}
+                  </p>
+                  <div className="ops-map-buttons">
+                    <button type="button" className="pn-btn" disabled={Boolean(busy) || !pickedLayer || factionHalf} onClick={() => void assignNext()}>Назначить следующей</button>
+                    <button
+                      type="button"
+                      className="pn-btn pn-primary"
+                      disabled={Boolean(busy) || !pickedLayer || factionHalf}
+                      onClick={() => {
+                        const extra = layerExtra();
+                        if (!extra) return;
+                        if (window.confirm(`Сменить карту сейчас на ${extra.layer}? Текущий матч завершится.`)) {
+                          void send("change-now", extra);
+                        }
+                      }}
+                    >
+                      Сменить сейчас
+                    </button>
+                  </div>
                 </div>
-                <ul>
-                  {mods.map((m) => (
-                    <li key={m.id}>
-                      {m.title || m.id}{m.needsUpdate ? " · обновление" : ""}
-                      {m.needsUpdate ? (
-                        <button type="button" className="pn-btn" disabled={Boolean(busy)} onClick={() => {
-                          if (window.confirm(`Обновить мод ${m.title || m.id} на ${selected}? Потом нужен рестарт.`)) {
-                            void send("mod-install", { mod: m.id });
-                          }
-                        }}>обновить</button>
+              </section>
+              <div className="ops-sidebar">
+                <section>
+                  <div className="ops-section-head"><span>02</span><h3>Матч и сервер</h3></div>
+                  <div className="ops-next">
+                    <h4>Следующая карта</h4>
+                    <p>{assignedNext ? assignedNext : "Карта не назначена. После раунда начнётся голосование игроков."}</p>
+                  </div>
+                  <details className="ops-presets">
+                    <summary>Пресеты карт</summary>
+                    <div className="ops-preset-tools">
+                      <input value={presetName} maxLength={48} placeholder="Название пресета" aria-label="Название пресета" onChange={(e) => setPresetName(e.target.value)} />
+                      <button type="button" className="pn-btn" disabled={!pickedLayer || !presetName.trim()} onClick={() => {
+                        const name = presetName.trim();
+                        savePresets([...presets.filter((row) => row.name !== name), { name, layer: pickedLayer }]);
+                        setPresetPick(name);
+                        setPresetName("");
+                      }}>Сохранить выбранный режим</button>
+                      <select value={presetPick} aria-label="Пресет карты" onChange={(e) => setPresetPick(e.target.value)}>
+                        <option value="">Пресет</option>
+                        {presets.map((row) => <option key={row.name} value={row.name}>{row.name} · {row.layer}</option>)}
+                      </select>
+                      <button type="button" className="pn-btn" disabled={Boolean(busy) || !presetPick} onClick={() => {
+                        const hit = presets.find((row) => row.name === presetPick);
+                        if (!hit) return;
+                        const pack = MODES.find((m) => visibleModes.includes(m) && (layers?.[m] || []).includes(hit.layer));
+                        if (pack) setMode(pack);
+                        setPickedLayer(hit.layer);
+                        void send("change-next", { layer: hit.layer }).then((ok) => {
+                          if (ok) setNextByKey((prev) => ({ ...prev, [selected]: hit.layer }));
+                        });
+                      }}>Назначить следующей</button>
+                      <button type="button" className="pn-btn" disabled={!presetPick} onClick={() => {
+                        savePresets(presets.filter((row) => row.name !== presetPick));
+                        setPresetPick("");
+                      }}>Удалить пресет</button>
+                    </div>
+                  </details>
+                  <div className="ops-action-list">
+                    <div>
+                      <button type="button" className="pn-btn" disabled={Boolean(busy)} onClick={() => { if (window.confirm(`Рестарт матча на ${selected}? Та же карта и те же команды.`)) void send("restart"); }}>Рестарт матча</button>
+                      <small>Та же карта и те же команды.</small>
+                    </div>
+                    <div>
+                      <button type="button" className="pn-btn" disabled={Boolean(busy)} onClick={() => { if (window.confirm(`Закончить карту на ${selected}? Запустится назначенная карта или голосование.`)) void send("end"); }}>Закончить карту</button>
+                      <small>Запустит назначенную карту или откроет голосование.</small>
+                    </div>
+                    <div>
+                      <button type="button" className="pn-btn pn-danger" disabled={Boolean(busy)} onClick={() => { if (window.confirm(`Полный рестарт ${selected}? Игроки выйдут, изменения модов применятся.`)) void send("server-restart"); }}>Рестарт сервера</button>
+                      <small>Применит изменения модов.</small>
+                    </div>
+                  </div>
+                  <div className="ops-build">
+                    <h4>Версия</h4>
+                    <p>
+                      {selectedVersion?.buildId
+                        ? `${selected} · билд ${selectedVersion.buildId}${selectedVersion.stale ? " · устарел" : ""}`
+                        : `Версия не выгружена · снимок ${selected}`}
+                      {versions?.steamBuildId ? ` · Steam ${versions.steamBuildId}` : ""}
+                    </p>
+                  </div>
+                  <details className="ops-more">
+                    <summary>Рестарт и обновление нескольких</summary>
+                    <div className="ops-preset-tools">
+                      {visibleKeys.map((key) => (
+                        <label key={`r-${key}`}>
+                          <input type="checkbox" checked={Boolean(restartKeys[key])} onChange={(e) => setRestartKeys((prev) => ({ ...prev, [key]: e.target.checked }))} /> {key}
+                        </label>
+                      ))}
+                      <button type="button" className="pn-btn pn-danger" disabled={Boolean(busy)} onClick={() => void sendMulti("server-restart-multi", visibleKeys.filter((k) => restartKeys[k]))}>Перезагрузить выбранные</button>
+                      {visibleKeys.map((key) => (
+                        <label key={`u-${key}`}>
+                          <input type="checkbox" checked={Boolean(updateKeys[key])} onChange={(e) => setUpdateKeys((prev) => ({ ...prev, [key]: e.target.checked }))} /> {key}
+                        </label>
+                      ))}
+                      <button type="button" className="pn-btn" disabled={Boolean(busy) || updatingKeys.length > 0} onClick={() => void sendMulti("server-update-multi", visibleKeys.filter((k) => updateKeys[k]))}>
+                        {updatingKeys.length ? "Обновляю…" : "Обновить выбранные"}
+                      </button>
+                      {Object.keys(updateProgress).length ? (
+                        <div className="pn-progress">
+                          {Object.entries(updateProgress).map(([key, row]) => (
+                            <div key={key}>
+                              <span>{key} · {row.failed ? "ошибка" : row.done ? "готово" : `${row.pct ?? 0}%`}</span>
+                              <i style={{ width: `${Math.max(0, Math.min(100, row.pct || 0))}%` }} />
+                            </div>
+                          ))}
+                        </div>
                       ) : null}
-                      <button type="button" className="pn-btn" disabled={Boolean(busy)} onClick={() => { if (window.confirm(`Снять мод ${m.id}?`)) void send("mod-remove", { mod: m.id }); }}>снять</button>
-                    </li>
-                  ))}
-                </ul>
+                    </div>
+                  </details>
+                </section>
+                <section>
+                  <div className="ops-section-head"><span>03</span><h3>Моды Workshop</h3></div>
+                  <div className="ops-mod-form">
+                    <input value={modDraft} onChange={(e) => setModDraft(e.target.value)} placeholder="ID или ссылка Steam Workshop" aria-label="Steam Workshop ID или ссылка" />
+                    <button type="button" className="pn-btn" disabled={Boolean(busy)} onClick={() => {
+                      if (!modDraft.trim()) return;
+                      if (window.confirm(`Поставить мод на ${selected}? Потом нужен рестарт сервера.`)) {
+                        void send("mod-install", { mod: modDraft.trim() }).then((ok) => { if (ok) setModDraft(""); });
+                      }
+                    }}>Установить</button>
+                  </div>
+                  <p className="ops-helper">После установки или снятия нужен рестарт сервера.</p>
+                  <ul className="ops-mod-list">
+                    {mods.map((m) => (
+                      <li key={m.id}>
+                        <span>
+                          {m.title || m.id}
+                          <small>{m.id}{m.needsUpdate ? " · есть обновление" : ""}{m.inLoadOrder ? "" : " · не в загрузке"}</small>
+                        </span>
+                        <span className="ops-mod-actions">
+                          {m.needsUpdate ? (
+                            <button type="button" className="pn-btn" disabled={Boolean(busy)} onClick={() => {
+                              if (window.confirm(`Обновить мод ${m.title || m.id} на ${selected}? Потом нужен рестарт.`)) {
+                                void send("mod-install", { mod: m.id });
+                              }
+                            }}>Обновить</button>
+                          ) : null}
+                          <button type="button" className="pn-btn" disabled={Boolean(busy)} onClick={() => { if (window.confirm(`Снять мод ${m.id}?`)) void send("mod-remove", { mod: m.id }); }}>Снять</button>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
               </div>
             </div>
           </section>
@@ -997,6 +1369,43 @@ export function AdminPanelkaNavy({
           <a href="/admin/panelka-legacy">Старая панель серверов</a>
         </p>
       </main>
+
+      <dialog
+        ref={objectiveDialog}
+        className="ops-objective-dialog"
+        aria-labelledby="opsObjectiveTitle"
+        onClose={() => setObjectiveOpen(false)}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) setObjectiveOpen(false);
+        }}
+      >
+        <div className="ops-objective-heading">
+          <h2 id="opsObjectiveTitle">{previewLayer ? `${mapTitle(previewLayer)} · ${pickedLayer || current?.layer || ""}` : "Миникарта"}</h2>
+          <button type="button" className="pn-btn" onClick={() => setObjectiveOpen(false)}>Закрыть</button>
+        </div>
+        <p className="pn-muted">
+          {objectiveLayer
+            ? `${objectiveSummary(objectiveLayer, objectives?.version || "")}. Это схема режима, не состояние текущего матча.`
+            : "Для этого варианта нет подтверждённых координат триггеров. Показана миникарта без меток."}
+        </p>
+        <div className="ops-objective-layout">
+          <div className="ops-objective-stage">
+            <div className="ops-objective-map">
+              <img src={art.mini} alt="" />
+              {objectiveLayer ? <ObjectiveOverlay data={objectiveLayer} compact={false} /> : null}
+            </div>
+          </div>
+          {objectiveLayer ? (
+            <ol className="ops-objective-names">
+              {objectiveLayer.points.map((point, idx) => {
+                const kind = objectiveKind(objectiveLayer, point);
+                const label = kind === "base" ? `База ${point[1] + 1}` : point[1] > 0 ? `№ ${point[1]} · ${point[0]}` : point[0];
+                return <li key={`${point[0]}-${idx}`} className={`ops-obj-${kind}`}>{label}</li>;
+              })}
+            </ol>
+          ) : null}
+        </div>
+      </dialog>
 
       {player && selected ? (
         <PlayerModModal

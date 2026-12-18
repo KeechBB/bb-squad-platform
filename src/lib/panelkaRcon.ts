@@ -18,6 +18,8 @@ export type PanelkaServer = {
   matchState?: string | null;
   /** Squad Dedicated Server steamapps buildid */
   buildId?: string | null;
+  /** Слой из ShowNextMap, пусто если следующая карта не назначена */
+  nextLayer?: string;
   error: string | null;
 };
 
