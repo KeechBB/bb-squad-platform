@@ -145,8 +145,6 @@ _PHONETIC = str.maketrans(
     }
 )
 
-_VOWELS = set("аеёиоуыэюяaeiouy")
-
 # Мягкий мат / междометия — Kick только если «в адрес» (ты/ник)
 SOFT_INSULT_STEMS = (
     "хуй",
@@ -826,45 +824,6 @@ def _edit_distance(a: str, b: str, cap: int = 2) -> int:
     return prev[-1]
 
 
-def _consonant_skeleton(word: str) -> str:
-    w = re.sub(r"(.)\1+", r"\1", (word or "").lower())
-    return "".join(c for c in w if c.isalpha() and c not in _VOWELS)
-
-
-# Скелеты согласных для устойчивых мат-корней (после normalize)
-_INSULT_SKELETONS = {
-    "пдрс",  # пидорас / пидрас / пидарас
-    "пдр",  # пидор / пидар / пидр
-    "пдк",  # педик
-    "хсс",  # хуесос
-    "хйл",  # хуйло
-    "мдк",  # мудак
-    "мдл",  # мудил
-    "дбл",  # дебил
-    "дрк",  # дурак
-    "гндн",  # гандон
-    "длбб",  # долбоеб (д л б б)
-    "ск",  # сука — short, only with directed + word len
-}
-
-_HARD_SKELETONS = {
-    "пдрс",
-    "пдр",
-    "пдк",
-    "хсс",
-    "хйл",
-    "мдк",
-    "мдл",
-    "дбл",
-    "дрк",
-    "гндн",
-    "длбб",
-    "шлх",  # шлюха
-    "тврь",  # тварь
-    "пдл",  # падла
-}
-
-
 _STEM_ENDINGS = frozenset("аяиуеоыьймювхс")
 
 
@@ -886,9 +845,8 @@ def _stem_is_word_prefix(word: str, stem: str) -> bool:
     return len(rest) <= 5 and all(c.isalpha() for c in rest)
 
 
-def _fuzzy_against_stems(
-    word: str, stems: tuple[str, ...], skeletons: set[str]
-) -> bool:
+def _fuzzy_against_stems(word: str, stems: tuple[str, ...]) -> bool:
+    """Слово целиком или склонение стема. Гласные не выкидываем."""
     w = (word or "").lower()
     if len(w) < 3:
         return False
@@ -904,21 +862,15 @@ def _fuzzy_against_stems(
             cap = 1 if max(len(stem), len(w1)) <= 7 else 2
             if abs(len(stem) - len(w1)) <= cap and _edit_distance(w1, stem, cap) <= cap:
                 return True
-
-    sk = _consonant_skeleton(w1)
-    if sk in skeletons:
-        if len(sk) <= 2:
-            return len(w1) >= 4
-        return True
     return False
 
 
 def _fuzzy_insult_token(word: str) -> bool:
-    return _fuzzy_against_stems(word, INSULT_STEMS, _INSULT_SKELETONS)
+    return _fuzzy_against_stems(word, INSULT_STEMS)
 
 
 def _fuzzy_hard_token(word: str) -> bool:
-    return _fuzzy_against_stems(word, HARD_INSULT_STEMS, _HARD_SKELETONS)
+    return _fuzzy_against_stems(word, HARD_INSULT_STEMS)
 
 
 _HARD_LABEL_RE = re.compile(
