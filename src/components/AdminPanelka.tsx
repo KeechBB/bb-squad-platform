@@ -7,7 +7,7 @@ import type {
   PanelkaUpdateProgress,
 } from "@/lib/panelkaRcon";
 
-const MODES = ["SQ", "JENSEN", "FCL", "CSL", "SEC", "HOTDROP", "LOADER"] as const;
+const MODES = ["SQ", "JENSEN", "FCL", "CSL", "LC", "SEC", "HOTDROP", "LOADER"] as const;
 const RESTART_KEYS = ["TR1", "TR2", "TR3", "TR4", "PB1", "PB2"] as const;
 const PAGE = 10;
 /** Тимкилы в карточке — по 5 строк, как в админ-отчёте. */
@@ -1034,10 +1034,9 @@ export function AdminPanelka({
     setFaction2("");
     setDeck1("");
     setDeck2("");
-    if (layers) return;
     setBusy("layers");
     try {
-      const res = await fetch("/api/admin/panelka?op=layers", { cache: "no-store" });
+      const res = await fetch(`/api/admin/panelka?op=layers&key=${encodeURIComponent(selected)}`, { cache: "no-store" });
       const data = (await res.json()) as {
         ok?: boolean;
         modes?: Record<string, string[]>;
@@ -1701,7 +1700,7 @@ export function AdminPanelka({
                             на сервере: {formatUnix(mod.localUpdated)} · в Workshop:{" "}
                             {mod.steamUpdated ? formatUnix(mod.steamUpdated) : "—"}
                           </span>
-                          {mod.needsUpdate ? <em>есть новое обновление</em> : null}
+                          {mod.needsUpdate ? <em>версия не актуальная</em> : null}
                         </div>
                         <div className="panelka-mods-list-actions">
                           {mod.needsUpdate ? (

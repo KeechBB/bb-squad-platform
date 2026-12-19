@@ -250,6 +250,15 @@ export async function GET(req: Request) {
       return NextResponse.json({ ok: true, ...data });
     }
     if (op === "layers") {
+      const key = url.searchParams.get("key") || "";
+      if (key) {
+        if (!isPanelkaKey(key)) {
+          return NextResponse.json({ ok: false, error: "нет такого сервера" }, { status: 400 });
+        }
+        if (!canUsePanelkaKey(role, key)) return denyKey(role);
+        const data = await runPanelka(["layers", key], 45000);
+        return NextResponse.json(data);
+      }
       const data = await runPanelka(["layers"], 45000);
       return NextResponse.json(data);
     }

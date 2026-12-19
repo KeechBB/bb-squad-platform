@@ -15,14 +15,23 @@ import "@/app/admin/panelka/panelka.css";
 import "@/app/admin/panelka/panelka-navy.css";
 
 const KEYS = ["TR1", "TR2", "TR3", "TR4", "PB1", "PB2"] as const;
-const MODES = ["SQ", "JENSEN", "FCL", "CSL", "SEC", "HOTDROP", "LOADER"] as const;
+const MODES = ["SQ", "JENSEN", "FCL", "CSL", "LC", "SEC", "HOTDROP", "LOADER"] as const;
 const MOD_WORKSHOP: Record<string, string> = {
   FCL: "3569460354",
   CSL: "3294562930",
+  LC: "3827744602",
   SEC: "3661196801",
   HOTDROP: "3686670558",
   LOADER: "3516838562",
 };
+const REQUIRED_MODS = [
+  { id: "3569460354", name: "Fruit Cup League · FCL" },
+  { id: "3294562930", name: "CSL" },
+  { id: "3827744602", name: "Lizard Cup · LC" },
+  { id: "3661196801", name: "Squad Esports · SEC" },
+  { id: "3516838562", name: "ModLoader" },
+  { id: "3809872236", name: "BBHitZoneLog" },
+] as const;
 const FACTIONS = [
   { id: "WPMC", label: "ЧВК СТАРОЕ" },
   { id: "TLF", label: "Турция" },
@@ -48,7 +57,7 @@ const DECKS = [
   { id: "Motorized", label: "мото" },
   { id: "Support", label: "поддержка" },
 ] as const;
-const LAYER_MODES = ["TrackAttack", "Destruction", "Insurgency", "Invasion", "Skirmish", "RAAS", "AAS", "Seed", "TC"];
+const LAYER_MODES = ["TrackAttack", "Destruction", "Insurgency", "Invasion", "Skirmish", "RAAS", "AAS", "Seed", "TC", "LC", "8x8", "16x16", "24x24", "Tank"];
 const MODE_TITLE: Record<string, string> = {
   AAS: "AAS · Advance and Secure",
   RAAS: "RAAS · Random Advance and Secure",
@@ -93,6 +102,7 @@ const PACK_LABEL: Record<string, string> = {
   JENSEN: "Jensen",
   FCL: "FCL",
   CSL: "CSL",
+  LC: "LC",
   SEC: "SEC",
   HOTDROP: "HotDrop",
   LOADER: "LOADER",
@@ -139,6 +149,7 @@ type ServerMod = {
   id: string;
   title: string;
   needsUpdate: boolean;
+  versionKnown?: boolean;
   inLoadOrder: boolean;
   localUpdated?: number;
   steamUpdated?: number;
@@ -224,7 +235,25 @@ function guessMapFile(raw: string) {
   return hit || "Yehorivka";
 }
 
+function formatModTime(ts?: number) {
+  if (!ts) return "—";
+  return new Date(ts * 1000).toLocaleString("ru-RU", {
+    timeZone: "Europe/Moscow",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 function splitLayer(id: string) {
+  const fcl = /^FCL_(Tank|\d+x\d+)_(.+?)(?:_v(\d+))?$/i.exec(id);
+  if (fcl) {
+    return { map: fcl[2], mode: fcl[1], variant: fcl[3] ? `v${fcl[3]}` : id };
+  }
+  const lc = /^LC_(.+)$/i.exec(id);
+  if (lc) return { map: lc[1], mode: "LC", variant: id };
   const parts = id.split("_").filter(Boolean);
   const modeIdx = parts.findIndex((part) => LAYER_MODES.some((mode) => part.toLowerCase() === mode.toLowerCase()));
   if (modeIdx < 0) return { map: parts[0] || id, mode: "Layer", variant: id };
@@ -638,13 +667,15 @@ export function AdminPanelkaNavy({
     setMods(data.ok && data.mods ? data.mods : []);
   }, []);
 
-  const loadLayers = useCallback(async () => {
-    const res = await fetch("/api/admin/panelka?op=layers", { cache: "no-store" });
+  const loadLayers = useCallback(async (key: string) => {
+    const res = await fetch(`/api/admin/panelka?op=layers&key=${encodeURIComponent(key)}`, { cache: "no-store" });
     const data = (await res.json()) as { ok?: boolean; modes?: Record<string, string[]>; error?: string };
+    if (selectedRef.current !== key) return;
     if (data.ok && data.modes) {
       setLayers(data.modes);
       setLayersError("");
     } else {
+      setLayers(null);
       setLayersError(data.error || "список карт не пришёл");
     }
   }, []);
@@ -664,11 +695,10 @@ export function AdminPanelkaNavy({
 
   useEffect(() => {
     void loadStatus();
-    void loadLayers();
     void loadVersions();
     const t = window.setInterval(() => void loadStatus(), 20000);
     return () => window.clearInterval(t);
-  }, [loadStatus, loadLayers, loadVersions]);
+  }, [loadStatus, loadVersions]);
 
   useEffect(() => {
     if (!selected) return;
@@ -676,13 +706,14 @@ export function AdminPanelkaNavy({
     void loadChat(selected);
     void loadLeaves(selected);
     void loadMods(selected);
+    void loadLayers(selected);
     const t = window.setInterval(() => {
       void loadRoster(selected, false);
       void loadChat(selected);
       void loadLeaves(selected);
     }, 12000);
     return () => window.clearInterval(t);
-  }, [selected, loadRoster, loadChat, loadLeaves, loadMods]);
+  }, [selected, loadRoster, loadChat, loadLeaves, loadMods, loadLayers]);
 
   useEffect(() => {
     if (tab === "audit" || tab === "registry") void loadAudit();
@@ -1248,7 +1279,10 @@ export function AdminPanelkaNavy({
                       </select>
                     </label>
                   </div>
-                  <p className="ops-helper">Модовый набор появляется, только если этот мод стоит на выбранном сервере.</p>
+                  <p className="ops-helper">Модовый набор появляется, только если этот мод стоит на выбранном сервере и сервер уже отдаёт его карты. После установки нужен рестарт.</p>
+                  {visibleModes.filter((m) => m !== "SQ" && m !== "JENSEN" && !(layers?.[m] || []).length).map((m) => (
+                    <p key={m} className="ops-helper">{PACK_LABEL[m] || m}: мод стоит, но карт пока нет. Нужен рестарт сервера.</p>
+                  ))}
                   <div className="ops-team-selects">
                     <div>
                       <div className="ops-team-art">
@@ -1412,13 +1446,58 @@ export function AdminPanelkaNavy({
                       }
                     }}>Установить</button>
                   </div>
-                  <p className="ops-helper">После установки или снятия нужен рестарт сервера.</p>
+                  <p className="ops-helper">После установки или снятия нужен рестарт сервера. Версия на сервере сверяется с Workshop.</p>
                   <ul className="ops-mod-list">
-                    {mods.map((m) => (
+                    {REQUIRED_MODS.map((req) => {
+                      const m = mods.find((row) => row.id === req.id);
+                      const stale = Boolean(m?.needsUpdate);
+                      const unknown = Boolean(m && m.versionKnown === false);
+                      return (
+                        <li key={req.id} className={stale || unknown ? "is-stale" : ""}>
+                          <span>
+                            {m?.title || req.name}
+                            <small>
+                              {req.id}
+                              {!m
+                                ? " · не установлен"
+                                : ` · на сервере ${formatModTime(m.localUpdated)} · Workshop ${formatModTime(m.steamUpdated)}`}
+                              {stale ? " · версия не актуальная" : ""}
+                              {m && !stale && m.versionKnown !== false ? " · актуальная" : ""}
+                              {unknown ? " · версию Workshop сверить не удалось" : ""}
+                              {m && !m.inLoadOrder ? " · не в загрузке" : ""}
+                            </small>
+                          </span>
+                          <span className="ops-mod-actions">
+                            {!m ? (
+                              <button type="button" className="pn-btn" disabled={Boolean(busy)} onClick={() => {
+                                if (window.confirm(`Поставить ${req.name} на ${selected}? Потом нужен рестарт сервера.`)) {
+                                  void send("mod-install", { mod: req.id });
+                                }
+                              }}>Установить</button>
+                            ) : null}
+                            {m && (stale || unknown) ? (
+                              <button type="button" className="pn-btn" disabled={Boolean(busy)} onClick={() => {
+                                if (window.confirm(`Обновить мод ${m.title || req.name} на ${selected}? Потом нужен рестарт.`)) {
+                                  void send("mod-install", { mod: m.id });
+                                }
+                              }}>Обновить</button>
+                            ) : null}
+                            {m ? (
+                              <button type="button" className="pn-btn" disabled={Boolean(busy)} onClick={() => { if (window.confirm(`Снять мод ${m.id}?`)) void send("mod-remove", { mod: m.id }); }}>Снять</button>
+                            ) : null}
+                          </span>
+                        </li>
+                      );
+                    })}
+                    {mods.filter((m) => !REQUIRED_MODS.some((req) => req.id === m.id)).map((m) => (
                       <li key={m.id}>
                         <span>
                           {m.title || m.id}
-                          <small>{m.id}{m.needsUpdate ? " · есть обновление" : ""}{m.inLoadOrder ? "" : " · не в загрузке"}</small>
+                          <small>
+                            {m.id} · на сервере {formatModTime(m.localUpdated)} · Workshop {formatModTime(m.steamUpdated)}
+                            {m.needsUpdate ? " · версия не актуальная" : ""}
+                            {m.inLoadOrder ? "" : " · не в загрузке"}
+                          </small>
                         </span>
                         <span className="ops-mod-actions">
                           {m.needsUpdate ? (

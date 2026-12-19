@@ -578,6 +578,7 @@ body:has(.panelka-page) .shell {
 .ops-mod-list { list-style: none; padding: 0; margin: 0; }
 .ops-mod-list li { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; justify-content: space-between; border-top: 1px solid var(--line); padding: 8px 13px; }
 .ops-mod-list small { display: block; color: #b4c6de; font-size: 0.72rem; }
+.ops-mod-list li.is-stale small { color: #ffd27a; }
 .ops-mod-actions { display: flex; gap: 4px; }
 .ops-objective-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .ops-objective-chain { stroke: #f0db87; stroke-width: 5; stroke-opacity: 0.9; }

@@ -34,6 +34,7 @@ HOST_DIR = {"PB1": "TPUB1", "PB2": "TPUB2"}
 MODS = {
     "FCL": "3569460354",
     "CSL": "3294562930",
+    "LC": "3827744602",
     "SEC": "3661196801",
     # HotDrop Tournament Maps — HD_* / HotDrop_* layers
     # https://steamcommunity.com/sharedfiles/filedetails/?id=3686670558
@@ -2570,6 +2571,10 @@ def list_mods(key):
                     local_updated = int(info["time_updated"])
         except Exception:
             pass
+        if local_updated == local_ts:
+            acf_updated = workshop_acf_time(key, name)
+            if acf_updated:
+                local_updated = acf_updated
         for fname in os.listdir(path):
             if fname.endswith(".mi"):
                 try:
@@ -2644,6 +2649,17 @@ def chown_squad(path):
 
 def workshop_acf_path(key):
     return f"/home/squad/servers/{host(key)}/steamapps/workshop/appworkshop_393380.acf"
+
+def workshop_acf_time(key, mod_id):
+    path = workshop_acf_path(key)
+    if not os.path.isfile(path):
+        return 0
+    text = open(path, encoding="utf-8", errors="replace").read()
+    match = re.search(r"\"%s\"\s*\{([^}]*)\}" % re.escape(str(mod_id)), text)
+    if not match:
+        return 0
+    stamp = re.search(r"\"timeupdated\"\s*\"(\d+)\"", match.group(1))
+    return int(stamp.group(1)) if stamp else 0
 
 def drop_workshop_installs(key, ids):
     path = workshop_acf_path(key)
@@ -3347,10 +3363,12 @@ try:
             "squadCreates": creates,
         }, ensure_ascii=False))
     elif op == "layers":
-        # Merge ListLayers across servers — моды могут быть не на всех (напр. HotDrop только TR5).
+        # Один сервер — его ListLayers. Без ключа оставляем сводку по всем.
         chunks: list[str] = []
         seen_line: set[str] = set()
-        for sk in UI_KEYS:
+        only = str(job.get("key") or "")
+        scan = (only,) if only in UI_KEYS else UI_KEYS
+        for sk in scan:
             try:
                 text = rcon(sk, "ListLayers")
             except Exception as exc:
@@ -5002,8 +5020,11 @@ def roster(key: str) -> dict:
                 done.set()
 
 
-def layers() -> dict:
-    data = ssh_job({"op": "layers"}, timeout=55)
+def layers(key: str = "") -> dict:
+    job = {"op": "layers"}
+    if key:
+        job["key"] = key
+    data = ssh_job(job, timeout=55)
     if data.get("ok") is False:
         return data
     text = data.get("text") or ""
@@ -5384,6 +5405,71 @@ def parse_mod_id(raw: str) -> str:
     raise SystemExit("нужен ID мода или ссылка Steam Workshop")
 
 
+def _workshop_page_details(mid: str) -> dict:
+    """Hidden Workshop items answer the API with result 9. The public page still has the date."""
+    try:
+        from urllib.request import Request, urlopen
+    except ImportError:
+        return {}
+    req = Request(
+        f"https://steamcommunity.com/sharedfiles/filedetails/?id={mid}",
+        headers={"User-Agent": "Mozilla/5.0"},
+    )
+    try:
+        with urlopen(req, timeout=20) as resp:
+            html = resp.read().decode("utf-8", "replace")
+    except Exception:
+        return {}
+    title = ""
+    title_match = re.search(r'class="workshopItemTitle"[^>]*>([^<]+)', html)
+    if title_match:
+        title = title_match.group(1).strip()[:80]
+    stamps = re.findall(r'class="detailsStatRight">([^<]+)', html)
+    updated = _parse_workshop_stamp(stamps[-1]) if stamps else 0
+    created = _parse_workshop_stamp(stamps[-2]) if len(stamps) >= 2 else 0
+    if not title and not updated:
+        return {}
+    return {
+        "title": title or mid,
+        "timeUpdated": updated,
+        "timeCreated": created,
+        "banned": 0,
+    }
+
+
+def _parse_workshop_stamp(raw: str) -> int:
+    text = re.sub(r"\s+", " ", (raw or "").strip())
+    match = re.match(
+        r"(\d{1,2}) ([A-Za-z]{3})(?:,? (\d{4}))? @ (\d{1,2}):(\d{2})(am|pm)",
+        text,
+        re.I,
+    )
+    if not match:
+        return 0
+    months = {
+        "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
+        "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
+    }
+    month = months.get(match.group(2).lower())
+    if not month:
+        return 0
+    day = int(match.group(1))
+    year = int(match.group(3) or 0)
+    hour = int(match.group(4)) % 12
+    if match.group(6).lower() == "pm":
+        hour += 12
+    minute = int(match.group(5))
+    now = time.gmtime()
+    if not year:
+        year = now.tm_year
+        if (month, day) > (now.tm_mon, now.tm_mday + 1):
+            year -= 1
+    try:
+        return int(time.mktime((year, month, day, hour, minute, 0, 0, 0, -1)))
+    except Exception:
+        return 0
+
+
 def workshop_details(ids: list[str]) -> dict[str, dict]:
     if not ids:
         return {}
@@ -5400,15 +5486,15 @@ def workshop_details(ids: list[str]) -> dict[str, dict]:
         data=urlencode(payload).encode("utf-8"),
         method="POST",
     )
+    out: dict[str, dict] = {}
     try:
         with urlopen(req, timeout=20) as resp:
             data = json.loads(resp.read().decode("utf-8", "replace"))
     except Exception:
-        return {}
-    out: dict[str, dict] = {}
+        data = {}
     for row in ((data.get("response") or {}).get("publishedfiledetails") or []):
         mid = str(row.get("publishedfileid") or "")
-        if not mid:
+        if not mid or int(row.get("result") or 0) != 1:
             continue
         out[mid] = {
             "title": str(row.get("title") or "")[:80],
@@ -5416,6 +5502,13 @@ def workshop_details(ids: list[str]) -> dict[str, dict]:
             "timeCreated": int(row.get("time_created") or 0),
             "banned": int(row.get("banned") or 0),
         }
+    for mid in ids:
+        row = out.get(mid) or {}
+        if row.get("timeUpdated"):
+            continue
+        page = _workshop_page_details(mid)
+        if page:
+            out[mid] = page
     return out
 
 
@@ -5437,7 +5530,8 @@ def mods_list(key: str) -> dict:
                 "title": steam.get("title") or row.get("title") or mid,
                 "localUpdated": local_updated,
                 "steamUpdated": steam_updated,
-                "needsUpdate": bool(steam_updated and steam_updated > local_updated),
+                "needsUpdate": bool(steam_updated and local_updated and steam_updated > local_updated + 12 * 3600),
+                "versionKnown": bool(steam_updated and local_updated),
                 "inLoadOrder": bool(row.get("inLoadOrder")),
             }
         )
@@ -5956,7 +6050,10 @@ def main() -> int:
                 raise SystemExit("bad server")
             result = leaves(key)
         elif op == "layers":
-            result = layers()
+            key = sys.argv[2] if len(sys.argv) > 2 else ""
+            if key and key not in KEYS:
+                raise SystemExit("bad server")
+            result = layers(key)
         elif op == "chat":
             key = sys.argv[2]
             if key not in KEYS:
