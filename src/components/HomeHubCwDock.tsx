@@ -12,6 +12,8 @@ import {
 } from "react";
 import { isMobileLayout } from "@/lib/mobileLayout";
 import { HomeCwAnnounce, type HomeCwCard } from "@/components/HomeCwAnnounce";
+import { HomeLeagueAnnounce } from "@/components/HomeLeagueAnnounce";
+import type { HomeLeagueCard } from "@/lib/factionLeagueNames";
 import {
   HOME_HUB_PREVIEW_IDS,
   type HubPreviewId,
@@ -22,6 +24,7 @@ import {
 type Props = {
   showCw: boolean;
   cwCards: HomeCwCard[];
+  leagueCard: HomeLeagueCard | null;
   canEdit: boolean;
   initialLayout: HubTileLayout;
 };
@@ -48,6 +51,7 @@ function boxStyle(box: HubTileBox): CSSProperties {
 export function HomeHubCwDock({
   showCw,
   cwCards,
+  leagueCard,
   canEdit,
   initialLayout,
 }: Props) {
@@ -224,14 +228,16 @@ export function HomeHubCwDock({
     );
   }
 
-  // Только участники [BB]. Без слотов — если нет анонсов КВ.
-  if (!showCw || cwCards.length === 0) return null;
+  const showCwCards = showCw && cwCards.length > 0;
+  // КВ — участникам [BB]. Лига — играющим фракциям и Keech. Оба превью стоят слева.
+  if (!showCwCards && !leagueCard) return null;
 
   // Зафиксировано: плотный столбик сверху слева, без огромных слотов.
-  if (!editing) {
+  if (!editing || !showCwCards) {
     return (
-      <aside className="home-hub-cw home-hub-cw--stack" aria-label="Превью клановых войн">
-        <HomeCwAnnounce cards={cwCards} />
+      <aside className="home-hub-cw home-hub-cw--stack" aria-label="Превью матчей">
+        {showCwCards ? <HomeCwAnnounce cards={cwCards} /> : null}
+        <HomeLeagueAnnounce initial={leagueCard} />
       </aside>
     );
   }
@@ -256,6 +262,11 @@ export function HomeHubCwDock({
           )
         )}
       </aside>
+      {leagueCard ? (
+        <aside className="home-hub-cw home-hub-cw--stack" aria-label="Превью лиги фракций">
+          <HomeLeagueAnnounce initial={leagueCard} />
+        </aside>
+      ) : null}
     </>
   );
 }

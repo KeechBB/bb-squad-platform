@@ -38533,8 +38533,13 @@ body:has(.faction-page--nora) .shell {
   .faction-league-balance { grid-template-columns: 1fr; }
 }
 
+.home-hub-cw--stack .home-league-slot {
+  margin: 0;
+  pointer-events: auto;
+}
+
 .home-league-slot {
-  margin-top: 10px;
+  margin: 0;
 }
 
 .home-league-rsvp {

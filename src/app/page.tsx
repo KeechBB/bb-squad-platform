@@ -25,7 +25,6 @@ import { readHubTileLayout } from "@/lib/homeHubLayout";
 import { getUserHomeClanId } from "@/lib/clanAccess";
 import { factionSlugForSteam } from "@/lib/factions";
 import { homeLeaguePreview } from "@/lib/factionLeague";
-import { HomeLeagueAnnounce } from "@/components/HomeLeagueAnnounce";
 import { buildEventDayProgress } from "@/lib/eventDay";
 import { ensureEventDayNickPatches } from "@/lib/profileBgUnlocks";
 import { prisma } from "@/lib/prisma";
@@ -226,7 +225,6 @@ export default async function HomePage() {
               ) : (
                 <HomeTournamentAnnounce />
               )}
-              <HomeLeagueAnnounce initial={leagueCard} />
               <HomePanels
                 publicTop={publicTop}
                 viewerNick={session?.user?.nick || null}

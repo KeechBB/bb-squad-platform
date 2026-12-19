@@ -3,7 +3,6 @@ import { type HomeCwCard } from "@/components/HomeCwAnnounce";
 import { HomeEventDay } from "@/components/HomeEventDay";
 import { HomeFruitGardenOnline } from "@/components/HomeFruitGardenOnline";
 import { HomeHubCwDock } from "@/components/HomeHubCwDock";
-import { HomeLeagueAnnounce } from "@/components/HomeLeagueAnnounce";
 import type { HomeLeagueCard } from "@/lib/factionLeagueNames";
 import { HomeHubTiles } from "@/components/HomeHubTiles";
 import { HOME_HUB_SHOW_TILES, type HomeHubTile } from "@/lib/homeHub";
@@ -61,10 +60,10 @@ export function HomeHub({
       <HomeHubCwDock
         showCw={showCw}
         cwCards={cwCards}
+        leagueCard={leagueCard}
         canEdit={false}
         initialLayout={tileLayout}
       />
-      <HomeLeagueAnnounce initial={leagueCard} />
 
       {showCw ? (
         <Link
