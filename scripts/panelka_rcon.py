@@ -2614,6 +2614,57 @@ def fix_linux_paks(mod_path):
                 shutil.rmtree(linux, ignore_errors=True)
             os.rename(win, linux)
 
+def mod_has_payload(path):
+    if not os.path.isdir(path):
+        return False
+    for dirpath, _dirs, files in os.walk(path):
+        for fn in files:
+            if fn.endswith((".pak", ".ucas", ".utoc")):
+                return True
+    return False
+
+def chown_squad(path):
+    try:
+        import pwd
+        import grp
+        uid = pwd.getpwnam("squad").pw_uid
+        gid = grp.getgrnam("squad").gr_gid
+    except Exception:
+        return
+    for dirpath, _dirs, files in os.walk(path):
+        try:
+            os.chown(dirpath, uid, gid)
+        except OSError:
+            pass
+        for fn in files:
+            try:
+                os.chown(os.path.join(dirpath, fn), uid, gid)
+            except OSError:
+                pass
+
+def repair_workshop_cache(key):
+    """SteamCMD checks every cached workshop item. Empty folders left after a move make the next update fail."""
+    hk = host(key)
+    server_path = f"/home/squad/servers/{hk}"
+    content_root = f"{server_path}/steamapps/workshop/content/393380"
+    mods = mods_root(key)
+    os.makedirs(content_root, exist_ok=True)
+    names = set()
+    if os.path.isdir(mods):
+        names.update(name for name in os.listdir(mods) if name.isdigit())
+    if os.path.isdir(content_root):
+        names.update(name for name in os.listdir(content_root) if name.isdigit())
+    for name in names:
+        src = os.path.join(mods, name)
+        dst = os.path.join(content_root, name)
+        if mod_has_payload(dst):
+            continue
+        if os.path.isdir(dst):
+            shutil.rmtree(dst, ignore_errors=True)
+        if mod_has_payload(src):
+            shutil.copytree(src, dst)
+            chown_squad(dst)
+
 def install_mod(key, mod_id, meta):
     hk = host(key)
     server_path = f"/home/squad/servers/{hk}"
@@ -2631,6 +2682,7 @@ def install_mod(key, mod_id, meta):
         "+workshop_download_item", "393380", str(mod_id),
         "+quit",
     ]
+    repair_workshop_cache(key)
     ok = False
     raw = []
     for _try in range(8):
@@ -2640,17 +2692,19 @@ def install_mod(key, mod_id, meta):
         if re.search(r"Success\. Downloaded item", msg):
             ok = True
             break
-        if not re.search(r"Timeout downloading|work complete queue not empty", msg, re.I):
+        if not re.search(r"Timeout downloading|work complete queue not empty|Missing game files|File Not Found", msg, re.I):
             break
+        repair_workshop_cache(key)
         time.sleep(2)
     if not ok:
         return {"ok": False, "error": "SteamCMD не скачал мод", "raw": raw[-12:]}
     was = os.path.isdir(target)
+    if not mod_has_payload(workshop):
+        return {"ok": False, "error": "скачалось, но папки мода нет", "raw": raw[-8:]}
     if was:
         shutil.rmtree(target, ignore_errors=True)
-    if not os.path.isdir(workshop):
-        return {"ok": False, "error": "скачалось, но папки мода нет", "raw": raw[-8:]}
-    shutil.move(workshop, target)
+    shutil.copytree(workshop, target)
+    chown_squad(target)
     fix_linux_paks(target)
     info = meta if isinstance(meta, dict) else {}
     info.setdefault("publishedfileid", str(mod_id))
@@ -2666,6 +2720,9 @@ def remove_mod(key, mod_id):
     target = f"{mods_root(key)}/{mod_id}"
     if os.path.isdir(target):
         shutil.rmtree(target, ignore_errors=True)
+    workshop = f"/home/squad/servers/{host(key)}/steamapps/workshop/content/393380/{mod_id}"
+    if os.path.isdir(workshop):
+        shutil.rmtree(workshop, ignore_errors=True)
     order = [x for x in read_mod_order(key) if x != mod_id]
     write_mod_order(key, order)
     return {"ok": True, "reply": f"мод {mod_id} удалён — нужен рестарт сервера", "modId": mod_id}
