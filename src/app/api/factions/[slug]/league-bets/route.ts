@@ -5,6 +5,7 @@ import { loadFactionView } from "@/lib/factions";
 import { prisma } from "@/lib/prisma";
 import { isBuiltinSuperAdmin } from "@/lib/admin";
 import {
+  isLeagueFactionName,
   leagueBetBoard,
   placeLeagueBet,
   type LeagueBetSource,
@@ -42,6 +43,9 @@ export async function GET(_req: Request, ctx: Ctx) {
   if (!steamId || (!loaded.view.mySeat && !loaded.view.keech)) {
     return NextResponse.json({ error: "Нет доступа" }, { status: 403 });
   }
+  if (!loaded.view.keech && !isLeagueFactionName(loaded.view.name)) {
+    return NextResponse.json({ error: "Нет доступа" }, { status: 403 });
+  }
   const keech = Boolean(steamId && isBuiltinSuperAdmin(steamId));
   const userId = steamId ? await sessionUserId(steamId) : null;
   const officer = isOfficerSeat(loaded.view.mySeat);
@@ -77,6 +81,9 @@ export async function POST(req: Request, ctx: Ctx) {
       { error: "Ставить может только участник фракции" },
       { status: 403 }
     );
+  }
+  if (!keech && !isLeagueFactionName(view.name)) {
+    return NextResponse.json({ error: "Нет доступа" }, { status: 403 });
   }
   const userId = await sessionUserId(session.user.steamId);
   if (!userId) {

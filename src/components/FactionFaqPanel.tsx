@@ -35,11 +35,15 @@ function renderGuideLine(text: string): ReactNode {
   });
 }
 
-export function FactionFaqPanel() {
+export function FactionFaqPanel({ showLeague = true }: { showLeague?: boolean }) {
+  const topics = useMemo(
+    () => FAQ_TOPICS.filter((t) => showLeague || t.id !== "league"),
+    [showLeague],
+  );
   const [activeId, setActiveId] = useState<FaqTopicId>("mgmt");
   const active = useMemo(
-    () => FAQ_TOPICS.find((t) => t.id === activeId) || FAQ_TOPICS[0],
-    [activeId],
+    () => topics.find((t) => t.id === activeId) || topics[0],
+    [activeId, topics],
   );
 
   return (
@@ -54,17 +58,17 @@ export function FactionFaqPanel() {
 
       <div className="faction-faq-layout">
         <article className="faction-faq-detail" aria-live="polite">
-          <h4 className="faction-faq-detail-title">{active.title}</h4>
-          <p className="muted faction-faq-detail-blurb">{active.blurb}</p>
+          <h4 className="faction-faq-detail-title">{active?.title}</h4>
+          <p className="muted faction-faq-detail-blurb">{active?.blurb}</p>
           <div className="faction-faq-detail-body">
-            {active.body.map((p, i) => (
-              <p key={`${active.id}-${i}`}>{renderGuideLine(p)}</p>
+            {(active?.body || []).map((p, i) => (
+              <p key={`${active?.id}-${i}`}>{renderGuideLine(p)}</p>
             ))}
           </div>
         </article>
 
         <aside className="faction-faq-tiles" aria-label="Темы FAQ">
-          {FAQ_TOPICS.map((t) => {
+          {topics.map((t) => {
             const on = t.id === active.id;
             return (
               <button

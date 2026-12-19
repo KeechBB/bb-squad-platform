@@ -3,6 +3,8 @@ import { type HomeCwCard } from "@/components/HomeCwAnnounce";
 import { HomeEventDay } from "@/components/HomeEventDay";
 import { HomeFruitGardenOnline } from "@/components/HomeFruitGardenOnline";
 import { HomeHubCwDock } from "@/components/HomeHubCwDock";
+import { HomeLeagueAnnounce } from "@/components/HomeLeagueAnnounce";
+import type { HomeLeagueCard } from "@/lib/factionLeagueNames";
 import { HomeHubTiles } from "@/components/HomeHubTiles";
 import { HOME_HUB_SHOW_TILES, type HomeHubTile } from "@/lib/homeHub";
 import type { HubTileLayout } from "@/lib/homeHubLayoutShared";
@@ -12,6 +14,7 @@ import type { FruitGardenStatus } from "@/lib/fruitGardenStatus";
 type Props = {
   showCw: boolean;
   cwCards: HomeCwCard[];
+  leagueCard: HomeLeagueCard | null;
   tileLayout: HubTileLayout;
   tiles: HomeHubTile[];
   eventDay: EventDayProgress;
@@ -24,6 +27,7 @@ const HUB_SNOW = Array.from({ length: 28 }, (_, i) => i);
 export function HomeHub({
   showCw,
   cwCards,
+  leagueCard,
   tileLayout,
   tiles,
   eventDay,
@@ -60,6 +64,7 @@ export function HomeHub({
         canEdit={false}
         initialLayout={tileLayout}
       />
+      <HomeLeagueAnnounce initial={leagueCard} />
 
       {showCw ? (
         <Link

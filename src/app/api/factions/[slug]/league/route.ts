@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { isBuiltinSuperAdmin } from "@/lib/admin";
 import {
   ensureLeagueCalendar,
+  isLeagueFactionName,
   leagueBoard,
   leagueMatchDetail,
   recordLeagueResult,
@@ -28,6 +29,9 @@ async function gate(slug: string, steamId: string | null) {
   const loaded = await loadFactionView(decodeURIComponent(slug), steamId);
   if (loaded.error || !loaded.view) return { error: "Нет доступа", status: 404 as const };
   if (!steamId || (!loaded.view.mySeat && !loaded.view.keech)) {
+    return { error: "Нет доступа", status: 403 as const };
+  }
+  if (!loaded.view.keech && !isLeagueFactionName(loaded.view.name)) {
     return { error: "Нет доступа", status: 403 as const };
   }
   return { view: loaded.view };

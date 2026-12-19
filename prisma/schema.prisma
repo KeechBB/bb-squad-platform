@@ -95,6 +95,7 @@ model User {
   seedVipPurchases SeedVipPurchase[]
   clanMemberships ClanMember[]
   cwReadies       CwReady[]
+  factionLeagueReadies FactionLeagueReady[]
   clanInvites     ClanInvite[] @relation("Invitee")
   sentInvites     ClanInvite[] @relation("Inviter")
   ledClans        Clan[]       @relation("ClanLeader")
@@ -848,7 +849,7 @@ model FactionNightBet {
   @@index([placedByUserId, windowId])
 }
 
-/// Матч лиги фракций FCL 24×24. Название карты в UI скрыто.
+/// Матч лиги фракций FCL. Карта выбирается за 24 часа по явке.
 model FactionLeagueMatch {
   id               String   @id @default(cuid())
   /// Календарный день матча, YMD МСК. Один матч в день лиги.
@@ -857,9 +858,12 @@ model FactionLeagueMatch {
   homeFaction      Faction  @relation("LeagueHome", fields: [homeFactionId], references: [id], onDelete: Cascade)
   awayFactionId    String
   awayFaction      Faction  @relation("LeagueAway", fields: [awayFactionId], references: [id], onDelete: Cascade)
-  /// Внутренний ключ карты. Наружу не отдаём, пока названия скрыты.
+  /// Слой FCL после выбора. До выбора — служебный ключ.
   mapKey           String
-  /// TR2 / TR3 / TR4 — свободная FCL ARENA 2–4.
+  /// 8x8 | 16x16 | 24x24 после выбора за 24 часа.
+  mapSize          String?
+  mapPickedAt      DateTime?
+  /// TR3 / TR4 — арены, где стоит мод FCL.
   serverKey        String?
   serverLabel      String?
   /// scheduled | tied | settled
@@ -877,10 +881,28 @@ model FactionLeagueMatch {
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
-  bets FactionLeagueBet[]
+  bets  FactionLeagueBet[]
+  ready FactionLeagueReady[]
 
   @@index([startsAt])
   @@index([status])
+}
+
+/// Явка на ближайший матч лиги: буду / не буду.
+model FactionLeagueReady {
+  id        String   @id @default(cuid())
+  matchId   String
+  match     FactionLeagueMatch @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  factionId String
+  nick      String
+  going     Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([matchId, userId])
+  @@index([matchId, going])
 }
 
 /// Ставка на победителя матча лиги: личный B$ или казна главы/зама.

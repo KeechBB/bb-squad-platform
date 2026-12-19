@@ -18,6 +18,7 @@ import { FactionOnlinePanel } from "@/components/FactionOnlinePanel";
 import { FactionSeedPanel } from "@/components/FactionSeedPanel";
 import { BdAmount } from "@/components/BdMark";
 import { kitAbbrev } from "@/lib/squadKits";
+import { isLeagueFactionName } from "@/lib/factionLeagueNames";
 
 function formatJoinedAt(iso: string) {
   const d = new Date(iso);
@@ -80,6 +81,8 @@ export function FactionManagementClient({
   const backHref = `/factions/${encodeURIComponent(view.slug)}`;
   const bgUrl = useMemo(() => factionMgmtBgUrl(view.slug), [view.slug]);
   const isStaff = Boolean(view.canManage || view.keech);
+  const showLeague = Boolean(view.keech || isLeagueFactionName(view.name));
+  const navButtons = NAV_BUTTONS.filter((b) => b.panel !== "league" || showLeague);
 
   useEffect(() => {
     if (!bgUrl) return;
@@ -283,7 +286,7 @@ export function FactionManagementClient({
 
             <nav className="faction-mgmt-nav" aria-label="Разделы менеджмента">
               <div className="faction-mgmt-nav-grid">
-                {NAV_BUTTONS.map((b) => {
+                {navButtons.map((b) => {
                   const active = b.ready && b.panel === panel;
                   return (
                     <button
@@ -325,7 +328,11 @@ export function FactionManagementClient({
                   <FactionRaceBoard slug={view.slug} loadKey={raceKey} />
                 ) : null}
                 {panel === "nightbets" ? (
-                  <FactionBetsHub slug={view.slug} loadKey={nightBetsKey} />
+                  <FactionBetsHub
+                    slug={view.slug}
+                    loadKey={nightBetsKey}
+                    showLeagueBets={showLeague}
+                  />
                 ) : null}
                 {panel === "transfers" ? (
                   <FactionTransfers
@@ -362,13 +369,13 @@ export function FactionManagementClient({
                 {panel === "balances" ? (
                   <FactionBalancesPanel slug={view.slug} />
                 ) : null}
-                {panel === "league" ? (
+                {panel === "league" && showLeague ? (
                   <FactionLeaguePanel
                     slug={view.slug}
                     canManage={view.canManage || view.keech}
                   />
                 ) : null}
-                {panel === "faq" ? <FactionFaqPanel /> : null}
+                {panel === "faq" ? <FactionFaqPanel showLeague={showLeague} /> : null}
                 {panel === "online" ? (
                   <FactionOnlinePanel slug={view.slug} />
                 ) : null}

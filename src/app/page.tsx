@@ -24,6 +24,8 @@ import { HOME_HUB_REBRAND, HOME_HUB_TILES, withViewerHubHrefs } from "@/lib/home
 import { readHubTileLayout } from "@/lib/homeHubLayout";
 import { getUserHomeClanId } from "@/lib/clanAccess";
 import { factionSlugForSteam } from "@/lib/factions";
+import { homeLeaguePreview } from "@/lib/factionLeague";
+import { HomeLeagueAnnounce } from "@/components/HomeLeagueAnnounce";
 import { buildEventDayProgress } from "@/lib/eventDay";
 import { ensureEventDayNickPatches } from "@/lib/profileBgUnlocks";
 import { prisma } from "@/lib/prisma";
@@ -60,6 +62,7 @@ export default async function HomePage() {
     homeFactionSlug,
     fruitPb1,
     fruitPb2,
+    leagueCard,
   ] = await Promise.all([
     getHomeDashboardData(),
     viewerIsBlackberry(userId),
@@ -68,6 +71,10 @@ export default async function HomePage() {
     factionSlugForSteam(session?.user?.steamId),
     getFruitGardenStatus({ key: "PB1" }).catch(() => null),
     getFruitGardenStatus({ key: "PB2" }).catch(() => null),
+    homeLeaguePreview({
+      userId: userId || null,
+      steamId: session?.user?.steamId || null,
+    }).catch(() => null),
   ]);
   const hubTiles = withViewerHubHrefs(HOME_HUB_TILES, {
     clanId: homeClanId,
@@ -176,6 +183,7 @@ export default async function HomePage() {
           <HomeHub
             showCw={showCw}
             cwCards={cwCards}
+            leagueCard={leagueCard}
             tileLayout={tileLayout}
             tiles={hubTiles}
             eventDay={eventDay}
@@ -218,6 +226,7 @@ export default async function HomePage() {
               ) : (
                 <HomeTournamentAnnounce />
               )}
+              <HomeLeagueAnnounce initial={leagueCard} />
               <HomePanels
                 publicTop={publicTop}
                 viewerNick={session?.user?.nick || null}

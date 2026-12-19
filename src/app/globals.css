@@ -38532,3 +38532,17 @@ body:has(.faction-page--nora) .shell {
 @media (max-width: 720px) {
   .faction-league-balance { grid-template-columns: 1fr; }
 }
+
+.home-league-slot {
+  margin-top: 10px;
+}
+
+.home-league-rsvp {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.home-league-no.is-on {
+  border-color: rgba(248, 113, 113, 0.7);
+}
