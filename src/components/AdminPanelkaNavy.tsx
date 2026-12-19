@@ -973,6 +973,7 @@ export function AdminPanelkaNavy({
       <header className="pn-head">
         <div className="pn-bar">
           <nav className="pn-nav" aria-label="Разделы">
+            <a className="pn-admin" href={backHref}>{backLabel}</a>
             <button type="button" aria-pressed={tab === "players"} onClick={() => setTab("players")}>Игроки</button>
             <button type="button" aria-pressed={tab === "server"} onClick={() => setTab("server")}>Управление сервером</button>
           </nav>

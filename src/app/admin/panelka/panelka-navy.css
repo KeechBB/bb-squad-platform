@@ -68,7 +68,8 @@ body:has(.panelka-page) .shell {
 .pn button {
   font: inherit;
 }
-.pn-nav button {
+.pn-nav button,
+.pn-admin {
   min-height: 74px;
   padding: 8px 16px;
   border: 0;
@@ -79,6 +80,12 @@ body:has(.panelka-page) .shell {
   font-weight: 700;
   cursor: pointer;
 }
+.pn-admin {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+.pn-admin:hover { color: #f1f8ff; background: #1b385766; }
 .pn-nav button[aria-pressed="true"] {
   background: linear-gradient(0deg, #2c4e7380, transparent 85%);
   box-shadow: inset 0 -2px #8ac8f7;
@@ -615,7 +622,7 @@ body:has(.panelka-page) .shell {
 }
 @media (max-width: 520px) {
   .pn-maps { grid-template-columns: 1fr; }
-  .pn-nav button, .pn button.pn-btn { padding: 8px 9px; }
+  .pn-nav button, .pn-admin, .pn button.pn-btn { padding: 8px 9px; }
   .ops-map-buttons > button { flex: 1 1 auto; }
   .ops-layer-choice { grid-column: 1 / -1; }
   .ops-faction-menu button { min-height: 28px; padding: 3px 7px; }
