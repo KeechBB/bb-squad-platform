@@ -36,7 +36,7 @@ export function HomeLeagueAnnounce({ initial }: { initial: HomeLeagueCard[] }) {
 
   if (!cards.length) return null;
 
-  const opened = cards.find((card) => `${card.factionName}:${card.id}` === openKey) || null;
+  const opened = cards.find((card) => card.id === openKey) || null;
 
   async function mark(card: HomeLeagueCard, going: boolean) {
     if (busy) return;
@@ -68,11 +68,11 @@ export function HomeLeagueAnnounce({ initial }: { initial: HomeLeagueCard[] }) {
     <div className="home-cw-slot home-league-slot">
       {cards.map((card) => (
         <section
-          key={`${card.factionName}:${card.id}`}
+          key={card.id}
           className="home-cw-card home-league-card"
-          aria-label={`Ближайший матч ${card.factionName}`}
+          aria-label={`Ближайший матч ${card.homeName} против ${card.awayName}`}
         >
-          <p className="home-cw-kicker">Лига · {card.factionName}</p>
+          <p className="home-cw-kicker">Лига фракций</p>
           <div className="home-cw-open">
             <span className="home-cw-date">{card.dayLabel}</span>
             <span className="home-cw-time">{card.timeLabel} МСК</span>
@@ -88,7 +88,7 @@ export function HomeLeagueAnnounce({ initial }: { initial: HomeLeagueCard[] }) {
           <button
             type="button"
             className="home-cw-roster"
-            onClick={() => setOpenKey(`${card.factionName}:${card.id}`)}
+            onClick={() => setOpenKey(card.id)}
           >
             Кто будет · {card.homeGoing + card.awayGoing}
           </button>
@@ -122,11 +122,11 @@ export function HomeLeagueAnnounce({ initial }: { initial: HomeLeagueCard[] }) {
                 className="home-cw-modal-card"
                 role="dialog"
                 aria-modal="true"
-                aria-label={`Явка ${opened.factionName}`}
+                aria-label={`Явка ${opened.homeName} против ${opened.awayName}`}
                 onClick={(e) => e.stopPropagation()}
               >
                 <header>
-                  <span>Лига · {opened.factionName}</span>
+                  <span>Лига фракций</span>
                   <button type="button" onClick={() => setOpenKey(null)}>
                     закрыть
                   </button>

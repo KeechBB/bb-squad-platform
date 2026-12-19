@@ -1651,9 +1651,12 @@ export async function homeLeaguePreview(opts: {
     ? factions
     : factions.filter((f) => f.id === access.factionId);
   const cards: HomeLeagueCard[] = [];
+  const seen = new Set<string>();
+  const dated: { day: string; card: HomeLeagueCard }[] = [];
   for (const faction of visible) {
     const match = await nearestMatchForFaction(faction.id, opts.now);
-    if (!match) continue;
+    if (!match || seen.has(match.id)) continue;
+    seen.add(match.id);
     const inMatch =
       access.factionId === match.homeFactionId ||
       access.factionId === match.awayFactionId;
@@ -1667,13 +1670,16 @@ export async function homeLeaguePreview(opts: {
           })
         : null;
     const open = Date.now() < match.startsAt.getTime();
-    cards.push(
-      cardFromMatch(match, faction.name, {
+    dated.push({
+      day: match.day,
+      card: cardFromMatch(match, faction.name, {
         going: mine ? mine.going : null,
-        canRsvp: Boolean(inMatch && open && access.factionId === faction.id),
-      })
-    );
+        canRsvp: Boolean(inMatch && open),
+      }),
+    });
   }
+  dated.sort((a, b) => a.day.localeCompare(b.day));
+  for (const row of dated) cards.push(row.card);
   return cards;
 }
 
