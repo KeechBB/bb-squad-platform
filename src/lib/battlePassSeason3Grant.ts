@@ -3,10 +3,10 @@
  * Пока сезон в превью — helper готов; скорер вызовет при старте.
  */
 import { prisma } from "@/lib/prisma";
-import { PROFILE_BG_OPTIONS, type ProfileBgId } from "@/lib/profileBg";
+import { profileBgUrl, type ProfileBgId } from "@/lib/profileBg";
+import { NY2027_BG_IDS } from "@/lib/marketBgIds";
 import { addBgQty } from "@/lib/profileBgStock";
 import { notifyRewardUnlock } from "@/lib/rewardNotice";
-import { profileBgUrl } from "@/lib/profileBg";
 import {
   BP_S3_BD_AMOUNT,
   BP_S3_BBC_AMOUNT,
@@ -25,10 +25,8 @@ export function pickS3RandomBgId(
   level: number,
   owned: readonly string[] = []
 ): ProfileBgId {
-  const pool = PROFILE_BG_OPTIONS.map((o) => o.id).filter(
-    (id) => !owned.includes(id)
-  );
-  const list = pool.length ? pool : PROFILE_BG_OPTIONS.map((o) => o.id);
+  const pool = NY2027_BG_IDS.filter((id) => !owned.includes(id));
+  const list = pool.length ? [...pool] : [...NY2027_BG_IDS];
   let h = level * 2654435761;
   for (let i = 0; i < userId.length; i++) {
     h = (h ^ userId.charCodeAt(i)) * 16777619;

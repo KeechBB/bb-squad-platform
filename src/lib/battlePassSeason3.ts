@@ -395,7 +395,7 @@ function buildS3Rewards(): BpReward[] {
         short: "Фон",
         kind: "bg",
         preview:
-          "Случайный фон профиля из всех доступных в каталоге. Остаётся в списке фонов навсегда",
+          "Случайный новогодний фон профиля. Остаётся в списке фонов навсегда",
         hover: `Случайный фон · ур. ${level} Battle Pass Season 3`,
         image: BG_RANDOM_IMG,
       });

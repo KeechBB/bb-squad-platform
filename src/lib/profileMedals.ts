@@ -4,6 +4,7 @@ import { BP_REWARDS, type BpReward } from "@/lib/battlePass";
 import {
   hasBattlePassL20Reward,
   isBattlePassSeason2State,
+  isBattlePassSeason3State,
   loadBattlePassState,
   progressForNick,
   type BpSeasonState,
@@ -124,14 +125,18 @@ function iconFor(r: BpReward): string {
   return BP_ICONS[r.id] || r.image || "/bp-previews/l20-medal.png";
 }
 
-async function loadBattlePassS1Archive(): Promise<BpSeasonState | null> {
+async function loadBattlePassArchive(
+  fileName: string
+): Promise<BpSeasonState | null> {
   try {
     const raw = await fs.readFile(
-      path.join(process.cwd(), "data", "public", "battle-pass-s1.json"),
+      path.join(process.cwd(), "data", "public", fileName),
       "utf8"
     );
     const data = JSON.parse(raw) as BpSeasonState;
-    return data && typeof data === "object" ? data : null;
+    if (!data || typeof data !== "object") return null;
+    // Архив сезона выключен, но прошлые медали с полки не снимаем.
+    return data.enabled ? data : { ...data, enabled: true };
   } catch {
     return null;
   }
@@ -194,11 +199,17 @@ async function buildPlayerMedalInventoryFresh(
   const accountNick = resolveProfileAccountNick(clean);
   const bpNick = collision?.siteNick || clean;
   const live = await loadBattlePassState().catch(() => null);
+  const liveS3 = isBattlePassSeason3State(live);
+  const liveS2 = isBattlePassSeason2State(live);
   const s1 =
-    isBattlePassSeason2State(live)
-      ? await loadBattlePassS1Archive().catch(() => null)
+    liveS2 || liveS3
+      ? await loadBattlePassArchive("battle-pass-s1.json").catch(() => null)
       : live;
-  const s2 = isBattlePassSeason2State(live) ? live : null;
+  const s2 = liveS2
+    ? live
+    : liveS3
+      ? await loadBattlePassArchive("battle-pass-s2.json").catch(() => null)
+      : null;
 
   const medalRows = (
     state: BpSeasonState | null,
@@ -266,8 +277,11 @@ async function buildPlayerMedalInventoryFresh(
   const s2Finished =
     Boolean(s2Prog?.completedAt) || (s2Prog?.currentLevel || 0) >= 25;
   if (keech || s2Finished) cups.push(KEECH_HALLOWEEN_TROPHY);
-  // S3 статуэтка: Keech (превью полки). Live-грант по уровню — при открытии сезона.
-  if (keech) cups.push(KEECH_NY3_TROPHY);
+  const s3Prog =
+    liveS3 && live ? progressForNick(live, bpNick, collision?.steamId) : null;
+  const s3Finished = Boolean(s3Prog?.completedAt);
+  // S3 статуэтка: Keech видит превью, остальные — после финиша сезона.
+  if (keech || s3Finished) cups.push(KEECH_NY3_TROPHY);
   if (kroasawn) cups.push(KROASAWN_BDAY_MEDAL);
   return [...cups, ...signs, ...bp].filter(isProfileShelfAward);
 }

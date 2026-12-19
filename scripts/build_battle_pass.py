@@ -823,6 +823,28 @@ def auto_complete_l1_registration(state: dict) -> int:
 S3_L1_BD_AMOUNT = 5_000
 S3_L1_REWARD_KIND = "bp_s3_l1"
 S3_L1_REWARD_REF = "ny3-bd-l1"
+S3_BBC_AMOUNT = 10_000
+S3_BD_AMOUNT = 1_000
+S3_BBC_KIND = "bp_s3_bbc"
+S3_BD_KIND = "bp_s3_bd"
+S3_ITEM_KIND = "bp_s3_item"
+S3_LIME_STYLE = "bb-lime-mint"
+S3_NY_BGS = (
+    "ny2027-bg-side-trees",
+    "ny2027-bg-velvet-fir",
+    "ny2027-bg-frost-lanterns",
+)
+S3_PATCH_BY_LEVEL = {
+    4: "bp-ny3-immortal-m9-midnight-toast",
+    8: "bp-ny3-immortal-m4-mandarin-watch",
+    12: "bp-ny3-immortal-ak74-orchard-lights",
+    16: "bp-ny3-immortal-knife-north-fang",
+    20: "creator-immortal-c7a2-maple-neon",
+    24: "creator-immortal-qbz191-orange-volt",
+}
+S3_BG_LEVELS = {5, 9, 13, 17, 21}
+S3_BBC_LEVELS = {2, 6, 14, 18, 22}
+S3_BD_LEVELS = {3, 7, 11, 15, 19, 23}
 
 
 def apply_level(p: dict, st: dict) -> bool:
@@ -1493,13 +1515,382 @@ def persist_s3_l1_bd(state: dict) -> None:
         print(f"BP S3 L1 rewards skip ({exc})", flush=True)
 
 
+def _s3_completed_level(p: dict) -> int:
+    """Уровень закрыт, когда игрок уже на следующем. Награда текущего уровня ещё не его."""
+    if p.get("finished"):
+        return MAX_LEVEL
+    try:
+        lvl = int(p.get("currentLevel") or 1)
+    except (TypeError, ValueError):
+        lvl = 1
+    return max(0, lvl - 1)
+
+
+def _s3_pick_bg(user_id: str, level: int, owned: set[str]) -> str:
+    pool = [bg for bg in S3_NY_BGS if bg not in owned] or list(S3_NY_BGS)
+    h = 2166136261
+    for ch in f"{user_id}:{level}":
+        h ^= ord(ch)
+        h = (h * 16777619) & 0xFFFFFFFF
+    return pool[h % len(pool)]
+
+
+def _bp_db_connect():
+    db = (os.environ.get("DATABASE_URL") or "").strip().strip("'").strip('"')
+    if not db:
+        env_path = ROOT / ".env"
+        if env_path.is_file():
+            for line in env_path.read_text(encoding="utf-8").splitlines():
+                if line.startswith("DATABASE_URL="):
+                    db = line.split("=", 1)[1].strip().strip("'").strip('"')
+                    break
+    if not db:
+        return None
+    connect = None
+    try:
+        import psycopg2
+
+        connect = psycopg2.connect
+    except ImportError:
+        try:
+            import psycopg
+
+            connect = psycopg.connect
+        except ImportError:
+            return None
+    return connect(_psycopg_dsn(db))
+
+
+def _s3_credit_bbc(cur, uid: str, level: int) -> bool:
+    cur.execute(
+        'SELECT coalesce("bbCoins", 0) FROM "User" WHERE id = %s FOR UPDATE',
+        (uid,),
+    )
+    row = cur.fetchone()
+    if not row:
+        return False
+    bal = int(row[0] or 0)
+    ref = f"ny3-bbc-l{level}"
+    cur.execute(
+        """
+        INSERT INTO "BbCoinTx"(
+          id, "userId", delta, "balanceAfter", kind, ref, note, "createdAt"
+        )
+        VALUES (
+          md5(random()::text || clock_timestamp()::text),
+          %s, %s, %s, %s, %s, %s, NOW()
+        )
+        ON CONFLICT ("userId", kind, ref) DO NOTHING
+        """,
+        (
+            uid,
+            S3_BBC_AMOUNT,
+            bal + S3_BBC_AMOUNT,
+            S3_BBC_KIND,
+            ref,
+            f"BP S3 · ур.{level} · +{S3_BBC_AMOUNT} BBC",
+        ),
+    )
+    if not cur.rowcount:
+        return False
+    cur.execute(
+        'UPDATE "User" SET "bbCoins" = coalesce("bbCoins", 0) + %s WHERE id = %s',
+        (S3_BBC_AMOUNT, uid),
+    )
+    return True
+
+
+def _s3_credit_bd(cur, uid: str, level: int) -> bool:
+    cur.execute(
+        'SELECT coalesce("blueberryBalance", 0) FROM "User" WHERE id = %s FOR UPDATE',
+        (uid,),
+    )
+    row = cur.fetchone()
+    if not row:
+        return False
+    bal = int(row[0] or 0)
+    ref = f"ny3-bd-l{level}"
+    cur.execute(
+        """
+        INSERT INTO "PersonalBdTx"(
+          id, "userId", delta, "balanceAfter", kind, ref, note, "createdAt"
+        )
+        VALUES (
+          md5(random()::text || clock_timestamp()::text),
+          %s, %s, %s, %s, %s, %s, NOW()
+        )
+        ON CONFLICT ("userId", kind, ref) DO NOTHING
+        """,
+        (
+            uid,
+            S3_BD_AMOUNT,
+            bal + S3_BD_AMOUNT,
+            S3_BD_KIND,
+            ref,
+            f"BP S3 · ур.{level} · +{S3_BD_AMOUNT} B$",
+        ),
+    )
+    if not cur.rowcount:
+        return False
+    cur.execute(
+        '''
+        UPDATE "User"
+        SET "blueberryBalance" = coalesce("blueberryBalance", 0) + %s
+        WHERE id = %s
+        ''',
+        (S3_BD_AMOUNT, uid),
+    )
+    return True
+
+
+def _s3_mark_item(cur, uid: str, ref: str, note: str) -> bool:
+    cur.execute(
+        'SELECT coalesce("bbCoins", 0) FROM "User" WHERE id = %s FOR UPDATE',
+        (uid,),
+    )
+    row = cur.fetchone()
+    if not row:
+        return False
+    bal = int(row[0] or 0)
+    cur.execute(
+        """
+        INSERT INTO "BbCoinTx"(
+          id, "userId", delta, "balanceAfter", kind, ref, note, "createdAt"
+        )
+        VALUES (
+          md5(random()::text || clock_timestamp()::text),
+          %s, 0, %s, %s, %s, %s, NOW()
+        )
+        ON CONFLICT ("userId", kind, ref) DO NOTHING
+        """,
+        (uid, bal, S3_ITEM_KIND, ref, note),
+    )
+    return bool(cur.rowcount)
+
+
+def _s3_add_patch(cur, uid: str, patch_id: str) -> None:
+    cur.execute(
+        """
+        INSERT INTO "NickPatchStock"(
+          id, "userId", "patchId", qty, "updatedAt", "createdAt"
+        )
+        VALUES (
+          md5(random()::text || clock_timestamp()::text),
+          %s, %s, 1, NOW(), NOW()
+        )
+        ON CONFLICT ("userId", "patchId")
+        DO UPDATE SET qty = "NickPatchStock".qty + 1, "updatedAt" = NOW()
+        """,
+        (uid, patch_id),
+    )
+    cur.execute(
+        """
+        UPDATE "User"
+        SET "unlockedNickPatches" = array_append(
+          coalesce("unlockedNickPatches", '{}'),
+          %s
+        )
+        WHERE id = %s
+          AND NOT (%s = ANY(coalesce("unlockedNickPatches", '{}')))
+        """,
+        (patch_id, uid, patch_id),
+    )
+
+
+def _s3_add_bg(cur, uid: str, bg_id: str) -> None:
+    cur.execute(
+        """
+        INSERT INTO "ProfileBgStock"(
+          id, "userId", "bgId", qty, "updatedAt", "createdAt"
+        )
+        VALUES (
+          md5(random()::text || clock_timestamp()::text),
+          %s, %s, 1, NOW(), NOW()
+        )
+        ON CONFLICT ("userId", "bgId")
+        DO UPDATE SET qty = "ProfileBgStock".qty + 1, "updatedAt" = NOW()
+        """,
+        (uid, bg_id),
+    )
+    cur.execute(
+        """
+        UPDATE "User"
+        SET "unlockedProfileBgs" = array_append(
+          coalesce("unlockedProfileBgs", '{}'),
+          %s
+        )
+        WHERE id = %s
+          AND NOT (%s = ANY(coalesce("unlockedProfileBgs", '{}')))
+        """,
+        (bg_id, uid, bg_id),
+    )
+
+
+def _s3_add_style(cur, uid: str, style_id: str) -> None:
+    cur.execute(
+        """
+        INSERT INTO "NickStyleStock"(
+          id, "userId", "styleId", qty, "updatedAt", "createdAt"
+        )
+        VALUES (
+          md5(random()::text || clock_timestamp()::text),
+          %s, %s, 1, NOW(), NOW()
+        )
+        ON CONFLICT ("userId", "styleId")
+        DO UPDATE SET qty = "NickStyleStock".qty + 1, "updatedAt" = NOW()
+        """,
+        (uid, style_id),
+    )
+    cur.execute(
+        """
+        UPDATE "User"
+        SET "unlockedNickStyles" = array_append(
+          coalesce("unlockedNickStyles", '{}'),
+          %s
+        )
+        WHERE id = %s
+          AND NOT (%s = ANY(coalesce("unlockedNickStyles", '{}')))
+        """,
+        (style_id, uid, style_id),
+    )
+
+
+def persist_s3_rewards(state: dict) -> None:
+    """Выдать награды S3 за каждый уже закрытый уровень. Повторный прогон не дублирует."""
+    persist_s3_l1_bd(state)
+    try:
+        conn = _bp_db_connect()
+    except Exception as exc:
+        print(f"BP S3 rewards skip ({exc})", flush=True)
+        return
+    if conn is None:
+        print("BP S3: no DATABASE_URL/psycopg — skip level rewards", flush=True)
+        return
+
+    granted = {"bbc": 0, "bd": 0, "patch": 0, "bg": 0, "nick": 0}
+    skipped_account = 0
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            '''
+            SELECT id, "steamId", nick
+            FROM "User"
+            WHERE "profileComplete" = true
+            '''
+        )
+        by_steam: dict[str, str] = {}
+        by_nick: dict[str, str] = {}
+        for uid, steam, nick in cur.fetchall():
+            if steam:
+                by_steam[str(steam)] = uid
+            if nick:
+                by_nick[str(nick).casefold()] = uid
+
+        cur.execute(
+            'SELECT "userId", "bgId" FROM "ProfileBgStock" WHERE qty > 0'
+        )
+        owned_bg: dict[str, set[str]] = {}
+        for uid, bg_id in cur.fetchall():
+            owned_bg.setdefault(uid, set()).add(str(bg_id))
+
+        for p in (state.get("players") or {}).values():
+            if not isinstance(p, dict):
+                continue
+            done = _s3_completed_level(p)
+            if done < 2:
+                continue
+            steam = str(p.get("steamId") or "").strip()
+            nick = str(p.get("nick") or "").strip()
+            uid = by_steam.get(steam) if steam else None
+            if not uid and nick:
+                uid = by_nick.get(nick.casefold())
+            if not uid:
+                skipped_account += 1
+                continue
+            owned = owned_bg.setdefault(uid, set())
+            try:
+                for level in range(2, done + 1):
+                    if level in S3_BBC_LEVELS:
+                        if _s3_credit_bbc(cur, uid, level):
+                            granted["bbc"] += 1
+                    elif level in S3_BD_LEVELS:
+                        if _s3_credit_bd(cur, uid, level):
+                            granted["bd"] += 1
+                    elif level in S3_PATCH_BY_LEVEL:
+                        patch_id = S3_PATCH_BY_LEVEL[level]
+                        if _s3_mark_item(
+                            cur,
+                            uid,
+                            f"l{level}",
+                            f"BP S3 · ур.{level} · нашивка {patch_id}",
+                        ):
+                            _s3_add_patch(cur, uid, patch_id)
+                            granted["patch"] += 1
+                    elif level in S3_BG_LEVELS:
+                        if _s3_mark_item(
+                            cur,
+                            uid,
+                            f"l{level}",
+                            f"BP S3 · ур.{level} · фон",
+                        ):
+                            bg_id = _s3_pick_bg(uid, level, owned)
+                            _s3_add_bg(cur, uid, bg_id)
+                            owned.add(bg_id)
+                            cur.execute(
+                                '''
+                                UPDATE "BbCoinTx"
+                                SET note = %s
+                                WHERE "userId" = %s AND kind = %s AND ref = %s
+                                ''',
+                                (
+                                    f"BP S3 · ур.{level} · фон {bg_id}",
+                                    uid,
+                                    S3_ITEM_KIND,
+                                    f"l{level}",
+                                ),
+                            )
+                            granted["bg"] += 1
+                    elif level == 10:
+                        if _s3_mark_item(
+                            cur,
+                            uid,
+                            "l10",
+                            f"BP S3 · ур.10 · стиль {S3_LIME_STYLE}",
+                        ):
+                            _s3_add_style(cur, uid, S3_LIME_STYLE)
+                            granted["nick"] += 1
+                conn.commit()
+            except Exception as exc:
+                conn.rollback()
+                print(
+                    f"BP S3 rewards skip {nick or steam}: {exc}",
+                    flush=True,
+                )
+        cur.close()
+        conn.close()
+        print(
+            "BP S3: granted "
+            f"bbc={granted['bbc']} bd={granted['bd']} "
+            f"patch={granted['patch']} bg={granted['bg']} nick={granted['nick']} "
+            f"no_account={skipped_account}",
+            flush=True,
+        )
+    except Exception as exc:
+        try:
+            conn.rollback()
+            conn.close()
+        except Exception:
+            pass
+        print(f"BP S3 rewards skip ({exc})", flush=True)
+
+
 def persist_season_rewards(state: dict) -> None:
     sid = str(state.get("seasonId") or SEASON_ID)
     if sid.startswith("hw2"):
         persist_s2_rewards(state)
         return
     if sid.startswith("ny3"):
-        persist_s3_l1_bd(state)
+        persist_s3_rewards(state)
         return
     print(f"BP: skip rewards for season {sid!r}", flush=True)
 
