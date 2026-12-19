@@ -1,7 +1,7 @@
 /**
  * Лига фракций FCL.
  * Пять пехотных: Орда, Сброд, Табор, Улей, Стая.
- * Календарь с 19.12.2026, шаг 3 дня, без 24–28.12.2026.
+ * Календарь с 22.12.2026, шаг 3 дня, без 24–28.12.2026.
  * Победитель — сумма тикетов за 2 раунда. Равная сумма матч не закрывает.
  * За 24 часа карта выбирается по явке большей стороны.
  */
@@ -18,7 +18,7 @@ import {
 
 export { isLeagueFactionName, LEAGUE_FACTION_NAMES };
 
-export const LEAGUE_START_YMD = "2026-12-19";
+export const LEAGUE_START_YMD = "2026-12-22";
 export const LEAGUE_STEP_DAYS = 3;
 export const LEAGUE_BLACKOUT_FROM = "2026-12-24";
 export const LEAGUE_BLACKOUT_TO = "2026-12-28";
@@ -337,6 +337,13 @@ async function assignLeagueServers(now = new Date()): Promise<void> {
 
 /** Создаёт недостающие матчи. Уже стоящие пары не перетасовывает. */
 export async function ensureLeagueCalendar(now = new Date()): Promise<void> {
+  await prisma.factionLeagueMatch.deleteMany({
+    where: {
+      day: { lt: LEAGUE_START_YMD },
+      status: "scheduled",
+      bets: { none: {} },
+    },
+  });
   const factions = await listLeagueFactions();
   if (factions.length < 2) return;
   const end = addDaysYmd(mskTodayYmd(now), HORIZON_DAYS);
@@ -1572,54 +1579,42 @@ export async function viewerLeagueAccess(opts: {
   };
 }
 
-async function nearestLeagueMatch(now = new Date()) {
+const leagueMatchInclude = {
+  homeFaction: { select: { id: true, name: true } },
+  awayFaction: { select: { id: true, name: true } },
+  ready: {
+    where: { going: true },
+    select: { userId: true, factionId: true, nick: true },
+    orderBy: { nick: "asc" as const },
+  },
+};
+
+async function nearestMatchForFaction(factionId: string, now = new Date()) {
   return prisma.factionLeagueMatch.findFirst({
     where: {
       status: "scheduled",
       startsAt: { gte: new Date(now.getTime() - 4 * 60 * 60 * 1000) },
+      OR: [{ homeFactionId: factionId }, { awayFactionId: factionId }],
     },
     orderBy: { startsAt: "asc" },
-    include: {
-      homeFaction: { select: { id: true, name: true } },
-      awayFaction: { select: { id: true, name: true } },
-      ready: {
-        where: { going: true },
-        select: { userId: true, factionId: true, nick: true },
-        orderBy: { nick: "asc" },
-      },
-    },
+    include: leagueMatchInclude,
   });
 }
 
-export async function homeLeaguePreview(opts: {
-  userId: string | null;
-  steamId: string | null;
-  now?: Date;
-}): Promise<HomeLeagueCard | null> {
-  const access = await viewerLeagueAccess(opts);
-  if (!access.keech && !access.canSeeLeague) return null;
-  await ensureLeagueCalendar(opts.now);
-  const match = await nearestLeagueMatch(opts.now);
-  if (!match) return null;
-  const inMatch =
-    access.factionId === match.homeFactionId ||
-    access.factionId === match.awayFactionId;
-  if (!access.keech && !inMatch) return null;
-  const mine = opts.userId
-    ? await prisma.factionLeagueReady.findUnique({
-        where: { matchId_userId: { matchId: match.id, userId: opts.userId } },
-        select: { going: true },
-      })
-    : null;
+function cardFromMatch(
+  match: NonNullable<Awaited<ReturnType<typeof nearestMatchForFaction>>>,
+  factionName: string,
+  opts: { going: boolean | null; canRsvp: boolean }
+): HomeLeagueCard {
   const homeReady = match.ready
     .filter((r) => r.factionId === match.homeFactionId)
     .map((r) => r.nick);
   const awayReady = match.ready
     .filter((r) => r.factionId === match.awayFactionId)
     .map((r) => r.nick);
-  const open = Date.now() < match.startsAt.getTime();
   return {
     id: match.id,
+    factionName,
     dayLabel: formatDayRu(match.day),
     timeLabel: LEAGUE_START_HM,
     homeName: match.homeFaction.name,
@@ -1629,13 +1624,52 @@ export async function homeLeaguePreview(opts: {
     serverLabel: match.serverLabel || "сервер уточняется",
     mapLabel: leagueMapLabel(match),
     mapReady: Boolean(match.mapPickedAt),
-    going: mine ? mine.going : null,
-    canRsvp: Boolean(inMatch && open),
+    going: opts.going,
+    canRsvp: opts.canRsvp,
     homeReady,
     awayReady,
     homeGoing: homeReady.length,
     awayGoing: awayReady.length,
   };
+}
+
+export async function homeLeaguePreview(opts: {
+  userId: string | null;
+  steamId: string | null;
+  now?: Date;
+}): Promise<HomeLeagueCard[]> {
+  const access = await viewerLeagueAccess(opts);
+  if (!access.keech && !access.canSeeLeague) return [];
+  await ensureLeagueCalendar(opts.now);
+  const factions = await listLeagueFactions();
+  const visible = access.keech
+    ? factions
+    : factions.filter((f) => f.id === access.factionId);
+  const cards: HomeLeagueCard[] = [];
+  for (const faction of visible) {
+    const match = await nearestMatchForFaction(faction.id, opts.now);
+    if (!match) continue;
+    const inMatch =
+      access.factionId === match.homeFactionId ||
+      access.factionId === match.awayFactionId;
+    const mine =
+      opts.userId && inMatch
+        ? await prisma.factionLeagueReady.findUnique({
+            where: {
+              matchId_userId: { matchId: match.id, userId: opts.userId },
+            },
+            select: { going: true },
+          })
+        : null;
+    const open = Date.now() < match.startsAt.getTime();
+    cards.push(
+      cardFromMatch(match, faction.name, {
+        going: mine ? mine.going : null,
+        canRsvp: Boolean(inMatch && open && access.factionId === faction.id),
+      })
+    );
+  }
+  return cards;
 }
 
 export async function setLeagueReady(opts: {
@@ -1644,19 +1678,20 @@ export async function setLeagueReady(opts: {
   steamId: string | null;
   nick: string;
   going: boolean;
-}): Promise<{ ok: true; card: HomeLeagueCard } | { ok: false; error: string }> {
+}): Promise<{ ok: true; cards: HomeLeagueCard[] } | { ok: false; error: string }> {
   await ensureLeagueCalendar();
-  const match = await nearestLeagueMatch();
-  if (!match || match.id !== opts.matchId) return { ok: false, error: "no_match" };
-  if (Date.now() >= match.startsAt.getTime()) return { ok: false, error: "closed" };
   const access = await viewerLeagueAccess({
     userId: opts.userId,
     steamId: opts.steamId,
   });
+  if (!access.factionId) return { ok: false, error: "forbidden" };
+  const match = await nearestMatchForFaction(access.factionId);
+  if (!match || match.id !== opts.matchId) return { ok: false, error: "no_match" };
+  if (Date.now() >= match.startsAt.getTime()) return { ok: false, error: "closed" };
   const inMatch =
     access.factionId === match.homeFactionId ||
     access.factionId === match.awayFactionId;
-  if (!inMatch || !access.factionId) return { ok: false, error: "forbidden" };
+  if (!inMatch) return { ok: false, error: "forbidden" };
   const nick = opts.nick.trim() || "игрок";
   await prisma.factionLeagueReady.upsert({
     where: { matchId_userId: { matchId: match.id, userId: opts.userId } },
@@ -1669,10 +1704,10 @@ export async function setLeagueReady(opts: {
     },
     update: { going: opts.going, nick, factionId: access.factionId },
   });
-  const card = await homeLeaguePreview({
+  const cards = await homeLeaguePreview({
     userId: opts.userId,
     steamId: opts.steamId,
   });
-  if (!card) return { ok: false, error: "no_match" };
-  return { ok: true, card };
+  if (!cards.length) return { ok: false, error: "no_match" };
+  return { ok: true, cards };
 }

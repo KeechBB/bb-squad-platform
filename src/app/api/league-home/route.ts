@@ -7,9 +7,9 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   const session = await getSession();
-  const card = await homeLeaguePreview({
+  const cards = await homeLeaguePreview({
     userId: session?.user?.id || null,
     steamId: session?.user?.steamId || null,
   });
-  return NextResponse.json({ card });
+  return NextResponse.json({ cards });
 }

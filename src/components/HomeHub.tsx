@@ -13,7 +13,7 @@ import type { FruitGardenStatus } from "@/lib/fruitGardenStatus";
 type Props = {
   showCw: boolean;
   cwCards: HomeCwCard[];
-  leagueCard: HomeLeagueCard | null;
+  leagueCard: HomeLeagueCard[];
   tileLayout: HubTileLayout;
   tiles: HomeHubTile[];
   eventDay: EventDayProgress;

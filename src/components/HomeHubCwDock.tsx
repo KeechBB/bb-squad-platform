@@ -24,7 +24,7 @@ import {
 type Props = {
   showCw: boolean;
   cwCards: HomeCwCard[];
-  leagueCard: HomeLeagueCard | null;
+  leagueCard: HomeLeagueCard[];
   canEdit: boolean;
   initialLayout: HubTileLayout;
 };
@@ -230,7 +230,7 @@ export function HomeHubCwDock({
 
   const showCwCards = showCw && cwCards.length > 0;
   // КВ — участникам [BB]. Лига — играющим фракциям и Keech. Оба превью стоят слева.
-  if (!showCwCards && !leagueCard) return null;
+  if (!showCwCards && leagueCard.length === 0) return null;
 
   // Зафиксировано: плотный столбик сверху слева, без огромных слотов.
   if (!editing || !showCwCards) {
@@ -262,7 +262,7 @@ export function HomeHubCwDock({
           )
         )}
       </aside>
-      {leagueCard ? (
+      {leagueCard.length ? (
         <aside className="home-hub-cw home-hub-cw--stack" aria-label="Превью лиги фракций">
           <HomeLeagueAnnounce initial={leagueCard} />
         </aside>

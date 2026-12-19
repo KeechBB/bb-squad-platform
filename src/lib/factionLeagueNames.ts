@@ -14,6 +14,7 @@ export function isLeagueFactionName(name: string | null | undefined): boolean {
 
 export type HomeLeagueCard = {
   id: string;
+  factionName: string;
   dayLabel: string;
   timeLabel: string;
   homeName: string;

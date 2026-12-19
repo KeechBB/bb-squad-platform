@@ -38,5 +38,5 @@ export async function POST(req: Request) {
       { status: 400 }
     );
   }
-  return NextResponse.json({ card: result.card });
+  return NextResponse.json({ cards: result.cards });
 }

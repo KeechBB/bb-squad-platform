@@ -73,7 +73,7 @@ export default async function HomePage() {
     homeLeaguePreview({
       userId: userId || null,
       steamId: session?.user?.steamId || null,
-    }).catch(() => null),
+    }).catch(() => []),
   ]);
   const hubTiles = withViewerHubHrefs(HOME_HUB_TILES, {
     clanId: homeClanId,
