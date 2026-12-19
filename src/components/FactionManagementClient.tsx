@@ -18,7 +18,7 @@ import { FactionOnlinePanel } from "@/components/FactionOnlinePanel";
 import { FactionSeedPanel } from "@/components/FactionSeedPanel";
 import { BdAmount } from "@/components/BdMark";
 import { kitAbbrev } from "@/lib/squadKits";
-import { isLeagueFactionName } from "@/lib/factionLeagueNames";
+import { isLeagueFactionName, isLegionFactionName } from "@/lib/factionLeagueNames";
 
 function formatJoinedAt(iso: string) {
   const d = new Date(iso);
@@ -82,6 +82,7 @@ export function FactionManagementClient({
   const bgUrl = useMemo(() => factionMgmtBgUrl(view.slug), [view.slug]);
   const isStaff = Boolean(view.canManage || view.keech);
   const showLeague = Boolean(view.keech || isLeagueFactionName(view.name));
+  const showLeagueFaq = Boolean(showLeague || isLegionFactionName(view.name));
   const navButtons = NAV_BUTTONS.filter((b) => b.panel !== "league" || showLeague);
 
   useEffect(() => {
@@ -375,7 +376,7 @@ export function FactionManagementClient({
                     canManage={view.canManage || view.keech}
                   />
                 ) : null}
-                {panel === "faq" ? <FactionFaqPanel showLeague={showLeague} /> : null}
+                {panel === "faq" ? <FactionFaqPanel showLeague={showLeagueFaq} /> : null}
                 {panel === "online" ? (
                   <FactionOnlinePanel slug={view.slug} />
                 ) : null}

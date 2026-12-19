@@ -12,11 +12,13 @@ import { isBuiltinSuperAdmin } from "@/lib/admin";
 import { loadKvJsonCached } from "@/lib/kvLocal";
 import {
   isLeagueFactionName,
+  isLegionFactionName,
+  legionCyclePlayed,
   LEAGUE_FACTION_NAMES,
   type HomeLeagueCard,
 } from "@/lib/factionLeagueNames";
 
-export { isLeagueFactionName, LEAGUE_FACTION_NAMES };
+export { isLeagueFactionName, isLegionFactionName, LEAGUE_FACTION_NAMES };
 
 export const LEAGUE_START_YMD = "2026-12-22";
 export const LEAGUE_STEP_DAYS = 3;
@@ -1580,7 +1582,8 @@ export async function viewerLeagueAccess(opts: {
     keech,
     factionId: mem?.factionId || null,
     factionName,
-    canSeeLeague: keech || isLeagueFactionName(factionName),
+    canSeeLeague:
+      keech || isLeagueFactionName(factionName) || isLegionFactionName(factionName),
   };
 }
 
@@ -1606,10 +1609,77 @@ async function nearestMatchForFaction(factionId: string, now = new Date()) {
   });
 }
 
+const LEGION_PLAYED_LOCK =
+  "Ты уже играл за эту фракцию. Нельзя играть, пока не сыграешь за другие фракции.";
+const LEGION_RESERVED_LOCK =
+  "Эта фракция уже выбрана на другой матч. Сначала сыграй за остальные фракции круга.";
+const LEGION_SIDE_LOCK = "В этом матче играют другие фракции.";
+
+async function legionLocks(userId: string, factions: { id: string; name: string }[]) {
+  const rows = await prisma.factionLeagueReady.findMany({
+    where: { userId, going: true },
+    select: {
+      matchId: true,
+      factionId: true,
+      match: { select: { status: true, startsAt: true, homeFactionId: true, awayFactionId: true } },
+    },
+    orderBy: { match: { startsAt: "asc" } },
+  });
+  const leagueIds = new Set(factions.map((f) => f.id));
+  const played: string[] = [];
+  const reserved = new Set<string>();
+  for (const row of rows) {
+    if (!leagueIds.has(row.factionId)) continue;
+    const side =
+      row.factionId === row.match.homeFactionId ||
+      row.factionId === row.match.awayFactionId;
+    if (!side) continue;
+    if (row.match.status === "settled" || row.match.status === "tied") {
+      played.push(row.factionId);
+    } else {
+      reserved.add(row.factionId);
+    }
+  }
+  const cycle = new Set(legionCyclePlayed(played));
+  return { cycle, reserved };
+}
+
+function legionSides(
+  match: NonNullable<Awaited<ReturnType<typeof nearestMatchForFaction>>>,
+  factions: { id: string; name: string }[],
+  locks: { cycle: Set<string>; reserved: Set<string> },
+  currentPick: string | null
+) {
+  return factions.map((faction) => {
+    const inMatch =
+      faction.id === match.homeFactionId || faction.id === match.awayFactionId;
+    const played = locks.cycle.has(faction.id);
+    const reserved = locks.reserved.has(faction.id) && faction.id !== currentPick;
+    let reason = "";
+    if (played) reason = LEGION_PLAYED_LOCK;
+    else if (!inMatch) reason = LEGION_SIDE_LOCK;
+    else if (reserved) reason = LEGION_RESERVED_LOCK;
+    return {
+      id: faction.id,
+      name: faction.name,
+      color: factionUiColor(faction.name),
+      inMatch,
+      locked: Boolean(reason),
+      reason,
+    };
+  });
+}
+
 function cardFromMatch(
   match: NonNullable<Awaited<ReturnType<typeof nearestMatchForFaction>>>,
   factionName: string,
-  opts: { going: boolean | null; canRsvp: boolean }
+  opts: {
+    going: boolean | null;
+    canRsvp: boolean;
+    legion?: boolean;
+    pickFactionId?: string | null;
+    sides?: HomeLeagueCard["sides"];
+  }
 ): HomeLeagueCard {
   const homeReady = match.ready
     .filter((r) => r.factionId === match.homeFactionId)
@@ -1635,6 +1705,15 @@ function cardFromMatch(
     awayReady,
     homeGoing: homeReady.length,
     awayGoing: awayReady.length,
+    legion: Boolean(opts.legion),
+    pickFactionId: opts.pickFactionId || null,
+    pickName:
+      opts.pickFactionId === match.homeFactionId
+        ? match.homeFaction.name
+        : opts.pickFactionId === match.awayFactionId
+          ? match.awayFaction.name
+          : null,
+    sides: opts.sides || [],
   };
 }
 
@@ -1647,9 +1726,12 @@ export async function homeLeaguePreview(opts: {
   if (!access.keech && !access.canSeeLeague) return [];
   await ensureLeagueCalendar(opts.now);
   const factions = await listLeagueFactions();
-  const visible = access.keech
+  const legion = isLegionFactionName(access.factionName);
+  const visible = access.keech || legion
     ? factions
     : factions.filter((f) => f.id === access.factionId);
+  const locks =
+    legion && opts.userId ? await legionLocks(opts.userId, factions) : null;
   const cards: HomeLeagueCard[] = [];
   const seen = new Set<string>();
   const dated: { day: string; card: HomeLeagueCard }[] = [];
@@ -1661,20 +1743,24 @@ export async function homeLeaguePreview(opts: {
       access.factionId === match.homeFactionId ||
       access.factionId === match.awayFactionId;
     const mine =
-      opts.userId && inMatch
+      opts.userId && (inMatch || legion)
         ? await prisma.factionLeagueReady.findUnique({
             where: {
               matchId_userId: { matchId: match.id, userId: opts.userId },
             },
-            select: { going: true },
+            select: { going: true, factionId: true },
           })
         : null;
     const open = Date.now() < match.startsAt.getTime();
+    const pickFactionId = mine?.going ? mine.factionId : null;
     dated.push({
       day: match.day,
       card: cardFromMatch(match, faction.name, {
         going: mine ? mine.going : null,
-        canRsvp: Boolean(inMatch && open),
+        canRsvp: Boolean((inMatch || legion) && open),
+        legion,
+        pickFactionId,
+        sides: locks ? legionSides(match, factions, locks, pickFactionId) : [],
       }),
     });
   }
@@ -1689,6 +1775,7 @@ export async function setLeagueReady(opts: {
   steamId: string | null;
   nick: string;
   going: boolean;
+  sideFactionId?: string | null;
 }): Promise<{ ok: true; cards: HomeLeagueCard[] } | { ok: false; error: string }> {
   await ensureLeagueCalendar();
   const access = await viewerLeagueAccess({
@@ -1696,24 +1783,62 @@ export async function setLeagueReady(opts: {
     steamId: opts.steamId,
   });
   if (!access.factionId) return { ok: false, error: "forbidden" };
-  const match = await nearestMatchForFaction(access.factionId);
+  const legion = isLegionFactionName(access.factionName);
+  const match = legion
+    ? await prisma.factionLeagueMatch.findUnique({
+        where: { id: opts.matchId },
+        include: leagueMatchInclude,
+      })
+    : await nearestMatchForFaction(access.factionId);
   if (!match || match.id !== opts.matchId) return { ok: false, error: "no_match" };
+  if (legion) {
+    if (match.status !== "scheduled") return { ok: false, error: "no_match" };
+    const homeNearest = await nearestMatchForFaction(match.homeFactionId);
+    const awayNearest = await nearestMatchForFaction(match.awayFactionId);
+    if (homeNearest?.id !== match.id && awayNearest?.id !== match.id) {
+      return { ok: false, error: "no_match" };
+    }
+  }
   if (Date.now() >= match.startsAt.getTime()) return { ok: false, error: "closed" };
   const inMatch =
     access.factionId === match.homeFactionId ||
     access.factionId === match.awayFactionId;
-  if (!inMatch) return { ok: false, error: "forbidden" };
+  if (!inMatch && !legion) return { ok: false, error: "forbidden" };
+  let factionId = access.factionId;
+  if (legion && opts.going) {
+    const side = String(opts.sideFactionId || "");
+    if (side !== match.homeFactionId && side !== match.awayFactionId) {
+      return { ok: false, error: "need_side" };
+    }
+    const factions = await listLeagueFactions();
+    const locks = await legionLocks(opts.userId, factions);
+    const already =
+      (
+        await prisma.factionLeagueReady.findUnique({
+          where: { matchId_userId: { matchId: match.id, userId: opts.userId } },
+          select: { going: true, factionId: true },
+        })
+      ) || null;
+    const currentPick = already?.going ? already.factionId : null;
+    if (locks.cycle.has(side)) return { ok: false, error: "legion_played" };
+    if (locks.reserved.has(side) && side !== currentPick) {
+      return { ok: false, error: "legion_reserved" };
+    }
+    factionId = side;
+  } else if (legion) {
+    factionId = access.factionId;
+  }
   const nick = opts.nick.trim() || "игрок";
   await prisma.factionLeagueReady.upsert({
     where: { matchId_userId: { matchId: match.id, userId: opts.userId } },
     create: {
       matchId: match.id,
       userId: opts.userId,
-      factionId: access.factionId,
+      factionId,
       nick,
       going: opts.going,
     },
-    update: { going: opts.going, nick, factionId: access.factionId },
+    update: { going: opts.going, nick, factionId },
   });
   const cards = await homeLeaguePreview({
     userId: opts.userId,

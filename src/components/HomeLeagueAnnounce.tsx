@@ -7,6 +7,8 @@ import type { HomeLeagueCard } from "@/lib/factionLeagueNames";
 export function HomeLeagueAnnounce({ initial }: { initial: HomeLeagueCard[] }) {
   const [cards, setCards] = useState(initial);
   const [openKey, setOpenKey] = useState<string | null>(null);
+  const [pickKey, setPickKey] = useState<string | null>(null);
+  const [pickNote, setPickNote] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState("");
 
@@ -37,31 +39,54 @@ export function HomeLeagueAnnounce({ initial }: { initial: HomeLeagueCard[] }) {
   if (!cards.length) return null;
 
   const opened = cards.find((card) => card.id === openKey) || null;
+  const picking = cards.find((card) => card.id === pickKey) || null;
 
-  async function mark(card: HomeLeagueCard, going: boolean) {
+  async function mark(
+    card: HomeLeagueCard,
+    going: boolean,
+    sideFactionId?: string
+  ) {
     if (busy) return;
     setBusy(card.id);
     setErr("");
+    setPickNote("");
     try {
       const res = await fetch("/api/league-ready", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ matchId: card.id, going }),
+        body: JSON.stringify({
+          matchId: card.id,
+          going,
+          sideFactionId: sideFactionId || undefined,
+        }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         cards?: HomeLeagueCard[];
         error?: string;
       };
       if (!res.ok || !Array.isArray(data.cards)) {
-        setErr(data.error || "Не удалось отметить явку");
+        const message = data.error || "Не удалось отметить явку";
+        if (pickKey === card.id) setPickNote(message);
+        else setErr(message);
         return;
       }
       setCards(data.cards);
+      setPickKey(null);
     } catch {
-      setErr("Сеть недоступна");
+      if (pickKey === card.id) setPickNote("Сеть недоступна");
+      else setErr("Сеть недоступна");
     } finally {
       setBusy(null);
     }
+  }
+
+  function onGoing(card: HomeLeagueCard) {
+    if (card.legion) {
+      setPickNote("");
+      setPickKey(card.id);
+      return;
+    }
+    void mark(card, true);
   }
 
   return (
@@ -84,6 +109,9 @@ export function HomeLeagueAnnounce({ initial }: { initial: HomeLeagueCard[] }) {
             <span className="home-cw-map">
               {card.mapLabel ? `${card.serverLabel} · ${card.mapLabel}` : card.serverLabel}
             </span>
+            {card.legion && card.going === true && card.pickName ? (
+              <span className="home-cw-map">За {card.pickName}</span>
+            ) : null}
           </div>
           <button
             type="button"
@@ -98,9 +126,13 @@ export function HomeLeagueAnnounce({ initial }: { initial: HomeLeagueCard[] }) {
                 type="button"
                 className={`home-cw-go${card.going === true ? " is-on" : ""}`}
                 disabled={busy === card.id}
-                onClick={() => void mark(card, true)}
+                onClick={() => onGoing(card)}
               >
-                {card.going === true ? "Буду" : "Буду на матче"}
+                {card.going === true
+                  ? card.legion && card.pickName
+                    ? `Буду · ${card.pickName}`
+                    : "Буду"
+                  : "Буду на матче"}
               </button>
               <button
                 type="button"
@@ -170,6 +202,62 @@ export function HomeLeagueAnnounce({ initial }: { initial: HomeLeagueCard[] }) {
                 ) : (
                   <p className="home-cw-ready-empty">Пока никто не отметился</p>
                 )}
+              </div>
+            </div>,
+            document.body
+          )
+        : null}
+      {picking
+        ? createPortal(
+            <div
+              className="home-cw-modal"
+              role="presentation"
+              onClick={() => setPickKey(null)}
+            >
+              <div
+                className="home-cw-modal-card"
+                role="dialog"
+                aria-modal="true"
+                aria-label="За какую фракцию будешь играть"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <header>
+                  <span>Легион</span>
+                  <button type="button" onClick={() => setPickKey(null)}>
+                    закрыть
+                  </button>
+                </header>
+                <p className="home-cw-modal-when">
+                  {picking.dayLabel} · {picking.homeName} vs {picking.awayName}
+                </p>
+                <p className="home-league-pick">За какую фракцию будешь играть?</p>
+                <div className="home-league-sides">
+                  {picking.sides.map((side) => (
+                    <button
+                      key={side.id}
+                      type="button"
+                      className={`home-league-side${picking.pickFactionId === side.id ? " is-on" : ""}${side.locked ? " is-locked" : ""}`}
+                      disabled={busy === picking.id}
+                      onClick={() => {
+                        if (side.locked) {
+                          setPickNote(side.reason);
+                          return;
+                        }
+                        void mark(picking, true, side.id);
+                      }}
+                    >
+                      <b style={{ color: side.color }}>{side.name}</b>
+                      {side.locked ? (
+                        <span>{side.reason}</span>
+                      ) : picking.pickFactionId === side.id ? (
+                        <span>Сейчас выбрана эта сторона</span>
+                      ) : (
+                        <span>Выйти за эту фракцию</span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+                {pickNote ? <p className="home-league-pick-note">{pickNote}</p> : null}
               </div>
             </div>,
             document.body
