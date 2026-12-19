@@ -5414,13 +5414,16 @@ def _workshop_page_details(mid: str) -> dict:
     except Exception:
         cached = {}
     hit = cached.get(mid) if isinstance(cached, dict) else None
-    if isinstance(hit, dict) and time.time() - float(hit.get("at") or 0) < 1800 and hit.get("timeUpdated"):
-        return {
+    cached_row = None
+    if isinstance(hit, dict) and hit.get("timeUpdated"):
+        cached_row = {
             "title": str(hit.get("title") or mid),
             "timeUpdated": int(hit.get("timeUpdated") or 0),
             "timeCreated": int(hit.get("timeCreated") or 0),
             "banned": 0,
         }
+        if time.time() - float(hit.get("at") or 0) < 1800:
+            return cached_row
     try:
         from urllib.request import Request, urlopen
     except ImportError:
@@ -5439,9 +5442,9 @@ def _workshop_page_details(mid: str) -> dict:
             if attempt == 0:
                 time.sleep(2)
                 continue
-            return {}
+            return cached_row or {}
     if not html:
-        return {}
+        return cached_row or {}
     title = ""
     title_match = re.search(r'class="workshopItemTitle"[^>]*>([^<]+)', html)
     if title_match:
@@ -5559,7 +5562,7 @@ def mods_list(key: str) -> dict:
                 "title": steam.get("title") or row.get("title") or mid,
                 "localUpdated": local_updated,
                 "steamUpdated": steam_updated,
-                "needsUpdate": bool(steam_updated and local_updated and steam_updated > local_updated + 12 * 3600),
+                "needsUpdate": bool(steam_updated and local_updated and steam_updated > local_updated + 26 * 3600),
                 "versionKnown": bool(steam_updated and local_updated),
                 "inLoadOrder": bool(row.get("inLoadOrder")),
             }
