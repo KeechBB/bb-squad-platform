@@ -2642,28 +2642,18 @@ def chown_squad(path):
             except OSError:
                 pass
 
-def repair_workshop_cache(key):
-    """SteamCMD checks every cached workshop item. Empty folders left after a move make the next update fail."""
+def repair_workshop_cache(key, wipe=False):
+    """SteamCMD checks every cached workshop item. Empty or mismatched cache folders make the next update fail."""
     hk = host(key)
-    server_path = f"/home/squad/servers/{hk}"
-    content_root = f"{server_path}/steamapps/workshop/content/393380"
-    mods = mods_root(key)
-    os.makedirs(content_root, exist_ok=True)
-    names = set()
-    if os.path.isdir(mods):
-        names.update(name for name in os.listdir(mods) if name.isdigit())
-    if os.path.isdir(content_root):
-        names.update(name for name in os.listdir(content_root) if name.isdigit())
-    for name in names:
-        src = os.path.join(mods, name)
-        dst = os.path.join(content_root, name)
-        if mod_has_payload(dst):
+    content_root = f"/home/squad/servers/{hk}/steamapps/workshop/content/393380"
+    if not os.path.isdir(content_root):
+        return
+    for name in list(os.listdir(content_root)):
+        if not name.isdigit():
             continue
-        if os.path.isdir(dst):
+        dst = os.path.join(content_root, name)
+        if wipe or not mod_has_payload(dst):
             shutil.rmtree(dst, ignore_errors=True)
-        if mod_has_payload(src):
-            shutil.copytree(src, dst)
-            chown_squad(dst)
 
 def install_mod(key, mod_id, meta):
     hk = host(key)
@@ -2692,9 +2682,9 @@ def install_mod(key, mod_id, meta):
         if re.search(r"Success\. Downloaded item", msg):
             ok = True
             break
-        if not re.search(r"Timeout downloading|work complete queue not empty|Missing game files|File Not Found", msg, re.I):
+        if not re.search(r"Timeout downloading|work complete queue not empty|Missing game files|File Not Found|Corrupt game files", msg, re.I):
             break
-        repair_workshop_cache(key)
+        repair_workshop_cache(key, wipe=True)
         time.sleep(2)
     if not ok:
         return {"ok": False, "error": "SteamCMD не скачал мод", "raw": raw[-12:]}
