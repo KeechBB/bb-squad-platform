@@ -2642,18 +2642,63 @@ def chown_squad(path):
             except OSError:
                 pass
 
-def repair_workshop_cache(key, wipe=False):
-    """SteamCMD checks every cached workshop item. Empty or mismatched cache folders make the next update fail."""
+def workshop_acf_path(key):
+    return f"/home/squad/servers/{host(key)}/steamapps/workshop/appworkshop_393380.acf"
+
+def drop_workshop_installs(key, ids):
+    path = workshop_acf_path(key)
+    if not ids or not os.path.isfile(path):
+        return
+    text = open(path, encoding="utf-8", errors="replace").read()
+    start = text.find('"WorkshopItemsInstalled"')
+    end = text.find('"WorkshopItemDetails"')
+    if start < 0 or end < 0 or end < start:
+        return
+    block = text[start:end]
+    for mid in ids:
+        block = re.sub(
+            r'\n\t\t"' + re.escape(str(mid)) + r'"\s*\{.*?\n\t\t\}',
+            "",
+            block,
+            count=1,
+            flags=re.S,
+        )
+    open(path, "w", encoding="utf-8").write(text[:start] + block + text[end:])
+    try:
+        import pwd
+        import grp
+        os.chown(path, pwd.getpwnam("squad").pw_uid, grp.getgrnam("squad").gr_gid)
+    except Exception:
+        pass
+
+def repair_workshop_cache(key, reset=False):
+    """Steam patches every installed workshop item. A missing cache file cancels the next mod update."""
     hk = host(key)
     content_root = f"/home/squad/servers/{hk}/steamapps/workshop/content/393380"
-    if not os.path.isdir(content_root):
-        return
-    for name in list(os.listdir(content_root)):
-        if not name.isdigit():
-            continue
-        dst = os.path.join(content_root, name)
-        if wipe or not mod_has_payload(dst):
-            shutil.rmtree(dst, ignore_errors=True)
+    acf = workshop_acf_path(key)
+    installed = []
+    if os.path.isfile(acf):
+        text = open(acf, encoding="utf-8", errors="replace").read()
+        start = text.find('"WorkshopItemsInstalled"')
+        end = text.find('"WorkshopItemDetails"')
+        if start >= 0 and end > start:
+            installed = re.findall(r'\n\t\t"(\d{5,12})"\s*\{', text[start:end])
+    drop = []
+    if reset and os.path.isdir(content_root):
+        for name in list(os.listdir(content_root)):
+            if name.isdigit():
+                shutil.rmtree(os.path.join(content_root, name), ignore_errors=True)
+        drop = installed
+    else:
+        for mid in installed:
+            if not mod_has_payload(os.path.join(content_root, mid)):
+                drop.append(mid)
+        if os.path.isdir(content_root):
+            for name in list(os.listdir(content_root)):
+                dst = os.path.join(content_root, name)
+                if name.isdigit() and not mod_has_payload(dst):
+                    shutil.rmtree(dst, ignore_errors=True)
+    drop_workshop_installs(key, drop)
 
 def install_mod(key, mod_id, meta):
     hk = host(key)
@@ -2684,7 +2729,7 @@ def install_mod(key, mod_id, meta):
             break
         if not re.search(r"Timeout downloading|work complete queue not empty|Missing game files|File Not Found|Corrupt game files", msg, re.I):
             break
-        repair_workshop_cache(key, wipe=True)
+        repair_workshop_cache(key, reset=True)
         time.sleep(2)
     if not ok:
         return {"ok": False, "error": "SteamCMD не скачал мод", "raw": raw[-12:]}
