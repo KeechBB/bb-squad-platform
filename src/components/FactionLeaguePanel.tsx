@@ -226,7 +226,7 @@ export function FactionLeaguePanel({ slug }: { slug: string; canManage?: boolean
                       onClick={() => void openMatch(m.id)}
                     >
                       <td>{m.dayLabel}</td>
-                      <td>{m.mapLabel}</td>
+                      <td>{m.mapLabel || "—"}</td>
                       <td>
                         <span style={{ color: m.home.color }}>{m.home.name}</span>
                         {" — "}
@@ -273,7 +273,7 @@ export function FactionLeaguePanel({ slug }: { slug: string; canManage?: boolean
                   <b style={{ color: m.away.color }}>{m.away.name}</b>
                 </span>
                 <span className="muted">
-                  {m.serverLabel} · {m.mapLabel} · {statusRu(m.status)}
+                  {m.mapLabel ? `${m.serverLabel} · ${m.mapLabel}` : m.serverLabel} · {statusRu(m.status)}
                   {m.sum ? ` · ${m.sum}` : ""}
                 </span>
               </button>
@@ -314,7 +314,7 @@ export function FactionLeaguePanel({ slug }: { slug: string; canManage?: boolean
             <>
               <ul className="faction-league-facts">
                 <li>Сервер: <b>{detail.serverLabel}</b></li>
-                <li>Карта: <b>{detail.mapLabel}</b></li>
+                {detail.mapLabel ? <li>Карта: <b>{detail.mapLabel}</b></li> : null}
                 <li>Время: <b>{detail.timeLabel} МСК</b></li>
                 <li>
                   Тикеты:{" "}

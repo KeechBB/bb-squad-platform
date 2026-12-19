@@ -82,7 +82,7 @@ export function HomeLeagueAnnounce({ initial }: { initial: HomeLeagueCard[] }) {
               <b style={{ color: card.awayColor }}>{card.awayName}</b>
             </span>
             <span className="home-cw-map">
-              {card.serverLabel} · {card.mapLabel}
+              {card.mapLabel ? `${card.serverLabel} · ${card.mapLabel}` : card.serverLabel}
             </span>
           </div>
           <button
@@ -139,10 +139,12 @@ export function HomeLeagueAnnounce({ initial }: { initial: HomeLeagueCard[] }) {
                     <span>Сервер</span>
                     <b>{opened.serverLabel}</b>
                   </li>
+                {opened.mapLabel ? (
                   <li>
                     <span>Карта</span>
                     <b>{opened.mapLabel}</b>
                   </li>
+                ) : null}
                 </ul>
                 <p className="home-cw-ready-title">
                   {opened.homeName} · {opened.homeGoing}

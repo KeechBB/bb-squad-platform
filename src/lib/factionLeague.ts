@@ -199,11 +199,16 @@ function prettyLeagueLayer(layer: string): string {
     .replace(/_/g, " ");
 }
 
-export function leagueMapLabel(match: {
-  mapKey: string;
-  mapSize?: string | null;
-  mapPickedAt?: Date | null;
-}): string {
+export function leagueMapLabel(
+  match: {
+    mapKey: string;
+    mapSize?: string | null;
+    mapPickedAt?: Date | null;
+    startsAt: Date;
+  },
+  now = new Date()
+): string {
+  if (now.getTime() < match.startsAt.getTime() - MAP_LOCK_MS) return "";
   if (!match.mapPickedAt) return LEAGUE_MAP_PENDING;
   const size = (match.mapSize || "").replace("x", "×");
   if (match.mapSize === "24x24" && !match.mapKey.startsWith("FCL_24")) {
