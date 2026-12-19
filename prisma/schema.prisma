@@ -859,6 +859,9 @@ model FactionLeagueMatch {
   awayFaction      Faction  @relation("LeagueAway", fields: [awayFactionId], references: [id], onDelete: Cascade)
   /// Внутренний ключ карты. Наружу не отдаём, пока названия скрыты.
   mapKey           String
+  /// TR2 / TR3 / TR4 — свободная FCL ARENA 2–4.
+  serverKey        String?
+  serverLabel      String?
   /// scheduled | tied | settled
   status           String   @default("scheduled")
   startsAt         DateTime

@@ -112,7 +112,7 @@ export function FactionLeagueBetsBoard({ slug }: { slug: string }) {
     <div className="faction-league-bets">
       <p className="muted">
         Ставка на победителя матча лиги. Календарь тот же, что в «Лиге фракций».
-        Приём до 21:00 МСК в день матча. Личный B$ — выигрыш на личный баланс.
+        Приём до 20:00 МСК в день матча. Личный B$ — выигрыш на личный баланс.
         Глава или зам из казны — выигрыш в казну. Проигрыш списывает ставку.
       </p>
       {data ? (
@@ -139,7 +139,7 @@ export function FactionLeagueBetsBoard({ slug }: { slug: string }) {
               setPickId("");
             }}
           >
-            <span className="faction-league-card-day">{m.dayLabel} · 21:00</span>
+            <span className="faction-league-card-day">{m.dayLabel} · 20:00</span>
             <span>
               <b style={{ color: m.home.color }}>{m.home.name}</b>
               {" vs "}

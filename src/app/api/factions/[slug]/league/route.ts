@@ -5,6 +5,7 @@ import { loadFactionView } from "@/lib/factions";
 import { prisma } from "@/lib/prisma";
 import { isBuiltinSuperAdmin } from "@/lib/admin";
 import {
+  ensureLeagueCalendar,
   leagueBoard,
   leagueMatchDetail,
   recordLeagueResult,
@@ -43,11 +44,17 @@ export async function GET(req: Request, ctx: Ctx) {
   const url = new URL(req.url);
   const matchId = String(url.searchParams.get("matchId") || "").trim();
   if (matchId) {
-    const detail = await leagueMatchDetail(matchId);
-    if (!detail) {
-      return NextResponse.json({ error: "Матч не найден" }, { status: 404 });
+    try {
+      await ensureLeagueCalendar();
+      const detail = await leagueMatchDetail(matchId);
+      if (!detail) {
+        return NextResponse.json({ error: "Матч не найден" }, { status: 404 });
+      }
+      return NextResponse.json(detail);
+    } catch (err) {
+      console.error("league match detail", err);
+      return NextResponse.json({ error: "Не удалось открыть матч" }, { status: 500 });
     }
-    return NextResponse.json(detail);
   }
   const keech = Boolean(steamId && isBuiltinSuperAdmin(steamId));
   const userId = steamId ? await sessionUserId(steamId) : null;

@@ -9,6 +9,7 @@ import { prisma } from "@/lib/prisma";
 import { factionUiColor } from "@/lib/factionColors";
 import { BD_MARK } from "@/lib/blueberryDollar";
 import { isBuiltinSuperAdmin } from "@/lib/admin";
+import { loadKvJsonCached } from "@/lib/kvLocal";
 
 export const LEAGUE_FACTION_NAMES = [
   "Орда",
@@ -24,7 +25,16 @@ export const LEAGUE_BLACKOUT_FROM = "2026-12-24";
 export const LEAGUE_BLACKOUT_TO = "2026-12-28";
 export const LEAGUE_RATING_DELTA = 25;
 export const LEAGUE_BET_MIN = 1;
-export const LEAGUE_MAP_LABEL = "скрыта";
+export const LEAGUE_MAP_LABEL = "FCL мод, 24х24";
+export const LEAGUE_START_HM = "20:00";
+const LEAGUE_SLOT_MIN = 20 * 60;
+const LEAGUE_SLOT_END_MIN = 21 * 60;
+const EVENT_HOLD_MIN = 120;
+const LEAGUE_ARENAS = [
+  { key: "TR2", label: "FCL ARENA 2" },
+  { key: "TR3", label: "FCL ARENA 3" },
+  { key: "TR4", label: "FCL ARENA 4" },
+] as const;
 const HORIZON_DAYS = 120;
 
 export type LeagueBetSource = "treasury" | "personal";
@@ -143,6 +153,127 @@ function pickMatch(
   return { home, away, mapKey };
 }
 
+function arenaKeyOf(serverKey?: string | null, serverLabel?: string | null): string | null {
+  const blob = `${serverKey || ""} ${serverLabel || ""}`.toUpperCase();
+  if (/\bTR2\b/.test(blob) || /ARENA\s*#?\s*2\b/.test(blob)) return "TR2";
+  if (/\bTR3\b/.test(blob) || /ARENA\s*#?\s*3\b/.test(blob)) return "TR3";
+  if (/\bTR4\b/.test(blob) || /ARENA\s*#?\s*4\b/.test(blob)) return "TR4";
+  return null;
+}
+
+function hmToMin(hm?: string | null): number | null {
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(hm || "").trim());
+  if (!m) return null;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
+function overlapsLeagueSlot(startMin: number): boolean {
+  const end = startMin + EVENT_HOLD_MIN;
+  return startMin < LEAGUE_SLOT_END_MIN && end > LEAGUE_SLOT_MIN;
+}
+
+type BusyBooking = { day: string; arena: string; startMin: number };
+
+async function loadScheduleBookings(days: string[]): Promise<BusyBooking[]> {
+  const out: BusyBooking[] = [];
+  const months = new Set(days.map((d) => d.slice(0, 7)));
+  for (const ym of months) {
+    const doc = await loadKvJsonCached<{
+      matches?: Array<{
+        day?: number;
+        timeMsk?: string;
+        server?: string;
+        status?: string;
+      }>;
+    }>(`data/${ym}.json`);
+    const [y, m] = ym.split("-").map(Number);
+    for (const row of doc?.matches || []) {
+      const dayNum = Number(row.day);
+      if (!dayNum || !y || !m) continue;
+      const day = `${y}-${String(m).padStart(2, "0")}-${String(dayNum).padStart(2, "0")}`;
+      const arena = arenaKeyOf(null, row.server);
+      const startMin = hmToMin(row.timeMsk);
+      if (!arena || startMin == null) continue;
+      out.push({ day, arena, startMin });
+    }
+  }
+
+  const canon = await prisma.canonMatch.findMany({
+    where: {
+      kind: { in: ["CW", "TRAIN"] },
+      OR: days.map((day) => {
+        const [y, m, d] = day.split("-").map(Number);
+        return { year: y, month: m, day: d };
+      }),
+    },
+    select: {
+      year: true,
+      month: true,
+      day: true,
+      timeMsk: true,
+      serverKey: true,
+      serverLabel: true,
+    },
+  });
+  for (const row of canon) {
+    const day = `${row.year}-${String(row.month).padStart(2, "0")}-${String(row.day).padStart(2, "0")}`;
+    const arena = arenaKeyOf(row.serverKey, row.serverLabel);
+    const startMin = hmToMin(row.timeMsk);
+    if (!arena || startMin == null) continue;
+    out.push({ day, arena, startMin });
+  }
+  return out;
+}
+
+function pickFreeArena(
+  day: string,
+  bookings: BusyBooking[],
+  taken: Set<string>
+): { key: string; label: string } | null {
+  for (const arena of LEAGUE_ARENAS) {
+    if (taken.has(`${day}:${arena.key}`)) continue;
+    const busy = bookings.some(
+      (b) => b.day === day && b.arena === arena.key && overlapsLeagueSlot(b.startMin)
+    );
+    if (!busy) return arena;
+  }
+  return null;
+}
+
+async function assignLeagueServers(now = new Date()): Promise<void> {
+  const matches = await prisma.factionLeagueMatch.findMany({
+    where: { status: { in: ["scheduled", "tied"] } },
+    select: { id: true, day: true, startsAt: true, serverKey: true, status: true },
+    orderBy: { day: "asc" },
+  });
+  if (!matches.length) return;
+  const bookings = await loadScheduleBookings(matches.map((m) => m.day));
+  const taken = new Set<string>();
+  for (const m of matches) {
+    const start = mskAt(m.day, 20, 0);
+    const locked = now.getTime() >= start.getTime() - 30 * 60 * 1000;
+    let serverKey: string | null = m.serverKey;
+    let serverLabel: string | null =
+      LEAGUE_ARENAS.find((a) => a.key === serverKey)?.label || null;
+    if (!locked || !serverKey) {
+      const free = pickFreeArena(m.day, bookings, taken);
+      if (free) {
+        serverKey = free.key;
+        serverLabel = free.label;
+      }
+    }
+    if (serverKey) taken.add(`${m.day}:${serverKey}`);
+    await prisma.factionLeagueMatch.update({
+      where: { id: m.id },
+      data: {
+        startsAt: start,
+        serverKey,
+        serverLabel,
+      },
+    });
+  }
+}
+
 /** Создаёт недостающие матчи. Уже стоящие пары не перетасовывает. */
 export async function ensureLeagueCalendar(now = new Date()): Promise<void> {
   const factions = await listLeagueFactions();
@@ -174,7 +305,7 @@ export async function ensureLeagueCalendar(now = new Date()): Promise<void> {
           awayFactionId: picked.away.id,
           mapKey: picked.mapKey,
           status: "scheduled",
-          startsAt: mskAt(day, 21, 0),
+          startsAt: mskAt(day, 20, 0),
         },
       });
     } catch {
@@ -191,6 +322,8 @@ export async function ensureLeagueCalendar(now = new Date()): Promise<void> {
     played.set(picked.home.id, (played.get(picked.home.id) || 0) + 1);
     played.set(picked.away.id, (played.get(picked.away.id) || 0) + 1);
   }
+  await assignLeagueServers(now);
+  await ingestLeagueResults(now).catch(() => {});
 }
 
 function parseRoster(raw: string | null | undefined): LeaguePlayerRow[] {
@@ -356,6 +489,244 @@ function sideView(f: { id: string; name: string; slug: string }) {
   };
 }
 
+function nickKey(n: string): string {
+  return n.trim().toLowerCase();
+}
+
+async function factionNickMap(factionIds: string[]) {
+  const members = await prisma.factionMember.findMany({
+    where: { factionId: { in: factionIds } },
+    select: {
+      factionId: true,
+      user: { select: { nick: true, steamId: true, steamName: true } },
+    },
+  });
+  const byNick = new Map<string, string>();
+  const bySteam = new Map<string, string>();
+  for (const m of members) {
+    for (const raw of [m.user.nick, m.user.steamName]) {
+      const k = nickKey(String(raw || ""));
+      if (k) byNick.set(k, m.factionId);
+    }
+    if (m.user.steamId) bySteam.set(m.user.steamId, m.factionId);
+  }
+  return { byNick, bySteam };
+}
+
+function normSide(side: string | null | undefined): string {
+  const s = String(side || "").trim().toUpperCase();
+  if (s === "1" || s === "TEAM1" || s === "TEAM 1") return "A";
+  if (s === "2" || s === "TEAM2" || s === "TEAM 2") return "B";
+  return s;
+}
+
+function sideFaction(
+  players: { nick: string; steamId: string | null; side: string | null }[],
+  side: string,
+  maps: { byNick: Map<string, string>; bySteam: Map<string, string> }
+): { factionId: string | null; matched: number; total: number } {
+  const rows = players.filter((p) => normSide(p.side) === side);
+  const counts = new Map<string, number>();
+  let matched = 0;
+  for (const p of rows) {
+    const fid =
+      (p.steamId && maps.bySteam.get(p.steamId)) ||
+      maps.byNick.get(nickKey(p.nick)) ||
+      null;
+    if (!fid) continue;
+    matched += 1;
+    counts.set(fid, (counts.get(fid) || 0) + 1);
+  }
+  let best: string | null = null;
+  let bestN = 0;
+  for (const [fid, n] of counts) {
+    if (n > bestN) {
+      best = fid;
+      bestN = n;
+    }
+  }
+  if (!rows.length || bestN < Math.max(2, Math.ceil(rows.length * 0.4))) {
+    return { factionId: null, matched, total: rows.length };
+  }
+  return { factionId: best, matched, total: rows.length };
+}
+
+function isFullLeagueRound(row: {
+  durationSec: number | null;
+  ticketsA: number | null;
+  ticketsB: number | null;
+  players: { kills: number; deaths: number; side: string | null }[];
+}): boolean {
+  if (row.ticketsA == null || row.ticketsB == null) return false;
+  if (row.ticketsA === 0 && row.ticketsB === 0) return false;
+  const dur = row.durationSec;
+  if (dur != null && dur < 7 * 60) return false;
+  const a = row.players.filter((p) => normSide(p.side) === "A");
+  const b = row.players.filter((p) => normSide(p.side) === "B");
+  if (a.length < 3 || b.length < 3) return false;
+  const active = row.players.filter((p) => p.kills + p.deaths > 0).length;
+  if (active < 4) return false;
+  return true;
+}
+
+async function settleLeagueScore(opts: {
+  matchId: string;
+  r1Home: number;
+  r1Away: number;
+  r2Home: number;
+  r2Away: number;
+  roster: LeaguePlayerRow[];
+}): Promise<void> {
+  const homeSum = opts.r1Home + opts.r2Home;
+  const awaySum = opts.r1Away + opts.r2Away;
+  const rosterJson = JSON.stringify(opts.roster);
+  if (homeSum === awaySum) {
+    await prisma.factionLeagueMatch.updateMany({
+      where: { id: opts.matchId, status: { not: "settled" } },
+      data: {
+        r1Home: opts.r1Home,
+        r1Away: opts.r1Away,
+        r2Home: opts.r2Home,
+        r2Away: opts.r2Away,
+        status: "tied",
+        winnerFactionId: null,
+        rosterJson,
+      },
+    });
+    return;
+  }
+  const match = await prisma.factionLeagueMatch.findUnique({
+    where: { id: opts.matchId },
+    select: { homeFactionId: true, awayFactionId: true, status: true },
+  });
+  if (!match || match.status === "settled") return;
+  const winnerFactionId =
+    homeSum > awaySum ? match.homeFactionId : match.awayFactionId;
+  await prisma.$transaction(async (tx) => {
+    const fresh = await tx.factionLeagueMatch.findUnique({
+      where: { id: opts.matchId },
+    });
+    if (!fresh || fresh.status === "settled") return;
+    await tx.factionLeagueMatch.update({
+      where: { id: opts.matchId },
+      data: {
+        r1Home: opts.r1Home,
+        r1Away: opts.r1Away,
+        r2Home: opts.r2Home,
+        r2Away: opts.r2Away,
+        status: "settled",
+        winnerFactionId,
+        rosterJson,
+        settledAt: new Date(),
+      },
+    });
+    await settleLeagueBets(tx, opts.matchId, winnerFactionId);
+  });
+}
+
+/** Автозачёт: время, сервер, ники фракций, только полная игра. */
+export async function ingestLeagueResults(now = new Date()): Promise<void> {
+  const due = await prisma.factionLeagueMatch.findMany({
+    where: {
+      status: { in: ["scheduled", "tied"] },
+      startsAt: { lte: new Date(now.getTime() + 20 * 60 * 1000) },
+      NOT: { serverKey: null },
+    },
+    include: {
+      homeFaction: { select: { id: true } },
+      awayFaction: { select: { id: true } },
+    },
+  });
+  for (const match of due) {
+    if (!match.serverKey) continue;
+    const [y, mo, d] = match.day.split("-").map(Number);
+    const maps = await factionNickMap([match.homeFactionId, match.awayFactionId]);
+    const rows = await prisma.canonMatch.findMany({
+      where: {
+        year: y,
+        month: mo,
+        day: d,
+        kind: { in: ["TRAIN", "CW", "PUBLIC"] },
+      },
+      include: {
+        players: {
+          select: {
+            nick: true,
+            steamId: true,
+            side: true,
+            kills: true,
+            deaths: true,
+            res: true,
+            round: true,
+          },
+        },
+      },
+      orderBy: [{ timeMsk: "asc" }, { startedAt: "asc" }],
+    });
+    const rounds: {
+      homeTickets: number;
+      awayTickets: number;
+      players: LeaguePlayerRow[];
+    }[] = [];
+    for (const row of rows) {
+      if (arenaKeyOf(row.serverKey, row.serverLabel) !== match.serverKey) continue;
+      const startMin = hmToMin(row.timeMsk);
+      if (startMin == null || startMin < 19 * 60 + 15 || startMin > 21 * 60) continue;
+      const players = row.players.filter((p) => p.round == null || p.round === 1 || p.round === 2);
+      if (!isFullLeagueRound({ ...row, players })) continue;
+      const sideA = sideFaction(players, "A", maps);
+      const sideB = sideFaction(players, "B", maps);
+      if (!sideA.factionId || !sideB.factionId || sideA.factionId === sideB.factionId) {
+        continue;
+      }
+      const homeIsA = sideA.factionId === match.homeFactionId;
+      const awayIsB = sideB.factionId === match.awayFactionId;
+      const homeIsB = sideB.factionId === match.homeFactionId;
+      const awayIsA = sideA.factionId === match.awayFactionId;
+      if (!((homeIsA && awayIsB) || (homeIsB && awayIsA))) continue;
+      const homeTickets = homeIsA ? row.ticketsA! : row.ticketsB!;
+      const awayTickets = homeIsA ? row.ticketsB! : row.ticketsA!;
+      const roster: LeaguePlayerRow[] = players.map((p) => {
+        const sideLetter = normSide(p.side);
+        const factionId = sideLetter === "A" ? sideA.factionId : sideB.factionId;
+        return {
+          nick: p.nick,
+          side: factionId === match.homeFactionId ? "home" : "away",
+          kills: p.kills,
+          deaths: p.deaths,
+          res: p.res,
+          hours: null,
+          squad: "без отряда",
+        };
+      });
+      rounds.push({ homeTickets, awayTickets, players: roster });
+      if (rounds.length >= 2) break;
+    }
+    if (rounds.length < 2) continue;
+    const merged = new Map<string, LeaguePlayerRow>();
+    for (const r of rounds) {
+      for (const p of r.players) {
+        const k = `${p.side}:${nickKey(p.nick)}`;
+        const prev = merged.get(k);
+        if (!prev) merged.set(k, { ...p });
+        else {
+          prev.kills += p.kills;
+          prev.deaths += p.deaths;
+          prev.res += p.res;
+        }
+      }
+    }
+    await settleLeagueScore({
+      matchId: match.id,
+      r1Home: rounds[0]!.homeTickets,
+      r1Away: rounds[0]!.awayTickets,
+      r2Home: rounds[1]!.homeTickets,
+      r2Away: rounds[1]!.awayTickets,
+      roster: [...merged.values()],
+    });
+  }
+}
+
 export async function leagueBoard(opts: {
   viewerFactionId: string;
   viewerUserId: string | null;
@@ -388,6 +759,8 @@ export async function leagueBoard(opts: {
       day: m.day,
       dayLabel: formatDayRu(m.day),
       mapLabel: LEAGUE_MAP_LABEL,
+      timeLabel: LEAGUE_START_HM,
+      serverLabel: m.serverLabel || "сервер уточняется",
       status: m.status,
       startsAt: m.startsAt.toISOString(),
       home: sideView(m.homeFaction),
@@ -468,7 +841,11 @@ async function leagueAverages(
   const out = new Map<string, { avgKills: number; games: number }>();
   if (!want.size) return out;
   const prev = await prisma.factionLeagueMatch.findMany({
-    where: { status: "settled", id: { not: exceptMatchId }, rosterJson: { not: null } },
+    where: {
+      status: "settled",
+      id: { not: exceptMatchId },
+      NOT: { rosterJson: null },
+    },
     select: { rosterJson: true },
   });
   const sums = new Map<string, { kills: number; games: number }>();
@@ -664,6 +1041,8 @@ export async function leagueMatchDetail(matchId: string) {
     day: m.day,
     dayLabel: formatDayRu(m.day),
     mapLabel: LEAGUE_MAP_LABEL,
+    timeLabel: LEAGUE_START_HM,
+    serverLabel: m.serverLabel || "сервер уточняется",
     status: m.status,
     startsAt: m.startsAt.toISOString(),
     home: sideView(m.homeFaction),
@@ -865,6 +1244,8 @@ export async function leagueBetBoard(opts: {
         day: m.day,
         dayLabel: formatDayRu(m.day),
         mapLabel: LEAGUE_MAP_LABEL,
+        timeLabel: LEAGUE_START_HM,
+        serverLabel: m.serverLabel || "сервер уточняется",
         status: m.status,
         startsAt: m.startsAt.toISOString(),
         betsOpen: m.status !== "settled" && now < m.startsAt.getTime(),

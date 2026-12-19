@@ -38521,6 +38521,14 @@ body:has(.faction-page--nora) .shell {
 }
 .faction-league-roster textarea { width: 100%; min-height: 88px; }
 .faction-league-bets-bal { margin: 0; }
+.faction-league-modal { width: min(760px, 94vw); }
+.faction-league-facts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
 @media (max-width: 720px) {
   .faction-league-balance { grid-template-columns: 1fr; }
 }

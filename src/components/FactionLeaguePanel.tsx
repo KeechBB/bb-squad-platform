@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { DraggableModal } from "@/components/DraggableModal";
 
 type Side = { id: string; name: string; slug: string; color: string };
 
@@ -9,6 +10,8 @@ type MatchRow = {
   day: string;
   dayLabel: string;
   mapLabel: string;
+  timeLabel: string;
+  serverLabel: string;
   status: string;
   home: Side;
   away: Side;
@@ -42,6 +45,8 @@ type Detail = {
   id: string;
   dayLabel: string;
   mapLabel: string;
+  timeLabel: string;
+  serverLabel: string;
   status: string;
   home: Side;
   away: Side;
@@ -89,13 +94,7 @@ function statusRu(status: string): string {
   return "в календаре";
 }
 
-export function FactionLeaguePanel({
-  slug,
-  canManage,
-}: {
-  slug: string;
-  canManage: boolean;
-}) {
+export function FactionLeaguePanel({ slug }: { slug: string; canManage?: boolean }) {
   const [tab, setTab] = useState<"rating" | "calendar">("rating");
   const [board, setBoard] = useState<Board | null>(null);
   const [err, setErr] = useState("");
@@ -104,12 +103,6 @@ export function FactionLeaguePanel({
   const [detail, setDetail] = useState<Detail | null>(null);
   const [detailTab, setDetailTab] = useState<"balance" | "analytics">("balance");
   const [detailErr, setDetailErr] = useState("");
-  const [r1h, setR1h] = useState("");
-  const [r1a, setR1a] = useState("");
-  const [r2h, setR2h] = useState("");
-  const [r2a, setR2a] = useState("");
-  const [rosterText, setRosterText] = useState("");
-  const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -151,91 +144,17 @@ export function FactionLeaguePanel({
         return;
       }
       setDetail(json);
-      setR1h(json.r1Home == null ? "" : String(json.r1Home));
-      setR1a(json.r1Away == null ? "" : String(json.r1Away));
-      setR2h(json.r2Home == null ? "" : String(json.r2Home));
-      setR2a(json.r2Away == null ? "" : String(json.r2Away));
     } catch {
       setDetailErr("Сеть недоступна");
     }
   }
-
-  function parseRoster() {
-    const lines = rosterText
-      .split(/\n/)
-      .map((l) => l.trim())
-      .filter(Boolean);
-    return lines.map((line) => {
-      const p = line.split(/[;,\t]/).map((x) => x.trim());
-      const sideRaw = (p[1] || "").toLowerCase();
-      const side =
-        sideRaw === "away" ||
-        sideRaw === "гости" ||
-        sideRaw === detail?.away.name.toLowerCase()
-          ? "away"
-          : "home";
-      return {
-        nick: p[0] || "",
-        side,
-        kills: Number(p[2] || 0),
-        deaths: Number(p[3] || 0),
-        res: Number(p[4] || 0),
-        hours: p[5] ? Number(p[5]) : null,
-        squad: p[6] || "",
-      };
-    });
-  }
-
-  async function saveResult() {
-    if (!openId || !detail) return;
-    setSaving(true);
-    setDetailErr("");
-    try {
-      const roster = rosterText.trim() ? parseRoster() : undefined;
-      const res = await fetch(`/api/factions/${encodeURIComponent(slug)}/league`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "result",
-          matchId: openId,
-          r1Home: Number(r1h),
-          r1Away: Number(r1a),
-          r2Home: Number(r2h),
-          r2Away: Number(r2a),
-          roster,
-        }),
-      });
-      const json = (await res.json().catch(() => ({}))) as {
-        error?: string;
-        detail?: Detail;
-      };
-      if (!res.ok) {
-        setDetailErr(json.error || "Итог не записан");
-        return;
-      }
-      if (json.detail) setDetail(json.detail);
-      await load();
-    } catch {
-      setDetailErr("Сеть недоступна");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  const canRecordMatch =
-    Boolean(board?.canRecordAny) &&
-    Boolean(detail) &&
-    detail?.status !== "settled" &&
-    (canManage ||
-      detail?.home.id === board?.viewerFactionId ||
-      detail?.away.id === board?.viewerFactionId);
 
   return (
     <div className="faction-league">
       <p className="muted faction-league-lead">
         Пять фракций: Орда, Сброд, Табор, Улей, Стая. Матч каждые 3 дня с 19.12.2026,
-        пауза 24–28 декабря. Старт в 21:00 МСК. На поле выходят все, кто пришёл.
-        Победитель — сумма тикетов за 2 раунда со сменой сторон. Карты FCL 24×24 пока скрыты.
+        пауза 24–28 декабря. Старт в 20:00 МСК, чтобы успеть до тренировки. На поле выходят все, кто пришёл.
+        Победитель — сумма тикетов за 2 раунда со сменой сторон. Карта: FCL мод, 24х24.
       </p>
       <div className="admin-tabs clan-tabs xfer-subtabs" role="tablist">
         <button
@@ -347,14 +266,14 @@ export function FactionLeaguePanel({
                 className="faction-league-card"
                 onClick={() => void openMatch(m.id)}
               >
-                <span className="faction-league-card-day">{m.dayLabel} · 21:00</span>
+                <span className="faction-league-card-day">{m.dayLabel} · {m.timeLabel || "20:00"}</span>
                 <span>
                   <b style={{ color: m.home.color }}>{m.home.name}</b>
                   {" vs "}
                   <b style={{ color: m.away.color }}>{m.away.name}</b>
                 </span>
                 <span className="muted">
-                  карта {m.mapLabel} · {statusRu(m.status)}
+                  {m.serverLabel} · {m.mapLabel} · {statusRu(m.status)}
                   {m.sum ? ` · ${m.sum}` : ""}
                 </span>
               </button>
@@ -362,28 +281,50 @@ export function FactionLeaguePanel({
         </div>
       ) : null}
 
-      {openId ? (
-        <div className="faction-league-detail">
-          <div className="faction-league-detail-head">
-            <strong>
+      <DraggableModal
+        open={Boolean(openId)}
+        onClose={() => setOpenId(null)}
+        panelClassName="faction-league-modal"
+      >
+        <header className="profile-match-modal-head" data-drag-handle>
+          <div>
+            <h2 className="profile-mail-modal-title">
               {detail
-                ? `${detail.dayLabel} · ${detail.home.name} vs ${detail.away.name}`
-                : "Матч"}
-            </strong>
-            <button type="button" className="btn" onClick={() => setOpenId(null)}>
-              Закрыть
-            </button>
+                ? `${detail.home.name} vs ${detail.away.name}`
+                : "Матч лиги"}
+            </h2>
+            <p className="muted">
+              {detail
+                ? `${detail.dayLabel} · ${detail.timeLabel} МСК`
+                : "Разбор матча"}
+            </p>
           </div>
+          <button
+            type="button"
+            className="profile-match-modal-close"
+            onClick={() => setOpenId(null)}
+          >
+            ×
+          </button>
+        </header>
+        <div className="profile-match-modal-body faction-league-detail">
           {detailErr ? <p className="error">{detailErr}</p> : null}
           {!detail && !detailErr ? <p className="muted">Открываю разбор…</p> : null}
           {detail ? (
             <>
-              <p className="muted">
-                Карта {detail.mapLabel}
-                {detail.sum
-                  ? ` · сумма тикетов ${detail.sum.home}:${detail.sum.away}`
-                  : " · тикеты ещё не внесены"}
-              </p>
+              <ul className="faction-league-facts">
+                <li>Сервер: <b>{detail.serverLabel}</b></li>
+                <li>Карта: <b>{detail.mapLabel}</b></li>
+                <li>Время: <b>{detail.timeLabel} МСК</b></li>
+                <li>
+                  Тикеты:{" "}
+                  <b>
+                    {detail.sum
+                      ? `${detail.sum.home}:${detail.sum.away}`
+                      : "запишутся сами после полной игры"}
+                  </b>
+                </li>
+              </ul>
               <div className="admin-tabs clan-tabs xfer-subtabs" role="tablist">
                 <button
                   type="button"
@@ -482,48 +423,10 @@ export function FactionLeaguePanel({
                 </div>
               )}
 
-              {canRecordMatch ? (
-                <div className="faction-league-result">
-                  <h4>Итог двух раундов</h4>
-                  <p className="muted">
-                    Тикеты хозяев : гостей. Победитель по сумме. Равная сумма матч не закрывает.
-                  </p>
-                  <div className="faction-league-tickets">
-                    <label>
-                      R1
-                      <input value={r1h} onChange={(e) => setR1h(e.target.value)} />
-                      :
-                      <input value={r1a} onChange={(e) => setR1a(e.target.value)} />
-                    </label>
-                    <label>
-                      R2
-                      <input value={r2h} onChange={(e) => setR2h(e.target.value)} />
-                      :
-                      <input value={r2a} onChange={(e) => setR2a(e.target.value)} />
-                    </label>
-                  </div>
-                  <label className="faction-league-roster">
-                    Состав, по строке: ник; home или away; киллы; смерти; ресы; часы; отряд
-                    <textarea
-                      value={rosterText}
-                      onChange={(e) => setRosterText(e.target.value)}
-                      rows={4}
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    className="btn primary"
-                    disabled={saving}
-                    onClick={() => void saveResult()}
-                  >
-                    {saving ? "Записываю…" : "Записать итог"}
-                  </button>
-                </div>
-              ) : null}
             </>
           ) : null}
         </div>
-      ) : null}
+      </DraggableModal>
     </div>
   );
 }
