@@ -5,6 +5,7 @@ import { BdAmount } from "@/components/BdMark";
 import { DraggableModal } from "@/components/DraggableModal";
 import { useFitTablePage } from "@/lib/useFitTablePage";
 import { FactionTransfers } from "@/components/FactionTransfers";
+import { FactionPlayerValuesPanel } from "@/components/FactionPlayerValuesPanel";
 
 type HrMember = {
   userId: string;
@@ -87,7 +88,7 @@ type HrPayload = {
   error?: string;
 };
 
-type HrTab = "contracts" | "salaries" | "history" | "players";
+type HrTab = "contracts" | "salaries" | "history" | "players" | "values";
 type SalarySortKey = "nick" | "faction" | "seat" | "pct";
 type SortDir = "asc" | "desc";
 
@@ -413,9 +414,18 @@ export function FactionHrPanel({
         >
           Заработок игроков
         </button>
+        <button
+          type="button"
+          className={`admin-tab${tab === "values" ? " active" : ""}`}
+          onClick={() => setTab("values")}
+        >
+          Стоимость игроков
+        </button>
       </div>
 
       {err ? <p className="xfer-err">{err}</p> : null}
+
+      {tab === "values" ? <FactionPlayerValuesPanel slug={slug} /> : null}
 
       {tab === "contracts" ? (
         <div className="xfer-tab-body xfer-tables">

@@ -142,6 +142,7 @@ model User {
   factionInvitesSent         FactionInvite[] @relation("FactionInviter")
   factionRaceSriBans         FactionRaceSriBan[]
   factionNightBets           FactionNightBet[]
+  factionLeagueBets          FactionLeagueBet[]
   factionContracts           FactionPlayerContract[] @relation("ContractPlayer")
   factionContractsSigned     FactionPlayerContract[] @relation("ContractSigner")
   factionSalarySettings      FactionPlayerSalary[]
@@ -732,6 +733,10 @@ model Faction {
   raceSriBans FactionRaceSriBan[]
   nightBetsFrom FactionNightBet[] @relation("NightBetFrom")
   nightBetsPick FactionNightBet[] @relation("NightBetPick")
+  leagueHome    FactionLeagueMatch[] @relation("LeagueHome")
+  leagueAway    FactionLeagueMatch[] @relation("LeagueAway")
+  leagueBetsFrom FactionLeagueBet[] @relation("LeagueBetFrom")
+  leagueBetsPick FactionLeagueBet[] @relation("LeagueBetPick")
   playerContracts FactionPlayerContract[]
   playerSalaries  FactionPlayerSalary[]
   salaryPayouts   FactionSalaryPayout[]
@@ -841,6 +846,63 @@ model FactionNightBet {
   @@index([pickFactionId])
   @@index([fromFactionId])
   @@index([placedByUserId, windowId])
+}
+
+/// Матч лиги фракций FCL 24×24. Название карты в UI скрыто.
+model FactionLeagueMatch {
+  id               String   @id @default(cuid())
+  /// Календарный день матча, YMD МСК. Один матч в день лиги.
+  day              String   @unique
+  homeFactionId    String
+  homeFaction      Faction  @relation("LeagueHome", fields: [homeFactionId], references: [id], onDelete: Cascade)
+  awayFactionId    String
+  awayFaction      Faction  @relation("LeagueAway", fields: [awayFactionId], references: [id], onDelete: Cascade)
+  /// Внутренний ключ карты. Наружу не отдаём, пока названия скрыты.
+  mapKey           String
+  /// scheduled | tied | settled
+  status           String   @default("scheduled")
+  startsAt         DateTime
+  r1Home           Int?
+  r1Away           Int?
+  r2Home           Int?
+  r2Away           Int?
+  winnerFactionId  String?
+  /// Состав и стата для вкладок Баланс / Аналитика. JSON.
+  rosterJson       String?
+  settledAt        DateTime?
+  settledByUserId  String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  bets FactionLeagueBet[]
+
+  @@index([startsAt])
+  @@index([status])
+}
+
+/// Ставка на победителя матча лиги: личный B$ или казна главы/зама.
+model FactionLeagueBet {
+  id             String   @id @default(cuid())
+  matchId        String
+  match          FactionLeagueMatch @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  fromFactionId  String?
+  fromFaction    Faction? @relation("LeagueBetFrom", fields: [fromFactionId], references: [id], onDelete: Cascade)
+  pickFactionId  String
+  pickFaction    Faction  @relation("LeagueBetPick", fields: [pickFactionId], references: [id], onDelete: Cascade)
+  amount         Int
+  placedByUserId String
+  placedBy       User     @relation(fields: [placedByUserId], references: [id], onDelete: Cascade)
+  isPersonal     Boolean  @default(false)
+  /// pending | won | lost | refunded
+  status         String   @default("pending")
+  payout         Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([matchId])
+  @@index([pickFactionId])
+  @@index([fromFactionId])
+  @@index([placedByUserId, matchId])
 }
 
 /// Движения казны фракции (гринд / сделки / правка Keech).

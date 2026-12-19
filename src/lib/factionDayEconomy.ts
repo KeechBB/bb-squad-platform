@@ -62,7 +62,12 @@ export type FactionDayEconomy = {
   minusItems: FactionDayItem[];
 };
 
-const BET_PLUS_KINDS = new Set(["night_bet_win", "night_bet_refund"]);
+const BET_PLUS_KINDS = new Set([
+  "night_bet_win",
+  "night_bet_refund",
+  "league_bet_win",
+  "league_bet_refund",
+]);
 
 export function ledgerKindLabelRu(kind: string): string {
   if (kind === "grind") return "Гринд TR";
@@ -75,6 +80,9 @@ export function ledgerKindLabelRu(kind: string): string {
   if (kind === "night_bet") return "Ставка на ночь";
   if (kind === "night_bet_win") return "Выигрыш ночной ставки";
   if (kind === "night_bet_refund") return "Возврат ночной ставки";
+  if (kind === "league_bet") return "Ставка на матч лиги";
+  if (kind === "league_bet_win") return "Выигрыш ставки на матч лиги";
+  if (kind === "league_bet_refund") return "Возврат ставки на матч лиги";
   if (kind === "auction_bid") return "Ставка на аукционе";
   if (kind === "auction_refund") return "Возврат ставки аукциона";
   if (kind === "auction_sale") return "Продажа с аукциона";

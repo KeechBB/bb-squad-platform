@@ -38430,3 +38430,97 @@ body:has(.faction-page--nora) .shell {
 @media (prefers-reduced-motion: reduce) {
   .home-hub-flake { animation: none; opacity: 0.35; top: 8%; }
 }
+
+.faction-league,
+.faction-league-bets,
+.faction-bets-hub {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.faction-league-lead { margin: 0; }
+.faction-league-row { cursor: pointer; }
+.faction-league-cal {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+}
+.faction-league-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.55);
+  color: inherit;
+  cursor: pointer;
+}
+.faction-league-card.is-on {
+  border-color: rgba(52, 211, 153, 0.7);
+}
+.faction-league-card-day {
+  font-size: 0.82rem;
+  color: #94a3b8;
+}
+.faction-league-detail {
+  margin-top: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(2, 6, 23, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.faction-league-detail-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+}
+.faction-league-balance {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.faction-league-balance-side h4 { margin: 0 0 6px; }
+.faction-league-balance-side ul { margin: 0; padding-left: 18px; }
+.faction-league-result {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(148, 163, 184, 0.2);
+}
+.faction-league-tickets,
+.faction-league-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.faction-league-tickets input,
+.faction-league-pick input,
+.faction-league-roster textarea {
+  width: 72px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.8);
+  color: inherit;
+}
+.faction-league-pick input { width: 140px; }
+.faction-league-roster {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.faction-league-roster textarea { width: 100%; min-height: 88px; }
+.faction-league-bets-bal { margin: 0; }
+@media (max-width: 720px) {
+  .faction-league-balance { grid-template-columns: 1fr; }
+}

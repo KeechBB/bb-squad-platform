@@ -5,13 +5,11 @@ import Link from "next/link";
 import type { FactionView } from "@/lib/factions";
 import { factionMgmtBgUrl } from "@/lib/factionMgmtBg";
 import { CanvasScaleStage } from "@/components/CanvasScaleStage";
-import {
-  FactionNightBetsBoard,
-  FactionRaceBoard,
-} from "@/components/FactionBoards";
+import { FactionRaceBoard } from "@/components/FactionBoards";
+import { FactionBetsHub } from "@/components/FactionBetsHub";
+import { FactionLeaguePanel } from "@/components/FactionLeaguePanel";
 import { FactionTransfers } from "@/components/FactionTransfers";
 import { FactionHrPanel } from "@/components/FactionHrPanel";
-import { FactionPlayerValuesPanel } from "@/components/FactionPlayerValuesPanel";
 import { FactionAuctionPanel } from "@/components/FactionAuctionPanel";
 import { FactionSeasonsPanel } from "@/components/FactionSeasonsPanel";
 import { FactionFaqPanel } from "@/components/FactionFaqPanel";
@@ -36,10 +34,10 @@ type MgmtPanel =
   | "transfers"
   | "economy"
   | "hr"
-  | "values"
   | "auction"
   | "seasons"
   | "balances"
+  | "league"
   | "faq"
   | "online"
   | "seed"
@@ -58,10 +56,10 @@ const NAV_BUTTONS: NavBtn[] = [
   { id: 3, label: "Трансферы", panel: "transfers", ready: true },
   { id: 4, label: "Экономика фракции", panel: "economy", ready: true },
   { id: 5, label: "Контракты и зарплаты", panel: "hr", ready: true },
-  { id: 6, label: "Стоимость игроков", panel: "values", ready: true },
+  { id: 6, label: "Балансы", panel: "balances", ready: true },
   { id: 7, label: "Аукцион", panel: "auction", ready: true },
   { id: 8, label: "Сезоны", panel: "seasons", ready: true },
-  { id: 9, label: "Балансы", panel: "balances", ready: true },
+  { id: 9, label: "Лига фракций", panel: "league", ready: true },
   { id: 10, label: "FAQ", panel: "faq", ready: true },
   { id: 11, label: "Онлайн", panel: "online", ready: true },
   { id: 12, label: "SEED рейтинг", panel: "seed", ready: true },
@@ -327,7 +325,7 @@ export function FactionManagementClient({
                   <FactionRaceBoard slug={view.slug} loadKey={raceKey} />
                 ) : null}
                 {panel === "nightbets" ? (
-                  <FactionNightBetsBoard slug={view.slug} loadKey={nightBetsKey} />
+                  <FactionBetsHub slug={view.slug} loadKey={nightBetsKey} />
                 ) : null}
                 {panel === "transfers" ? (
                   <FactionTransfers
@@ -349,9 +347,6 @@ export function FactionManagementClient({
                     canManage={view.canManage || view.keech}
                   />
                 ) : null}
-                {panel === "values" ? (
-                  <FactionPlayerValuesPanel slug={view.slug} />
-                ) : null}
                 {panel === "auction" ? (
                   <FactionAuctionPanel
                     slug={view.slug}
@@ -366,6 +361,12 @@ export function FactionManagementClient({
                 ) : null}
                 {panel === "balances" ? (
                   <FactionBalancesPanel slug={view.slug} />
+                ) : null}
+                {panel === "league" ? (
+                  <FactionLeaguePanel
+                    slug={view.slug}
+                    canManage={view.canManage || view.keech}
+                  />
                 ) : null}
                 {panel === "faq" ? <FactionFaqPanel /> : null}
                 {panel === "online" ? (
