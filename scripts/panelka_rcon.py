@@ -5562,7 +5562,7 @@ def mods_list(key: str) -> dict:
                 "title": steam.get("title") or row.get("title") or mid,
                 "localUpdated": local_updated,
                 "steamUpdated": steam_updated,
-                "needsUpdate": bool(steam_updated and local_updated and steam_updated > local_updated + 26 * 3600),
+                "needsUpdate": bool(steam_updated and local_updated and steam_updated > local_updated),
                 "versionKnown": bool(steam_updated and local_updated),
                 "inLoadOrder": bool(row.get("inLoadOrder")),
             }
