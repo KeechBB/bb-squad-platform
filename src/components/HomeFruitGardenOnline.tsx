@@ -145,9 +145,7 @@ export function HomeFruitGardenOnline({
           matchState: data.matchState ? String(data.matchState) : null,
           live: Boolean(data.live),
           error: data.error ? String(data.error) : null,
-          roster: Array.isArray(data.roster)
-            ? data.roster.map((n) => String(n || "").trim()).filter(Boolean)
-            : [],
+          roster: [],
         });
       } catch {
         if (!alive) return;
@@ -253,14 +251,6 @@ export function HomeFruitGardenOnline({
           </div>
         </div>
       </div>
-
-      {status.roster.length ? (
-        <ul className="home-fruit-roster" aria-label="Кто на сервере">
-          {status.roster.map((name, i) => (
-            <li key={`${name}-${i}`}>{name}</li>
-          ))}
-        </ul>
-      ) : null}
 
       <div className="home-fruit-online-legend" aria-hidden="true">
         <span className="is-fill">занято</span>

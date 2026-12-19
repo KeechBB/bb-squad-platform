@@ -26472,21 +26472,6 @@ body:has(.home-page.is-hub),
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
 }
-.home-fruit-roster {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  margin: 8px 0 0;
-  padding: 0;
-  list-style: none;
-  max-height: 92px;
-  overflow: auto;
-}
-.home-fruit-roster li {
-  font-size: 0.72rem;
-  line-height: 1.2;
-  color: rgba(226, 232, 240, 0.88);
-}
 .home-fruit-online-legend {
   display: flex;
   gap: 12px;
