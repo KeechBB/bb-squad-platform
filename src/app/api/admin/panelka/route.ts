@@ -794,8 +794,8 @@ export async function POST(req: Request) {
         byNick,
         bySteamId,
       }).catch(() => null);
-      // AdminBan часто пишет только EOS или ничего — гарантируем Steam-строку в Bans.cfg.
-      await runPanelka(["ban-ensure", steamId], 30000, {
+      // Игрок уже снят киком. Допись Steam в Bans.cfg не держит ответ модеру.
+      void runPanelka(["ban-ensure", steamId], 30000, {
         until: forever
           ? "forever"
           : endsAt

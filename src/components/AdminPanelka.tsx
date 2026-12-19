@@ -2365,6 +2365,7 @@ export function PlayerModModal({
   const [loading, setLoading] = useState(true);
   const [historyLoading, setHistoryLoading] = useState(true);
   const [pending, setPending] = useState<ModAction>(null);
+  const [acting, setActing] = useState(false);
   const [confirmKick, setConfirmKick] = useState(false);
   const [reason, setReason] = useState("");
   const [banUnit, setBanUnit] = useState<BanUnit>("d");
@@ -2665,7 +2666,17 @@ export function PlayerModModal({
     profile?.steamUrl || `https://steamcommunity.com/profiles/${player.steamId}`;
 
   async function runPending() {
-    if (!pending || busy) return;
+    if (!pending || busy || acting) return;
+    setActing(true);
+    try {
+      await runPendingBody();
+    } finally {
+      setActing(false);
+    }
+  }
+
+  async function runPendingBody() {
+    if (!pending) return;
     if (pending === "team" || pending === "unsquad") {
       const ok = await onAction(pending, {});
       if (ok) {
@@ -2737,7 +2748,12 @@ export function PlayerModModal({
     }
   }
 
+  const locked = busy || acting;
+
   function primaryLabel(): string {
+    if (locked && pending === "kick" && confirmKick) return "Кикаю…";
+    if (locked && pending === "ban") return "Баню…";
+    if (locked && pending === "warn") return "Отправляю…";
     if (pending === "camera") return "Да, выдать камеру";
     if (pending === "kick") return confirmKick ? "Да, кикнуть" : "Кикнуть";
     if (pending === "ban") return "Забанить";
@@ -3243,6 +3259,12 @@ export function PlayerModModal({
                 <b className="panelka-mod-reason-preview">{reason.trim()}</b>
               </p>
             ) : null}
+            {locked && pending === "kick" && confirmKick ? (
+              <p className="panelka-mod-wait" role="status">Кикаю игрока, жду ответ сервера…</p>
+            ) : null}
+            {locked && pending === "ban" ? (
+              <p className="panelka-mod-wait" role="status">Баню и сразу снимаю с сервера…</p>
+            ) : null}
             {(pending === "kick" && !confirmKick) || pending === "ban" ? (
               <>
                 <p>Укажи причину{pending === "ban" ? " и срок" : ""}:</p>
@@ -3316,7 +3338,7 @@ export function PlayerModModal({
               <button
                 type="button"
                 disabled={
-                  busy ||
+                  locked ||
                   (pending === "warn" && !warnText.trim()) ||
                   ((pending === "kick" || pending === "ban") && reason.trim().length < 2) ||
                   (pending === "ban" && !banDuration) ||
@@ -3331,7 +3353,7 @@ export function PlayerModModal({
               </button>
               <button
                 type="button"
-                disabled={busy}
+                disabled={locked}
                 onClick={() => {
                   if (pending === "kick" && confirmKick) {
                     setConfirmKick(false);

@@ -118,6 +118,23 @@ type RosterTeam = {
 };
 type ChatLine = { clock: string; date?: string; channel: string; name: string; steamId?: string; text: string };
 type LeaveRow = { at: string; steamId: string; nick: string };
+
+function leaveAgoLabel(at: string, nowMs: number): string {
+  const stamp = at.includes("T") ? at : `${at.replace(" ", "T")}+03:00`;
+  const ts = Date.parse(stamp);
+  if (!Number.isFinite(ts)) return at;
+  const mins = Math.max(0, Math.floor((nowMs - ts) / 60000));
+  if (mins < 1) return "только что";
+  const n10 = mins % 10;
+  const n100 = mins % 100;
+  const word =
+    n10 === 1 && n100 !== 11
+      ? "минуту"
+      : n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14)
+        ? "минуты"
+        : "минут";
+  return `${mins} ${word} назад`;
+}
 type ServerMod = {
   id: string;
   title: string;
@@ -537,6 +554,7 @@ export function AdminPanelkaNavy({
   const [teams, setTeams] = useState<RosterTeam[]>([]);
   const [chat, setChat] = useState<ChatLine[]>([]);
   const [leaves, setLeaves] = useState<LeaveRow[]>([]);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [audit, setAudit] = useState<StaffRow[]>([]);
   const [mods, setMods] = useState<ServerMod[]>([]);
   const [layers, setLayers] = useState<Record<string, string[]> | null>(null);
@@ -661,6 +679,7 @@ export function AdminPanelkaNavy({
     const t = window.setInterval(() => {
       void loadRoster(selected, false);
       void loadChat(selected);
+      void loadLeaves(selected);
     }, 12000);
     return () => window.clearInterval(t);
   }, [selected, loadRoster, loadChat, loadLeaves, loadMods]);
@@ -668,6 +687,13 @@ export function AdminPanelkaNavy({
   useEffect(() => {
     if (tab === "audit" || tab === "registry") void loadAudit();
   }, [tab, loadAudit]);
+
+  useEffect(() => {
+    if (tab !== "departures") return;
+    setNowMs(Date.now());
+    const t = window.setInterval(() => setNowMs(Date.now()), 15000);
+    return () => window.clearInterval(t);
+  }, [tab]);
 
   useEffect(() => {
     if (!visibleModes.includes(mode)) setMode("SQ");
@@ -1417,11 +1443,11 @@ export function AdminPanelkaNavy({
             <h2>Недавно вышли · {selected}</h2>
             <div className="pn-table-wrap">
               <table className="pn-table">
-                <thead><tr><th>Время</th><th>Ник</th><th>Steam</th></tr></thead>
+                <thead><tr><th>Вышел</th><th>Ник</th><th>Steam</th></tr></thead>
                 <tbody>
                   {leaves.map((row) => (
                     <tr key={`${row.at}-${row.steamId}`}>
-                      <td>{row.at}</td>
+                      <td>{leaveAgoLabel(row.at, nowMs)}</td>
                       <td>
                         <button type="button" className="pn-btn" onClick={() => openBySteam(row.steamId, row.nick)}>{row.nick}</button>
                       </td>
@@ -1541,16 +1567,33 @@ export function AdminPanelkaNavy({
           busy={Boolean(busy)}
           trainCameraOnly={trainingOnly}
           onClose={() => setPlayer(null)}
-          onAction={async (action, payload) =>
-            send(action, {
+          onAction={async (action, payload) => {
+            const ok = await send(action, {
               steamId: player.steamId,
               targetName: player.name,
               ...(payload.reason ? { reason: payload.reason } : {}),
               ...(payload.duration ? { duration: payload.duration } : {}),
               ...(payload.message ? { message: payload.message } : {}),
               ...(payload.scope ? { scope: payload.scope } : {}),
-            })
-          }
+            });
+            if (ok && (action === "kick" || action === "ban")) {
+              const sid = player.steamId;
+              setTeams((prev) =>
+                prev.map((team) => {
+                  const squads = team.squads.map((squad) => {
+                    const players = squad.players.filter((p) => p.steamId !== sid);
+                    return { ...squad, players, size: players.length };
+                  });
+                  const loose = team.loose.filter((p) => p.steamId !== sid);
+                  const count =
+                    squads.reduce((n, squad) => n + squad.players.length, 0) + loose.length;
+                  return { ...team, squads, loose, count };
+                })
+              );
+              setPlayer(null);
+            }
+            return ok;
+          }}
         />
       ) : null}
     </div>

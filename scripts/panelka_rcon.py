@@ -5116,8 +5116,75 @@ def command(key: str, action: str, layer: str, steam_id: str) -> dict:
         reply = (data.get("text") or "").strip()
         via = "legacy"
         action_log = None  # already logged by REMOTE
+    # AdminBan often writes cfg / returns ok but does NOT drop the live
+    # session: Squad matches the connected player by EOS, while the panel
+    # bans Steam. Kick Steam first, then EOS + slot. Do this before the
+    # staff log: the log SSH used to sit between ban and kick for 10–15s.
+    if action == "ban" and steam_id:
+        kick_why = f"[{by_nick}] {reason}" if reason else f"[{by_nick}] ban"
+        kick_ids = [steam_id]
+
+        def _kick_one(kid: str) -> str:
+            kick_cmd = f"AdminKick {kid} {kick_why}"
+            try:
+                kick_data = agent_request(
+                    "POST",
+                    "/cmd",
+                    {"key": key, "command": kick_cmd},
+                    timeout=12,
+                )
+                if kick_data.get("ok") is False:
+                    raise RuntimeError(kick_data.get("error") or "kick fail")
+                return (kick_data.get("text") or "").strip()
+            except Exception:
+                try:
+                    kick_data = ssh_job(
+                        {"op": "cmd", "key": key, "command": kick_cmd}, timeout=12
+                    )
+                    return (kick_data.get("text") or "").strip()
+                except Exception:
+                    return ""
+
+        kick_bits = []
+        first_kick = _kick_one(steam_id)
+        if first_kick:
+            kick_bits.append(first_kick)
+        try:
+            lp = agent_request(
+                "POST",
+                "/cmd",
+                {"key": key, "command": "ListPlayers"},
+                timeout=8,
+            )
+            live_text = (lp.get("text") or "") if isinstance(lp, dict) else ""
+            if not live_text:
+                raise RuntimeError("empty ListPlayers")
+        except Exception:
+            live_text = ""
+        for row in parse_player_rows(live_text):
+            if str(row.get("steamId") or "") != steam_id:
+                continue
+            eos = str(row.get("eosId") or "").strip()
+            slot = str(row.get("id") or "").strip()
+            if eos and eos not in kick_ids:
+                kick_ids.append(eos)
+            if slot and slot not in kick_ids:
+                kick_ids.append(slot)
+            break
+        for kid in kick_ids:
+            if kid == steam_id:
+                continue
+            kick_reply = _kick_one(kid)
+            if kick_reply:
+                kick_bits.append(kick_reply)
+        if kick_bits:
+            reply = ((reply or "") + " | kick: " + " ; ".join(kick_bits)).strip(" |")
+        elif reply:
+            reply = reply + " | kick sent"
+        else:
+            reply = "бан + кик ушли на сервер"
     if action_log and via == "agent":
-        # Best-effort staff log via legacy append on game host
+        # Пишем журнал после кика, чтобы бан не ждал SSH до снятия игрока.
         try:
             ssh_job(
                 {
@@ -5135,71 +5202,10 @@ def command(key: str, action: str, layer: str, steam_id: str) -> dict:
                         "clock": now.strftime("%H:%M:%S"),
                     },
                 },
-                timeout=15,
+                timeout=8,
             )
         except Exception:
             pass
-    # AdminBan often writes cfg / returns ok but does NOT drop the live
-    # session: Squad matches the connected player by EOS, while the panel
-    # bans Steam. Kick Steam + EOS + slot from ListPlayers.
-    if action == "ban" and steam_id:
-        kick_why = f"[{by_nick}] {reason}" if reason else f"[{by_nick}] ban"
-        kick_ids = [steam_id]
-        try:
-            lp = agent_request(
-                "POST",
-                "/cmd",
-                {"key": key, "command": "ListPlayers"},
-                timeout=18,
-            )
-            live_text = (lp.get("text") or "") if isinstance(lp, dict) else ""
-            if not live_text:
-                raise RuntimeError("empty ListPlayers")
-        except Exception:
-            try:
-                live_text = (ssh_job({"op": "cmd", "key": key, "command": "ListPlayers"}, timeout=20).get("text") or "")
-            except Exception:
-                live_text = ""
-        for row in parse_player_rows(live_text):
-            if str(row.get("steamId") or "") != steam_id:
-                continue
-            eos = str(row.get("eosId") or "").strip()
-            slot = str(row.get("id") or "").strip()
-            if eos and eos not in kick_ids:
-                kick_ids.append(eos)
-            if slot and slot not in kick_ids:
-                kick_ids.append(slot)
-            break
-        kick_bits = []
-        for kid in kick_ids:
-            kick_cmd = f"AdminKick {kid} {kick_why}"
-            kick_reply = ""
-            try:
-                kick_data = agent_request(
-                    "POST",
-                    "/cmd",
-                    {"key": key, "command": kick_cmd},
-                    timeout=18,
-                )
-                if kick_data.get("ok") is False:
-                    raise RuntimeError(kick_data.get("error") or "kick fail")
-                kick_reply = (kick_data.get("text") or "").strip()
-            except Exception:
-                try:
-                    kick_data = ssh_job(
-                        {"op": "cmd", "key": key, "command": kick_cmd}, timeout=20
-                    )
-                    kick_reply = (kick_data.get("text") or "").strip()
-                except Exception:
-                    kick_reply = ""
-            if kick_reply:
-                kick_bits.append(kick_reply)
-        if kick_bits:
-            reply = ((reply or "") + " | kick: " + " ; ".join(kick_bits)).strip(" |")
-        elif reply:
-            reply = reply + " | kick sent"
-        else:
-            reply = "бан + кик ушли на сервер"
     # Смена карты: пустой RCON-reply ≠ «уже сменилось». Дожидаемся ShowCurrentMap.
     if action == "change-now" and layer:
         shown = ""

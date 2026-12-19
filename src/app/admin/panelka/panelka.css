@@ -2110,6 +2110,11 @@ a.panelka-leaves-sid:hover {
   text-align: right;
 }
 
+.panelka-mod-wait {
+  margin: 8px 0 0;
+  color: #f0d48a;
+  font-weight: 700;
+}
 .panelka-mod-reason-preview {
   display: inline;
   white-space: pre-wrap;
