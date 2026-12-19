@@ -5407,6 +5407,20 @@ def parse_mod_id(raw: str) -> str:
 
 def _workshop_page_details(mid: str) -> dict:
     """Hidden Workshop items answer the API with result 9. The public page still has the date."""
+    cache_path = Path("/tmp/bb-workshop-page.json")
+    cached: dict = {}
+    try:
+        cached = json.loads(cache_path.read_text(encoding="utf-8"))
+    except Exception:
+        cached = {}
+    hit = cached.get(mid) if isinstance(cached, dict) else None
+    if isinstance(hit, dict) and time.time() - float(hit.get("at") or 0) < 1800 and hit.get("timeUpdated"):
+        return {
+            "title": str(hit.get("title") or mid),
+            "timeUpdated": int(hit.get("timeUpdated") or 0),
+            "timeCreated": int(hit.get("timeCreated") or 0),
+            "banned": 0,
+        }
     try:
         from urllib.request import Request, urlopen
     except ImportError:
@@ -5415,10 +5429,18 @@ def _workshop_page_details(mid: str) -> dict:
         f"https://steamcommunity.com/sharedfiles/filedetails/?id={mid}",
         headers={"User-Agent": "Mozilla/5.0"},
     )
-    try:
-        with urlopen(req, timeout=20) as resp:
-            html = resp.read().decode("utf-8", "replace")
-    except Exception:
+    html = ""
+    for attempt in range(2):
+        try:
+            with urlopen(req, timeout=20) as resp:
+                html = resp.read().decode("utf-8", "replace")
+            break
+        except Exception:
+            if attempt == 0:
+                time.sleep(2)
+                continue
+            return {}
+    if not html:
         return {}
     title = ""
     title_match = re.search(r'class="workshopItemTitle"[^>]*>([^<]+)', html)
@@ -5429,12 +5451,19 @@ def _workshop_page_details(mid: str) -> dict:
     created = _parse_workshop_stamp(stamps[-2]) if len(stamps) >= 2 else 0
     if not title and not updated:
         return {}
-    return {
+    row = {
         "title": title or mid,
         "timeUpdated": updated,
         "timeCreated": created,
         "banned": 0,
     }
+    if updated:
+        cached[mid] = {**row, "at": time.time()}
+        try:
+            cache_path.write_text(json.dumps(cached), encoding="utf-8")
+        except Exception:
+            pass
+    return row
 
 
 def _parse_workshop_stamp(raw: str) -> int:
