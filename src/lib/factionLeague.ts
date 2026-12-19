@@ -132,15 +132,8 @@ function pickMatch(
     if (da !== db) return da - db;
     return hash32(`${day}:${a.id}`) - hash32(`${day}:${b.id}`);
   });
-  const fewest = played.get(ranked[0]!.id) || 0;
-  const byePool = ranked.filter((f) => (played.get(f.id) || 0) === fewest);
-  const bye = byePool[hash32(`${day}:bye`) % byePool.length]!;
-  const rest = factions
-    .filter((f) => f.id !== bye.id)
-    .sort((a, b) => hash32(`${day}:pair:${a.id}`) - hash32(`${day}:pair:${b.id}`));
-  if (rest.length < 2) return null;
-  let home = rest[0]!;
-  let away = rest[1]!;
+  let home = ranked[0]!;
+  let away = ranked[1]!;
   if (hash32(`${day}:side`) % 2 === 1) {
     const tmp = home;
     home = away;
