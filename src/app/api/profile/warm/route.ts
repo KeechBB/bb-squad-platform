@@ -1,15 +1,11 @@
 import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
 import { readSnapshot } from "@/lib/diskSnapshot";
 import { markProfileViewStale } from "@/lib/profileViewQueue";
-import { rebuildProfileViewFile } from "@/lib/profileViewSnapshot";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-const rebuilding = new Set<string>();
 
 function fileFor(nick: string): string {
   const key = nick
@@ -22,7 +18,7 @@ function fileFor(nick: string): string {
 
 /**
  * POST /api/profile/warm?nick=
- * Очередь на cron + если снимка нет — фоновый rebuild одного ника (без ожидания).
+ * Только очередь. Пересчёт файла делает фоновый процесс, не воркер сайта.
  */
 export async function POST(req: Request) {
   const session = await getServerSession(authOptions);
@@ -45,36 +41,6 @@ export async function POST(req: Request) {
   }
 
   await markProfileViewStale(nick);
-
-  const rel = fileFor(nick);
-  const hit = await readSnapshot(rel);
-  if (hit) {
-    return NextResponse.json({ ok: true, cached: true });
-  }
-
-  const key = nick.toLowerCase();
-  if (rebuilding.has(key)) {
-    return NextResponse.json({ ok: true, pending: true });
-  }
-  rebuilding.add(key);
-
-  void (async () => {
-    try {
-      const user = await prisma.user.findFirst({
-        where: {
-          nick: { equals: nick, mode: "insensitive" },
-          profileComplete: true,
-        },
-        select: { id: true, nick: true },
-      });
-      if (!user?.nick) return;
-      await rebuildProfileViewFile(user.id, user.nick);
-    } catch (e) {
-      console.warn("[profile/warm] rebuild failed", nick, e);
-    } finally {
-      rebuilding.delete(key);
-    }
-  })();
-
-  return NextResponse.json({ ok: true, started: true });
+  const hit = await readSnapshot(fileFor(nick));
+  return NextResponse.json({ ok: true, cached: Boolean(hit), queued: true });
 }

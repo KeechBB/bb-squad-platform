@@ -204,30 +204,7 @@ export function ProfileClientHydrate({
       setLoading(true);
     }
 
-    // Сначала лёгкая голова (RP/combat), потом полный снимок.
-    if (!peek?.publicSummary && !peek?.trainPwr && nick) {
-      void fetch(
-        `/api/profile/view-data?part=head&nick=${encodeURIComponent(nick)}`,
-        { credentials: "same-origin" }
-      )
-        .then(async (res) => (res.ok ? res.json() : null))
-        .then((head) => {
-          if (cancelled || !head) return;
-          applyBundle(head as ProfileViewBundle, {
-            setTrainPwr,
-            setPublicSummary,
-            setTraining,
-            setPublicAtt,
-            setCwAtt,
-            setStats,
-            setHistories,
-          });
-          setLoading(false);
-        })
-        .catch(() => null);
-    }
-
-    // Disk SSR paints first; always soft-refresh live attendance/RP in background.
+    // Готовый файл уже на экране. Повторное чтение только подтягивает свежий снимок.
     void loadProfileView(nick, { force: Boolean(initial) }).then((data) => {
       if (cancelled) return;
       if (!data) {

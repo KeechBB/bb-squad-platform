@@ -5,8 +5,8 @@ import { readStoredProfileView } from "@/lib/profileViewSnapshot";
 import { buildProfileShell, type ProfileShellUser } from "@/lib/profileShell";
 
 /**
- * Первый кадр: shell + снимок с диска (без live-enrich).
- * Посещаемость/RP догоняет клиент через /api/profile/view-data.
+ * Первый кадр: shell + готовый файл профиля.
+ * Клиент повторно читает тот же файл, без пересчёта статы на клике.
  */
 export const dynamic = "force-dynamic";
 

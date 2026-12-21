@@ -1280,20 +1280,27 @@ def _invalidate_train_profile_lines(nicks: list[str]) -> int:
     except Exception as e:
         print(f"profile invalidate fail: {e}", flush=True)
         return 0
-    # file snapshot cache (best-effort)
-    for root in (
-        HERE.parent / "data" / "cache" / "profiles" / "lines",
-        Path("/var/www/bb-squad-platform/data/cache/profiles/lines"),
-    ):
-        if not root.is_dir():
-            continue
-        for key in keys:
-            p = root / f"{key}.json"
-            try:
-                if p.is_file():
-                    p.unlink()
-            except OSError:
-                pass
+    # Готовый файл профиля не удаляем: страница должна открыть прошлый снимок,
+    # пока фон перепишет файл после матча.
+    stale = Path("/var/www/bb-squad-platform/data/cache/profiles/.stale")
+    try:
+        stale.parent.mkdir(parents=True, exist_ok=True)
+        existing = set()
+        if stale.is_file():
+            existing = {
+                line.strip().lower()
+                for line in stale.read_text(encoding="utf-8", errors="replace").splitlines()
+                if line.strip()
+            }
+        with stale.open("a", encoding="utf-8") as fh:
+            for nick in nicks:
+                name = str(nick or "").strip()
+                if not name or name.lower() in existing:
+                    continue
+                fh.write(name + "\n")
+                existing.add(name.lower())
+    except OSError as e:
+        print(f"profile stale queue fail: {e}", flush=True)
     return cleared
 
 
@@ -1844,7 +1851,11 @@ def main() -> int:
         except OSError:
             continue
         if name == "SquadGame.log" or name.startswith("SquadGame.log"):
-            recent_logs.append(p)
+            # Live log stays eligible a bit longer; bloated backups and an
+            # unrotated live file of several hundred MB stall the site.
+            limit = 180_000_000 if name == "SquadGame.log" else 80_000_000
+            if p.stat().st_size <= limit:
+                recent_logs.append(p)
             continue
         # TR1-2026.11.04-04-albasrah.log → date in name
         m = re.search(r"(20\d{2})[.\-](\d{2})[.\-](\d{2})", name)
@@ -2278,12 +2289,16 @@ def main() -> int:
     if added or cw_new:
         _kick_growth_ladders()
     # Battle Pass S3: TR1–TR5 в тот же зачёт, что PB1/PB2.
-    try:
-        import build_battle_pass as BP  # noqa: WPS433
+    # Full cutover reads multi-GB training logs and stalls the site.
+    if (HERE / "_tmp_bp_sync_pause").is_file():
+        print("BP train feed paused", flush=True)
+    else:
+        try:
+            import build_battle_pass as BP  # noqa: WPS433
 
-        BP.sync_cutover_only()
-    except Exception as e:
-        print(f"BP train feed skip: {e}", flush=True)
+            BP.sync_cutover_only()
+        except Exception as e:
+            print(f"BP train feed skip: {e}", flush=True)
     return 0
 
 

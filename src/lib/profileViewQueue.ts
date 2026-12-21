@@ -15,10 +15,14 @@ export async function markProfileViewStale(nick: string): Promise<void> {
     /* empty */
   }
   const lower = name.toLowerCase();
+  const kept: string[] = [];
   for (const line of raw.split(/\r?\n/)) {
-    if (line.trim().toLowerCase() === lower) return; // already queued
+    const item = line.trim();
+    if (!item || item.toLowerCase() === lower) continue;
+    kept.push(item);
   }
-  await fs.appendFile(file, `${name}\n`, "utf8");
+  kept.push(name);
+  await fs.writeFile(file, `${kept.join("\n")}\n`, "utf8");
 }
 
 /** Забирает до limit ников из очереди и оставляет хвост на следующий проход. */
@@ -36,8 +40,10 @@ export async function takeStaleNicks(limit: number): Promise<string[]> {
     if (unique.some((u) => u.toLowerCase() === name.toLowerCase())) continue;
     unique.push(name);
   }
-  const take = unique.slice(0, Math.max(0, limit));
-  const rest = unique.slice(take.length);
+  // Свежие ники в конце очереди: после матча файл обновляется раньше старого хвоста.
+  const cap = Math.max(0, limit);
+  const take = unique.slice(Math.max(0, unique.length - cap));
+  const rest = unique.slice(0, Math.max(0, unique.length - take.length));
   if (rest.length) await fs.writeFile(file, `${rest.join("\n")}\n`, "utf8");
   else await fs.unlink(file).catch(() => undefined);
   return take;

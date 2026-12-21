@@ -180,8 +180,54 @@ def publish_match_rows(ladder: dict[str, Any], match_ids: set[str]) -> int:
     if not written:
         return 0
     _write_rows(written, stamps)
+    _queue_profile_files([str(row[2] or "") for row in written], stamps)
     print(f"profile rows published: {len(written)} players={len(stamps)}", flush=True)
     return len(written)
+
+
+def _queue_profile_files(nicks: list[str], steam_keys: set[str]) -> None:
+    """Матч уже в истории. Файл профиля перепишет фон, страница его не считает."""
+    names = {str(n or "").strip() for n in nicks if str(n or "").strip()}
+    steams = [key[2:] for key in steam_keys if str(key).startswith("s#")]
+    if steams:
+        try:
+            conn = _connect(tries=2)
+            try:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        'SELECT nick FROM "User" WHERE "steamId" = ANY(%s) AND coalesce(nick, \'\') <> \'\'',
+                        (steams,),
+                    )
+                    for (nick,) in cur.fetchall():
+                        name = str(nick or "").strip()
+                        if name:
+                            names.add(name)
+            finally:
+                conn.close()
+        except Exception as e:
+            print(f"profile queue nick lookup skipped: {e}", flush=True)
+    if not names:
+        return
+    stale = PLATFORM / "data" / "cache" / "profiles" / ".stale"
+    try:
+        stale.parent.mkdir(parents=True, exist_ok=True)
+        kept: list[str] = []
+        seen: set[str] = set()
+        if stale.is_file():
+            for line in stale.read_text(encoding="utf-8", errors="replace").splitlines():
+                item = line.strip()
+                low = item.lower()
+                if not item or low in seen:
+                    continue
+                kept.append(item)
+                seen.add(low)
+        fresh = sorted(names, key=str.lower)
+        fresh_low = {name.lower() for name in fresh}
+        kept = [item for item in kept if item.lower() not in fresh_low]
+        stale.write_text("\n".join(kept + fresh) + "\n", encoding="utf-8")
+        print(f"profile files queued: {len(fresh)}", flush=True)
+    except OSError as e:
+        print(f"profile queue fail: {e}", flush=True)
 
 
 def _connect(tries: int = 8):

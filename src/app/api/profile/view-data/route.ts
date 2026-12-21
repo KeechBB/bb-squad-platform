@@ -1,8 +1,6 @@
 import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { buildPlayerPublicCombatStats } from "@/lib/publicCombat";
-import { lookupPlayerPublicRp } from "@/lib/publicRp";
 import { readStoredProfileView } from "@/lib/profileViewSnapshot";
 
 export const runtime = "nodejs";
@@ -33,7 +31,7 @@ function parsePart(raw: string | null): Part {
 }
 
 const hdr = {
-  "Cache-Control": "private, max-age=30, stale-while-revalidate=120",
+  "Cache-Control": "private, max-age=15, stale-while-revalidate=60",
 };
 
 export async function GET(req: Request) {
@@ -47,36 +45,19 @@ export async function GET(req: Request) {
   const nickParam = String(url.searchParams.get("nick") || "").trim();
   const nick = nickParam || session.user.nick || "";
 
-  // Быстрые части — без лишнего prisma.user
+  // Все части профиля — из готового файла. Пересчёт на клике не запускается.
+  const payload = await readStoredProfileView(nick, { live: false });
+
   if (part === "train-pwr") {
-    return NextResponse.json({ trainPwr: null }, { headers: hdr });
+    return NextResponse.json({ trainPwr: payload.trainPwr }, { headers: hdr });
   }
 
-  if (part === "public-head") {
-    // RP из slim ladder (быстро); combat из memo-таблицы
-    const [rp, combat] = await Promise.all([
-      nick ? lookupPlayerPublicRp(nick).catch(() => null) : null,
-      nick ? buildPlayerPublicCombatStats(nick).catch(() => null) : null,
-    ]);
+  if (part === "public-head" || part === "head") {
     return NextResponse.json(
-      { publicSummary: { rp, combat } },
+      { trainPwr: payload.trainPwr, publicSummary: payload.publicSummary },
       { headers: hdr }
     );
   }
-
-  if (part === "head") {
-    const [rp, combat] = await Promise.all([
-      nick ? lookupPlayerPublicRp(nick).catch(() => null) : null,
-      nick ? buildPlayerPublicCombatStats(nick).catch(() => null) : null,
-    ]);
-    return NextResponse.json(
-      { trainPwr: null, publicSummary: { rp, combat } },
-      { headers: hdr }
-    );
-  }
-
-  // Календарь, стата, истории — готовый файл. Пересчёт здесь не запускается.
-  const payload = await readStoredProfileView(nick);
 
   if (part === "stats") {
     return NextResponse.json(

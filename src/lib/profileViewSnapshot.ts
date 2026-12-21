@@ -676,36 +676,24 @@ async function enrichProfileLive(
 }
 
 /**
- * Готовый файл для календаря и статы. RP паблика и его история — из лестницы.
- * live:false — только диск (быстрый первый кадр RSC); живые поля догоняет клиент.
+ * Профиль читает только готовый файл.
+ * Пересчёт ролей, статы, календаря и истории идёт в фоне и пишет новый файл.
+ * live оставлен для старых вызовов и на ответ страницы не влияет.
  */
 export async function readStoredProfileView(
   nick: string,
-  opts?: { live?: boolean }
+  _opts?: { live?: boolean }
 ): Promise<ProfileViewPayload> {
   const name = (nick || "").trim();
   if (!name) return emptyPayload();
-  const live = opts?.live !== false;
   const hit = await readSnapshot<ProfileViewPayload>(fileFor(name));
   if (hit?.data && typeof hit.data === "object") {
-    const painted = present(hit.data);
-    return live
-      ? enrichProfileLive(name, painted, hit.builtAt)
-      : painted;
+    return present(hit.data);
   }
-  // Нет файла: RSC/первый кадр не ждёт loadReadyHistories (это секунды на
-  // холодном нике). Клиент догонит через /api/profile/view-data, cron — файл.
   void import("@/lib/profileViewQueue")
     .then((m) => m.markProfileViewStale(name))
     .catch(() => undefined);
-  if (!live) return emptyPayload();
-  const steamHint =
-    collisionBySiteNick(name)?.steamId ||
-    (await resolveSteamIdForProfileNick(name));
-  const histories = await loadReadyHistories(name, steamHint).catch(() => null);
-  const base = emptyPayload();
-  if (histories) base.histories = histories;
-  return enrichProfileLive(name, base);
+  return emptyPayload();
 }
 
 /** Совместимость: старые вызовы больше не пересчитывают профиль. */
