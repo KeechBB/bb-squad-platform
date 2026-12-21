@@ -39,6 +39,7 @@ const ACTION_LABEL: Record<string, string> = {
   ban: "Бан",
   warn: "Warn",
   tk_hit: "ТК-улика",
+  cheat_alert: "Подозрение",
   error: "Ошибка",
 };
 
@@ -252,6 +253,7 @@ export function AdminAutomodLogPanel() {
               ["kick", "Кик"],
               ["ban", "Бан"],
               ["tk_hit", "ТК-улики"],
+              ["cheat_alert", "Подозрения"],
               ["error", "Ошибки"],
             ] as const
           ).map(([value, label]) => (
@@ -373,6 +375,9 @@ export function AdminAutomodLogPanel() {
           player={card.player}
           busy={busy}
           onClose={() => setCard(null)}
+          onOpenPlayer={(next) =>
+            setCard((prev) => (prev ? { ...prev, player: next } : prev))
+          }
           onAction={onCardAction}
         />
       ) : null}

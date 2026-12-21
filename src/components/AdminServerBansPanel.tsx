@@ -587,6 +587,9 @@ export function AdminServerBansPanel() {
           player={card.player}
           busy={busy || cardBusy}
           onClose={() => setCard(null)}
+          onOpenPlayer={(next) =>
+            setCard((prev) => (prev ? { ...prev, player: next } : prev))
+          }
           onAction={onCardAction}
         />
       ) : null}

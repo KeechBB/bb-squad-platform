@@ -165,6 +165,11 @@ type PlayerPb1Stats = {
   };
 };
 
+type SameIpPlayer = {
+  steamId: string;
+  nick: string;
+};
+
 type NickHistoryRow = {
   nick: string;
   firstSeenAt: string;
@@ -2066,6 +2071,7 @@ export function AdminPanelka({
           busy={Boolean(busy)}
           trainCameraOnly={trainingOnly}
           onClose={() => setModPlayer(null)}
+          onOpenPlayer={setModPlayer}
           onAction={async (action, payload) => {
             const ok = await send(action, {
               steamId: modPlayer.steamId,
@@ -2336,12 +2342,14 @@ export function PlayerModModal({
   trainCameraOnly = false,
   onClose,
   onAction,
+  onOpenPlayer,
 }: {
   serverKey: string;
   player: RosterPerson;
   busy: boolean;
   trainCameraOnly?: boolean;
   onClose: () => void;
+  onOpenPlayer?: (next: RosterPerson) => void;
   onAction: (
     action: "team" | "kick" | "ban" | "unsquad" | "warn" | "camera-add",
     payload: { reason?: string; duration?: string; message?: string; scope?: string }
@@ -2351,6 +2359,10 @@ export function PlayerModModal({
   const [pb1Stats, setPb1Stats] = useState<PlayerPb1Stats | null>(null);
   const [visitHover, setVisitHover] = useState<string | null>(null);
   const [nickHistory, setNickHistory] = useState<NickHistoryRow[]>([]);
+  const [sameIp, setSameIp] = useState<{
+    total: number;
+    players: SameIpPlayer[];
+  } | null>(null);
   const [notes, setNotes] = useState<PlayerMemoRow[]>([]);
   const [labels, setLabels] = useState<PlayerMemoRow[]>([]);
   const [noteDraft, setNoteDraft] = useState("");
@@ -2442,6 +2454,7 @@ export function PlayerModModal({
             profile?: PlayerProfile;
             pb1Stats?: PlayerPb1Stats | null;
             nickHistory?: NickHistoryRow[];
+            sameIp?: { total: number; players: SameIpPlayer[] } | null;
             notes?: PlayerMemoRow[];
             labels?: PlayerMemoRow[];
             teamkills?: TeamKillRow[];
@@ -2455,6 +2468,7 @@ export function PlayerModModal({
             if (data?.profile) setProfile(data.profile);
             if (data?.pb1Stats) setPb1Stats(data.pb1Stats);
             if (data?.nickHistory) setNickHistory(data.nickHistory);
+            if (data?.sameIp) setSameIp(data.sameIp);
             if (data?.notes) setNotes(data.notes);
             if (data?.labels) setLabels(data.labels);
             if (data?.teamkills?.length) setTeamkills(data.teamkills);
@@ -2464,6 +2478,7 @@ export function PlayerModModal({
           setProfile(data.profile || null);
           if (data.pb1Stats) setPb1Stats(data.pb1Stats);
           setNickHistory(data.nickHistory || []);
+          setSameIp(data.sameIp || { total: 0, players: [] });
           setNotes(data.notes || []);
           setLabels(data.labels || []);
           setActiveBan(data.activeBan || null);
@@ -2546,6 +2561,7 @@ export function PlayerModModal({
     setTkPage(0);
     setPunishPage(0);
     setNickHistory([]);
+    setSameIp(null);
     setNotes([]);
     setLabels([]);
     setChat([]);
@@ -2907,6 +2923,44 @@ export function PlayerModModal({
                 </p>
               ) : pb1Stats && !loading ? (
                 <p className="panelka-pb1-loc muted">Локация: нет IP в свежих логах</p>
+              ) : null}
+              {sameIp && (pb1Stats?.location?.ip || sameIp.total > 0) ? (
+                <div className="panelka-same-ip">
+                  <p className="panelka-same-ip-title">
+                    Тот же последний IP
+                    {sameIp.total ? ` · ${sameIp.total}` : ""}
+                  </p>
+                  {sameIp.players.length ? (
+                    <div className="panelka-same-ip-list">
+                      {sameIp.players.map((row) => (
+                        <button
+                          key={row.steamId}
+                          type="button"
+                          className="panelka-leaves-nick"
+                          title={`Открыть карточку ${row.steamId}`}
+                          onClick={() =>
+                            onOpenPlayer?.({
+                              id: 0,
+                              name: row.nick || row.steamId,
+                              steamId: row.steamId,
+                              leader: false,
+                              role: "",
+                            })
+                          }
+                        >
+                          {row.nick || row.steamId}
+                        </button>
+                      ))}
+                      {sameIp.total > sameIp.players.length ? (
+                        <span className="muted">
+                          и ещё {sameIp.total - sameIp.players.length}
+                        </span>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <p className="muted">Других аккаунтов с этим IP нет</p>
+                  )}
+                </div>
               ) : null}
               <div className="panelka-mod-links">
                 <a className="panelka-mod-link" href={steamUrl} target="_blank" rel="noreferrer">

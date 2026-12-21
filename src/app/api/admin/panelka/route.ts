@@ -94,6 +94,77 @@ function filterKeysForRole(
   return keys.filter((k) => canUsePanelkaKey(role, k));
 }
 
+const SAME_IP_SHOW = 16;
+
+/** Last-IP neighbours for the admin card. Nick only, no raw IP in the list. */
+async function sameIpPlayersForCard(
+  steamId: string,
+  cardIp: string | null
+): Promise<{ total: number; players: { steamId: string; nick: string }[] }> {
+  const { steamIdsSharingLastIp, readPb1StatsCache } = await import(
+    "@/lib/panelkaPlayerPb1Stats"
+  );
+  let ip = String(cardIp || "").trim();
+  if (!ip) {
+    const fs = await import("fs");
+    const path = await import("path");
+    const mapPath = path.join(
+      process.cwd(),
+      "data",
+      "cache",
+      "panelka-player-ips.json"
+    );
+    try {
+      const parsed = JSON.parse(fs.readFileSync(mapPath, "utf8")) as {
+        ips?: Record<string, string>;
+      };
+      ip = String(parsed?.ips?.[steamId] || "").trim();
+    } catch {
+      ip = "";
+    }
+  }
+  const ids = steamIdsSharingLastIp(steamId, ip);
+  const shown = ids.slice(0, SAME_IP_SHOW);
+  const nickBySteam = new Map<string, string>();
+  for (const sid of shown) {
+    const cached = readPb1StatsCache(sid)?.nick;
+    if (cached) nickBySteam.set(sid, cached);
+  }
+  const missing = shown.filter((sid) => !nickBySteam.has(sid));
+  if (missing.length) {
+    const rows = await prisma.steamNickHistory.findMany({
+      where: { steamId: { in: missing } },
+      orderBy: { lastSeenAt: "desc" },
+      select: { steamId: true, nick: true },
+    });
+    for (const row of rows) {
+      if (!nickBySteam.has(row.steamId) && row.nick) {
+        nickBySteam.set(row.steamId, row.nick);
+      }
+    }
+  }
+  const still = shown.filter((sid) => !nickBySteam.has(sid));
+  if (still.length) {
+    const users = await prisma.user.findMany({
+      where: { steamId: { in: still } },
+      select: { steamId: true, nick: true, steamName: true },
+    });
+    for (const user of users) {
+      const nick = user.nick || user.steamName || "";
+      if (user.steamId && nick && !nickBySteam.has(user.steamId)) {
+        nickBySteam.set(user.steamId, nick);
+      }
+    }
+  }
+  const players = shown
+    .map((sid) => ({
+      steamId: sid,
+      nick: nickBySteam.get(sid) || sid,
+    }))
+    .sort((a, b) => a.nick.localeCompare(b.nick, "ru"));
+  return { total: ids.length, players };
+}
+
 /** Fast card shell: user + faction only (hours come from PB1 disk cache). */
 async function siteProfileLight(steamId: string) {
   const user = await prisma.user.findFirst({
@@ -331,6 +402,10 @@ export async function GET(req: Request) {
       const key = url.searchParams.get("key") || "";
       const teamkills = panelkaTeamkillsForCard(steamId, key || null);
       const activeBan = await getActiveBanForSteam(steamId).catch(() => null);
+      const sameIp = await sameIpPlayersForCard(
+        steamId,
+        pb1Stats?.location?.ip || null
+      ).catch(() => ({ total: 0, players: [] as { steamId: string; nick: string }[] }));
       return NextResponse.json({
         ok: true,
         profile,
@@ -343,6 +418,7 @@ export async function GET(req: Request) {
         teamkills,
         punishments: [],
         activeBan,
+        sameIp,
       });
     }
     // Slow: chat / punishments from server logs (RCON). Teamkills — disk cache.

@@ -420,6 +420,23 @@ async function geoFromIp(ip: string): Promise<PanelkaPlayerPb1Stats["location"]>
   }
 }
 
+/** Other Steam IDs whose last public-server IP matches this one. */
+export function steamIdsSharingLastIp(
+  steamId: string,
+  ip: string | null | undefined
+): string[] {
+  const want = String(ip || "").trim();
+  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(want)) return [];
+  const map = readPlazaIpMap();
+  const out: string[] = [];
+  for (const [sid, seen] of Object.entries(map)) {
+    if (sid === steamId) continue;
+    if (seen === want && STEAM_RE.test(sid)) out.push(sid);
+  }
+  out.sort();
+  return out;
+}
+
 function readPlazaIpMap(): Record<string, string> {
   try {
     if (!fs.existsSync(IP_MAP_PATH)) return {};

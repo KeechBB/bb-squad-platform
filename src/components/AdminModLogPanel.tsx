@@ -283,6 +283,9 @@ export function AdminModLogPanel() {
           player={card.player}
           busy={busy}
           onClose={() => setCard(null)}
+          onOpenPlayer={(next) =>
+            setCard((prev) => (prev ? { ...prev, player: next } : prev))
+          }
           onAction={onCardAction}
         />
       ) : null}

@@ -1647,6 +1647,7 @@ export function AdminPanelkaNavy({
           busy={Boolean(busy)}
           trainCameraOnly={trainingOnly}
           onClose={() => setPlayer(null)}
+          onOpenPlayer={setPlayer}
           onAction={async (action, payload) => {
             const ok = await send(action, {
               steamId: player.steamId,

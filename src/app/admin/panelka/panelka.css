@@ -1579,6 +1579,28 @@ a.panelka-leaves-sid:hover {
   font-size: 0.9rem;
 }
 
+.panelka-same-ip {
+  margin-top: 6px;
+}
+
+.panelka-same-ip-title {
+  margin: 0 0 4px;
+  font-size: 0.82rem;
+  color: rgba(239, 230, 214, 0.62);
+}
+
+.panelka-same-ip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: baseline;
+}
+
+.panelka-same-ip .muted {
+  margin: 0;
+  font-size: 0.82rem;
+}
+
 .panelka-pb1-stats {
   margin-top: 12px;
   padding-top: 10px;
