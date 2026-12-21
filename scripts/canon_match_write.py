@@ -50,9 +50,9 @@ def server_key_from_label(label: str | None) -> str:
     if not label:
         return "unk"
     u = str(label).upper()
-    for key in ("TR1", "TR2", "TR3", "PB1", "PB2", "PB3"):
-        if key in u or f"({key})" in u:
-            return key.lower()
+    key = re.search(r"\b(TR[1-5]|PB[1-3])\b", u)
+    if key:
+        return key.group().lower()
     if "TRAINING" in u or "ТРЕН" in u:
         return "tr"
     return "srv"

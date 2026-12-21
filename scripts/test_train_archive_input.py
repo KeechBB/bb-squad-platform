@@ -5,10 +5,15 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import siphon_slice_matches as siphon
+from canon_match_write import server_key_from_label
 from train_archive_input import load_training_archive, merge_training_matches
 
 
 class TrainingArchiveTest(unittest.TestCase):
+    def test_canonical_server_keys_cover_the_whole_training_fleet(self):
+        for n in range(1, 6):
+            self.assertEqual(server_key_from_label(f"BlackBerry {n} (TR{n})"), f"tr{n}")
+
     def test_scored_backup_slice_across_servers_and_live_size_limit(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

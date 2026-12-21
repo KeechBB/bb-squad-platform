@@ -118,8 +118,8 @@ if [[ -f "$DEST/app.js" ]]; then
 fi
 
 if command -v rsync >/dev/null 2>&1; then
-  # --delete only after source verified complete above.
-  # NEVER rsync-wipe live training / public RP — collector writes these on VPS.
+  # Never delete from the live cache. Some files, including kit art and
+  # generated ladders, are intentionally absent or stubbed in the warehouse.
   # GitHub may lag; deploy must not resurrect empty Mutaha / drop pending RP.
   RSYNC_EXCL=(
     --exclude '.git/'
@@ -129,6 +129,9 @@ if command -v rsync >/dev/null 2>&1; then
     --exclude 'index.html'
     --exclude 'app.js'
     --exclude 'styles.css'
+    --exclude 'assets/kits/'
+    --exclude 'data/index.json'
+    --exclude '*-ladder.json'
     --exclude 'data/training/'
     --exclude 'data/training-index.json'
     --exclude 'data/players/'
@@ -141,7 +144,7 @@ if command -v rsync >/dev/null 2>&1; then
   if [[ "${KEEP_GROWTH_INDEX:-0}" == "1" ]]; then
     RSYNC_EXCL+=(--exclude 'index.html')
   fi
-  rsync -a --delete "${RSYNC_EXCL[@]}" "$SRC/" "$DEST/"
+  rsync -a "${RSYNC_EXCL[@]}" "$SRC/" "$DEST/"
 else
   echo "==> ERROR: rsync is required — KEEP existing $DEST" >&2
   exit 0

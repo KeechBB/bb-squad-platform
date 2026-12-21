@@ -1811,6 +1811,7 @@ def main() -> int:
     import train_archive_input as ARCH
     from siphon_slice_matches import archive_root
 
+    _load_collector_env()
     log_archive = archive_root(os.environ)
     discovery, archived = ARCH.load_training_archive(log_archive)
     logs = sync_tr1_logs_via_ssh()
