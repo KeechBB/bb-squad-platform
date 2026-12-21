@@ -2990,7 +2990,9 @@ def parse_teams_from_log(
     idx = index_log_combat(log_path, aliases)
     return teams_in_window(idx, t0, t1, faction_to_team)
 
-def discover_matches(log_paths: list[Path], *, min_sec: int | None = None) -> list[dict]:
+def discover_matches(
+    log_paths: list[Path], *, min_sec: int | None = None, prefer_scored: bool = False
+) -> list[dict]:
     """Completed non-SEED matches: InProgress → WaitingPostMatch (+ winner).
 
     Each log file is its own match state machine. Mixing TR1+TR2+TR3 into one
@@ -3005,23 +3007,37 @@ def discover_matches(log_paths: list[Path], *, min_sec: int | None = None) -> li
         merged: list[dict] = []
         for path in files:
             merged.extend(_discover_matches_one(path, min_sec=floor))
-        return _dedupe_discovered(merged)
+        return _dedupe_discovered(merged, prefer_scored=prefer_scored)
     if not files:
         return []
-    return _dedupe_discovered(_discover_matches_one(files[0], min_sec=floor))
+    return _dedupe_discovered(_discover_matches_one(files[0], min_sec=floor), prefer_scored=prefer_scored)
 
 
-def _dedupe_discovered(matches: list[dict]) -> list[dict]:
-    seen: set[str] = set()
-    out: list[dict] = []
+def _dedupe_discovered(matches: list[dict], *, prefer_scored: bool = False) -> list[dict]:
+    if not prefer_scored:
+        seen: set[str] = set()
+        result = []
+        for m in sorted(matches, key=lambda x: x["start"]):
+            key = f"{m['start'].strftime('%Y%m%d%H%M')}|{(m.get('level') or m['map']).lower()}"
+            if m["id"] not in seen and key not in seen:
+                result.append(m)
+                seen.update((m["id"], key))
+        return result
+
+    def rank(row: dict) -> int:
+        return int(row.get("winnerTeam") is not None) + sum(
+            row.get(k) is not None for k in ("score1", "score2")
+        )
+
+    out: dict[str, dict] = {}
     for m in sorted(matches, key=lambda x: x["start"]):
-        key = f"{m['start'].strftime('%Y%m%d%H%M')}|{(m.get('level') or m['map']).lower()}"
-        if m["id"] in seen or key in seen:
-            continue
-        seen.add(m["id"])
-        seen.add(key)
-        out.append(m)
-    return out
+        # A rotating mirror can end just before the ticket lines. Prefer the
+        # scored copy from a backup for the same start, even if its layer name
+        # in the result line differs from the name in the travel line.
+        key = m["start"].isoformat()
+        if key not in out or rank(m) > rank(out[key]):
+            out[key] = m
+    return list(out.values())
 
 
 def _discover_matches_one(path: Path, *, min_sec: int = MIN_MATCH_SEC) -> list[dict]:

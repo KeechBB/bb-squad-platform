@@ -198,7 +198,7 @@ def sftp_get_atomic(sftp, rpath: str, lpath: Path) -> None:
 
 def archive_server(folder: str, env: dict[str, str], *, full: bool) -> dict:
     """Pull all (or new) logs for one display folder. Returns stats."""
-    stats = {"folder": folder, "new": 0, "skip": 0, "live": 0, "err": None}
+    stats = {"folder": folder, "new": 0, "skip": 0, "live": 0, "live_checked": False, "err": None}
     base = ensure_local(folder, env)
     state_path = base / "_state.json"
     state = load_state(state_path)
@@ -225,17 +225,21 @@ def archive_server(folder: str, env: dict[str, str], *, full: bool) -> dict:
             lpath = base / "_live" / "SquadGame.log"
             st = sftp.stat(rpath)
             need = True
-            if lpath.is_file() and lpath.stat().st_size == st.st_size:
+            if (lpath.is_file() and lpath.stat().st_size == st.st_size
+                and files_state.get("SquadGame.log", {}).get("mtime") == int(st.st_mtime)):
                 need = False
             if need:
                 print(f"[{folder}] live ← SquadGame.log ({st.st_size})", flush=True)
                 sftp_get_atomic(sftp, rpath, lpath)
                 stats["live"] = 1
+                if lpath.stat().st_size < st.st_size or sftp.stat(rpath).st_size < lpath.stat().st_size:
+                    raise OSError("live log rotated during archive pull; retry before certifying coverage")
             files_state["SquadGame.log"] = {
                 "size": int(st.st_size),
                 "mtime": int(getattr(st, "st_mtime", 0) or 0),
                 "local": str(lpath),
             }
+            stats["live_checked"] = True
 
         # --- immutable backups ---
         backups = sorted(
@@ -255,6 +259,7 @@ def archive_server(folder: str, env: dict[str, str], *, full: bool) -> dict:
                 st = sftp.stat(rpath)
             except Exception as e:
                 print(f"[{folder}] skip {name}: {e}", flush=True)
+                stats["live_checked"] = False
                 stats["skip"] += 1
                 continue
 
@@ -364,6 +369,7 @@ def resolve_server_folders(env: dict[str, str]) -> list[str]:
 
 
 def run_once(env: dict[str, str], *, full: bool = True) -> int:
+    pull_started = datetime.now(timezone.utc)
     root = archive_root(env)
     root.mkdir(parents=True, exist_ok=True)
     folders = resolve_server_folders(env)
@@ -374,6 +380,8 @@ def run_once(env: dict[str, str], *, full: bool = True) -> int:
         workers = 3
     workers = min(workers, len(folders) or 1)
     errors = 0
+    expected_training = {f.upper() for f in folders if re.fullmatch(r"TR\d+", f.upper())}
+    checked_training = set()
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futs = {
             pool.submit(archive_server, f, env, full=full): f for f in folders
@@ -388,6 +396,8 @@ def run_once(env: dict[str, str], *, full: bool = True) -> int:
                 )
                 if st.get("err"):
                     errors += 1
+                elif st.get("live_checked") and f.upper() in expected_training:
+                    checked_training.add(f.upper())
             except Exception as e:
                 errors += 1
                 print(f"done [{f}] FATAL {e}", flush=True)
@@ -406,7 +416,10 @@ def run_once(env: dict[str, str], *, full: bool = True) -> int:
     try:
         import siphon_slice_matches as SL  # noqa: WPS433
 
-        SL.run_slice(env)
+        slice_env = dict(env)
+        if expected_training and checked_training == expected_training:
+            slice_env["BB_TRAIN_ARCHIVE_PULL_STARTED_AT"] = pull_started.isoformat()
+        SL.run_slice(slice_env)
     except Exception as e:
         print(f"siphon slice skip: {type(e).__name__}: {e}", flush=True)
     return 0 if errors == 0 else 1

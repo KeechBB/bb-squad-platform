@@ -284,6 +284,7 @@ async function creditTreasury(
   note?: string,
   userId?: string | null,
   matchId?: string | null,
+  earnedAt?: Date | null,
 ): Promise<boolean> {
   if (!amount) return false;
   const existing = await tx.factionLedgerEntry.findUnique({
@@ -300,6 +301,7 @@ async function creditTreasury(
       note: note || null,
       userId: userId || null,
       matchId: matchId || null,
+      ...(earnedAt ? { createdAt: earnedAt } : {}),
     },
   });
   await tx.faction.update({
@@ -524,7 +526,10 @@ async function slKitSecInMatchWindow(opts: {
 }
 
 /** Начислить гринд с TRAIN на TR1–TR5 (идемпотентно). Паблик/прочее — нет. */
-export async function creditGrindFromCanonMatch(matchId: string): Promise<{ credited: number }> {
+export async function creditGrindFromCanonMatch(
+  matchId: string,
+  opts?: { archivedTraining?: boolean },
+): Promise<{ credited: number }> {
   const match = await prisma.canonMatch.findUnique({
     where: { id: matchId },
     include: { players: true },
@@ -547,11 +552,15 @@ export async function creditGrindFromCanonMatch(matchId: string): Promise<{ cred
   ) {
     return { credited: 0 };
   }
-  const inTrainStats = await prisma.profileMatchLine.findFirst({
-    where: { kind: "train", matchId: match.legacyId },
-    select: { id: true },
-  });
-  if (!inTrainStats) return { credited: 0 };
+  if (!opts?.archivedTraining) {
+    const inTrainStats = await prisma.profileMatchLine.findFirst({
+      where: { kind: "train", matchId: match.legacyId },
+      select: { id: true },
+    });
+    if (!inTrainStats) return { credited: 0 };
+  } else if (!match.endedAt || !match.players.length) {
+    throw new Error(`archive training ${matchId} has no verified end/roster`);
+  }
 
   // Резолв личности: Steam ID → User, иначе ник.
   // При коллизии ников предпочитаем участника BB + фракции (не пустой дубль).
@@ -700,6 +709,11 @@ export async function creditGrindFromCanonMatch(matchId: string): Promise<{ cred
     const farmNote =
       boosts.grindBonusPct > 0 ? ` · база +${boosts.grindBonusPct}%` : "";
 
+    const earnedAt = match.endedAt && match.endedAt <= new Date() ? match.endedAt : null;
+    const bookedAt = new Date();
+    const lateNote = earnedAt && bookedAt.getTime() - earnedAt.getTime() > 5 * 60_000
+      ? ` · внесено ${bookedAt.toISOString()}`
+      : "";
     const noteBase = `TR ${match.serverKey} · ${match.mapName} · ${p.nick}${farmNote}`;
     let wrote = false;
     if (baseAmount > 0) {
@@ -711,14 +725,15 @@ export async function creditGrindFromCanonMatch(matchId: string): Promise<{ cred
             baseAmount,
             "grind",
             `grind:${matchId}:${userId}`,
-            noteBase,
+            `${noteBase}${lateNote}`,
             userId,
             matchId,
+            earnedAt,
           ),
         );
         if (ok) wrote = true;
-      } catch {
-        // гонка unique sourceKey
+      } catch (error) {
+        if ((error as { code?: string })?.code !== "P2002") throw error;
       }
     }
     if (slAmount > 0) {
@@ -730,14 +745,15 @@ export async function creditGrindFromCanonMatch(matchId: string): Promise<{ cred
             slAmount,
             "grind",
             `grind-sl:${matchId}:${userId}`,
-            `${noteBase} · SL`,
+            `${noteBase} · SL${lateNote}`,
             userId,
             matchId,
+            earnedAt,
           ),
         );
         if (ok) wrote = true;
-      } catch {
-        // гонка unique sourceKey
+      } catch (error) {
+        if ((error as { code?: string })?.code !== "P2002") throw error;
       }
     }
     if (wrote) credited += 1;

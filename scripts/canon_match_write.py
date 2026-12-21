@@ -387,6 +387,20 @@ def _upsert(
                     ),
                 )
 
+            # Keep match time separate from publication time (delayed imports
+            # still belong to the training window in which the match ended).
+            if kind == "TRAIN" and isinstance(raw_json, dict):
+                try:
+                    started = datetime.fromisoformat(str(raw_json["startUtc"]).replace("Z", "+00:00"))
+                    ended = datetime.fromisoformat(str(raw_json["endUtc"]).replace("Z", "+00:00"))
+                    if started.tzinfo and ended.tzinfo and ended > started:
+                        cur.execute(
+                            'UPDATE "CanonMatch" SET "startedAt"=%s, "endedAt"=%s, "durationSec"=%s WHERE id=%s',
+                            (started, ended, int((ended-started).total_seconds()), match_id),
+                        )
+                except (KeyError, ValueError):
+                    pass
+
             # steamId → User.id (Steam-first)
             steam_user: dict[str, str] = {}
             steams_needed = []
@@ -463,6 +477,50 @@ def _upsert(
         return None
     finally:
         conn.close()
+
+
+def confirm_archived_training(
+    month: str, row: dict, players_path: Path, *, server: str, start: datetime, end: datetime
+) -> bool:
+    """Attach the verified log times to an already published match, or retry its canon write."""
+    dsn = load_env_db()
+    if not dsn or not _enabled():
+        return False
+    import psycopg2
+
+    y, m = map(int, month.split("-"))
+    conn = psycopg2.connect(dsn)
+    try:
+        with conn, conn.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE "CanonMatch" AS c
+                SET "startedAt"=%s, "endedAt"=%s, "durationSec"=%s, "updatedAt"=NOW()
+                WHERE kind='TRAIN' AND year=%s AND month=%s AND "legacyId"=%s
+                  AND lower("serverKey")=lower(%s) AND "publishedAt" IS NOT NULL
+                  AND EXISTS (SELECT 1 FROM "CanonMatchPlayer" p WHERE p."matchId"=c.id)
+                  AND ("startedAt" IS DISTINCT FROM %s OR "endedAt" IS DISTINCT FROM %s)
+                """,
+                (start, end, int((end - start).total_seconds()), y, m, row["id"], server, start, end),
+            )
+            cur.execute(
+                """
+                SELECT 1 FROM "CanonMatch" c
+                WHERE kind='TRAIN' AND year=%s AND month=%s AND "legacyId"=%s
+                  AND lower("serverKey")=lower(%s) AND "publishedAt" IS NOT NULL
+                  AND "startedAt"=%s AND "endedAt"=%s
+                  AND EXISTS (SELECT 1 FROM "CanonMatchPlayer" p WHERE p."matchId"=c.id)
+                """,
+                (y, m, row["id"], server, start, end),
+            )
+            if cur.fetchone():
+                return True
+    finally:
+        conn.close()
+    return bool(upsert_train_row(
+        month, {**row, "serverKey": server, "startUtc": start.isoformat(), "endUtc": end.isoformat()},
+        players_path=players_path, source="LOG",
+    ))
 
 
 def upsert_train_row(

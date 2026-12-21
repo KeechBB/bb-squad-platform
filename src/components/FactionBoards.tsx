@@ -1701,6 +1701,7 @@ type NightBetBoardData = {
   label: string;
   windowId: string;
   status: "upcoming" | "open" | "locked" | "settled";
+  awaitingStats?: boolean;
   canBet: boolean;
   canCloseTraining?: boolean;
   myTreasury: number;
@@ -1986,7 +1987,7 @@ export function FactionNightBetsBoard({
   async function closeTraining() {
     if (!data?.canCloseTraining || closing) return;
     const ok = window.confirm(
-      "Закрыть тренировку сейчас?\n\nСразу посчитаются ставки по текущему гринду — ждать 01:00 не нужно.\nЕсли это последняя тренировка недели гонки — закроется и гонка фракций.\nОтменить потом нельзя."
+      "Закрыть тренировку сейчас?\n\nВ итог войдут карты, завершённые к этому моменту. Ставки рассчитаются после загрузки их статистики.\nЕсли это последняя тренировка недели гонки — закроется и гонка фракций.\nОтменить потом нельзя."
     );
     if (!ok) return;
     setClosing(true);
@@ -2227,8 +2228,9 @@ export function FactionNightBetsBoard({
 
           {data.status !== "settled" ? (
             <p className="faction-night-bets-settle-note">
-              Итог в 01:00 МСК — победит фракция с наибольшим гриндом за
-              тренировку.
+              {data.awaitingStats
+                ? "Ставки закрыты. Итог появится после загрузки статистики сыгранных карт."
+                : "Подсчёт после 01:00 МСК и загрузки статистики. Победит фракция с наибольшим гриндом за тренировку."}
             </p>
           ) : null}
 

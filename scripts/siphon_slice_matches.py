@@ -51,16 +51,13 @@ def candidate_logs(root: Path, folders: list[str], *, lookback_h: int = 48) -> l
         # Only backups touched inside the lookback. Older multi-GB nights
         # were re-read on every siphon loop and burned a core for days.
         for month in sorted(base.glob("????-??"), reverse=True)[:2]:
-            for p in sorted(month.glob("SquadGame-backup-*.log"))[-8:]:
+            for p in sorted(month.glob("SquadGame-backup-*.log")):
                 try:
                     if p.stat().st_mtime < cutoff:
                         continue
                 except OSError:
                     continue
                 out.append(p)
-            for p in sorted(month.glob("SquadGame-backup-*.log.gz"))[-4:]:
-                # skip gz for slice (too heavy); backups usually still .log
-                pass
     # unique by resolve
     seen: set[str] = set()
     uniq: list[Path] = []
@@ -173,9 +170,20 @@ def run_slice(env: dict[str, str] | None = None) -> dict[str, int]:
     cutoff = datetime.now(timezone.utc) - timedelta(hours=lookback_hours(env))
     grace = datetime.now(timezone.utc) - timedelta(minutes=2)
 
-    discovered = R.discover_matches(logs)
+    # Discovery dedupes within a server, never across servers playing the
+    # same layer at the same time. Keep short scored training rounds too.
+    by_server: dict[str, list[Path]] = {}
+    for path in logs:
+        by_server.setdefault(path.relative_to(root).parts[0], []).append(path)
+    discovered = [
+        m for server, paths in by_server.items()
+        for m in R.discover_matches(
+            paths, min_sec=180 if server.startswith("TR") else None, prefer_scored=server.startswith("TR"),
+        )
+    ]
     new = 0
     seen = 0
+    training = {}
     for m in discovered:
         start: datetime = m["start"]
         end: datetime = m["end"]
@@ -183,8 +191,6 @@ def run_slice(env: dict[str, str] | None = None) -> dict[str, int]:
             start = start.replace(tzinfo=timezone.utc)
             end = end.replace(tzinfo=timezone.utc)
         if end < cutoff or end > grace:
-            continue
-        if (end - start).total_seconds() < 10 * 60:
             continue
         layer = str(m.get("map") or m.get("layer") or "")
         if R.is_seed_layer(layer, str(m.get("level") or "")):
@@ -199,19 +205,43 @@ def run_slice(env: dict[str, str] | None = None) -> dict[str, int]:
                 server = top
         except ValueError:
             pass
+        is_train = bool(re.fullmatch(r"TR\d+", server))
+        if (end - start).total_seconds() < (180 if is_train else 600):
+            continue
+        scored = (m.get("winnerTeam") in ("1", "2")
+                  and m.get("score1") is not None and m.get("score2") is not None
+                  and (m["score1"] > 0 or m["score2"] > 0))
         key = match_key_for(m, server)
+        if is_train and (scored or m.get("winnerTeam") or m.get("score1") or m.get("score2")):
+            training[(server, start.isoformat())] = {
+                "key": key, "server": server, "start": start.isoformat(), "end": end.isoformat(),
+            }
         dest = slice_dir(root, key)
         meta_path = dest / "meta.json"
         if meta_path.is_file():
-            seen += 1
-            continue
+            try:
+                cached = json.loads(meta_path.read_text(encoding="utf-8"))
+                current = cached.get("start") == start.isoformat() and cached.get("end") == end.isoformat()
+                if (dest / "layer.log").stat().st_size > 0 and (
+                    not is_train or not scored or (cached.get("result") and current)
+                ):
+                    seen += 1
+                    continue
+            except (OSError, ValueError):
+                pass
         dest.mkdir(parents=True, exist_ok=True)
         try:
             rel = str(log_path.resolve().relative_to(root.resolve()))
         except ValueError:
             rel = str(log_path)
         (dest / "source.ref").write_text(rel + "\n", encoding="utf-8")
-        n_lines = extract_window(log_path, start, end, dest / "layer.log")
+        # WaitingPostMatch and the ticket lines may straddle a second boundary.
+        n_lines = extract_window(
+            log_path, start - timedelta(seconds=30) if is_train else start,
+            end + timedelta(seconds=3) if is_train else end, dest / "layer.log",
+        )
+        if not n_lines:
+            continue
         meta = {
             "matchKey": key,
             "server": server,
@@ -223,7 +253,12 @@ def run_slice(env: dict[str, str] | None = None) -> dict[str, int]:
             "extractedLines": n_lines,
             "slicedAt": datetime.now(timezone.utc).isoformat(),
         }
-        meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        if is_train and scored:
+            meta["result"] = {k: m[k] for k in ("winnerTeam", "winnerName", "score1", "score2",
+                                              "faction1", "faction2", "factionToTeam", "level")}
+        tmp = meta_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        tmp.replace(meta_path)
         new += 1
         print(f"siphon slice +{key} lines={n_lines}", flush=True)
 
@@ -273,6 +308,22 @@ def run_slice(env: dict[str, str] | None = None) -> dict[str, int]:
         except Exception as e:
             print(f"fill public players skip: {e}", flush=True)
 
+    covered = env.get("BB_TRAIN_ARCHIVE_PULL_STARTED_AT")
+    if covered:
+        through = min(datetime.fromisoformat(covered), grace)
+        path = root / "training-discovery.json"
+        # A log rotated out of the scan does not erase a round already found.
+        try:
+            previous = json.loads(path.read_text(encoding="utf-8"))
+            for row in previous["matches"]:
+                if datetime.fromisoformat(row["end"]) >= cutoff:
+                    training.setdefault((row["server"], row["start"]), row)
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"through": through.isoformat(), "since": cutoff.isoformat(),
+                                   "matches": list(training.values())}) + "\n", encoding="utf-8")
+        tmp.replace(path)
     return {"logs": len(logs), "new": new, "already": seen}
 
 

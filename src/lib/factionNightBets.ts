@@ -16,6 +16,7 @@ import {
 import { trainingDayYmd } from "@/lib/squadSessions";
 import { BD_MARK } from "@/lib/blueberryDollar";
 import { isBuiltinSuperAdmin } from "@/lib/admin";
+import { readTrainingRounds } from "@/lib/trainingImportStatus";
 
 /** Любая сумма от 1 B$ (раньше было 1000). */
 export const NIGHT_BET_MIN = 1;
@@ -139,8 +140,7 @@ async function listBettorFactions(): Promise<FactionLite[]> {
 
 /**
  * Сумма гринда за ночь (21:00–01:00 МСК).
- * Считаем по factionLedgerEntry.createdAt — у TRAIN в CanonMatch
- * startedAt/endedAt часто null, а кредиты пишутся в момент оцифровки карты.
+ * Для автозалитых TRAIN запись гринда датируется завершением карты.
  */
 export async function nightGrindSums(
   factionIds: string[],
@@ -175,7 +175,7 @@ export type NightGrindPlayerRow = {
 function nickFromGrindNote(note: string | null | undefined): string | null {
   const raw = String(note || "").trim();
   if (!raw) return null;
-  const parts = raw.split("·").map((p) => p.trim()).filter(Boolean);
+  const parts = raw.split("·").map((p) => p.trim()).filter((p) => p && !p.startsWith("внесено "));
   if (parts.length < 2) return null;
   const roleTok = /^(SL|LAT|HAT|AR|MED|ENG|CREW|PILOT|CMD|RL)$/i;
   let seg = parts[parts.length - 1]!;
@@ -279,10 +279,7 @@ async function ensureWindow(bounds: NightBetWindowBounds) {
       status: "open",
       pot: 0,
     },
-    update: {
-      startAt: bounds.betsOpen,
-      endAt: bounds.grindEnd,
-    },
+    update: {},
   });
 }
 
@@ -353,48 +350,60 @@ function calcPayouts(
 }
 
 export async function settleNightBetWindow(
-  bounds: NightBetWindowBounds,
+  scheduled: NightBetWindowBounds,
   now = new Date(),
-  opts?: { force?: boolean }
-): Promise<{ settled: boolean; reason?: string }> {
-  // Обычный cron — только после 01:00. force — ручное «закрыть тренировку» (Keech).
-  if (!opts?.force && now.getTime() < bounds.grindEnd.getTime()) {
-    return { settled: false, reason: "before_01:00" };
-  }
-  const win = await ensureWindow(bounds);
+): Promise<{ settled: boolean; reason?: string; raceFinalized?: boolean }> {
+  const win = await ensureWindow(scheduled);
   if (win.status === "settled") return { settled: false, reason: "already_settled" };
+  const bounds = { ...scheduled, grindEnd: win.endAt };
+  if (now < bounds.grindEnd) return { settled: false, reason: "before_01:00" };
+  const rounds = await readTrainingRounds(bounds.grindStart, bounds.grindEnd);
+  if (!rounds) return { settled: false, reason: "training_data_pending" };
+  const matchIds: string[] = [];
+  for (const round of rounds) {
+    const match = await prisma.canonMatch.findFirst({
+      where: {
+        kind: "TRAIN",
+        legacyId: round.legacyId,
+        serverKey: { equals: round.server, mode: "insensitive" },
+        publishedAt: { not: null },
+        startedAt: round.start,
+        endedAt: round.end,
+        players: { some: {} },
+      },
+      select: { id: true },
+    });
+    if (!match) return { settled: false, reason: "training_roster_pending" };
+    matchIds.push(match.id);
+  }
+  const { creditGrindFromCanonMatch } = await import("@/lib/factionTransfers");
+  for (const matchId of new Set(matchIds)) {
+    await creditGrindFromCanonMatch(matchId, { archivedTraining: true });
+  }
 
   const factions = await listGrindFactions();
   const ids = factions.map((f) => f.id);
   const grind = await nightGrindSums(ids, bounds);
   const winnerIds = pickWinners(grind);
 
-  const bets = await prisma.factionNightBet.findMany({
-    where: { windowId: bounds.id, status: "pending" },
-  });
-  const pot = bets.reduce((s, b) => s + b.amount, 0);
-  const payouts = calcPayouts(
-    bets.map((b) => ({
-      id: b.id,
-      amount: b.amount,
-      pickFactionId: b.pickFactionId,
-    })),
-    winnerIds,
-    pot
-  );
-
-  await prisma.$transaction(async (tx) => {
-    const fresh = await tx.factionNightBetWindow.findUnique({
-      where: { id: bounds.id },
+  const settled = await prisma.$transaction(async (tx) => {
+    const claim = await tx.factionNightBetWindow.updateMany({
+      where: { id: bounds.id, endAt: bounds.grindEnd, status: { not: "settled" } },
+      data: { status: "settled", winnerFactionIds: winnerIds, settledAt: now },
     });
-    if (!fresh || fresh.status === "settled") return;
+    if (!claim.count) return false;
+    const bets = await tx.factionNightBet.findMany({
+      where: { windowId: bounds.id, status: "pending" },
+    });
+    const pot = bets.reduce((s, b) => s + b.amount, 0);
+    const payouts = calcPayouts(bets, winnerIds, pot);
+    const winSet = new Set(winnerIds);
+    const hasWinnerBet = bets.some((b) => winSet.has(b.pickFactionId));
 
     for (const b of bets) {
       const pay = payouts.get(b.id) ?? 0;
-      const winSet = new Set(winnerIds);
       let status: string;
-      if (!winnerIds.length || pot <= 0) status = "refunded";
-      else if (!bets.some((x) => winSet.has(x.pickFactionId))) status = "refunded";
+      if (!hasWinnerBet || pot <= 0) status = "refunded";
       else if (winSet.has(b.pickFactionId)) status = "won";
       else status = "lost";
 
@@ -433,16 +442,10 @@ export async function settleNightBetWindow(
       }
     }
 
-    await tx.factionNightBetWindow.update({
-      where: { id: bounds.id },
-      data: {
-        status: "settled",
-        pot,
-        winnerFactionIds: winnerIds,
-        settledAt: now,
-      },
-    });
-  });
+    await tx.factionNightBetWindow.update({ where: { id: bounds.id }, data: { pot } });
+    return true;
+  }, { timeout: 30_000 });
+  if (!settled) return { settled: false, reason: "already_settled" };
 
   // Зарплаты % от гринда за окно → личный B$ (идемпотентно).
   try {
@@ -452,46 +455,54 @@ export async function settleNightBetWindow(
     console.error("night salary payout failed", bounds.id, e);
   }
 
-  return { settled: true };
+  let raceFinalized = false;
+  if (win.status === "closing") {
+    try {
+      const { finalizeRaceIfLastTrainingClosed } = await import("@/lib/factionRaceEngine");
+      raceFinalized = (await finalizeRaceIfLastTrainingClosed(bounds.id, now)).finalized;
+    } catch (e) {
+      console.error("race finalize on training close", e);
+    }
+  }
+  return { settled: true, raceFinalized };
 }
 
 /**
- * Досрочный итог тренировки (только Keech): сразу считает ставки по текущему гринду,
- * не дожидаясь 01:00 МСК.
+ * Досрочный итог (Keech): фиксируем границу, cron ждёт импорт всех сыгранных карт.
  */
 export async function forceCloseNightTraining(now = new Date()): Promise<{
   ok: true;
   windowId: string;
   alreadySettled?: boolean;
+  pending?: boolean;
   raceFinalized?: boolean;
 } | { ok: false; error: string }> {
   const bounds = nightBetWindowAt(now);
   if (now.getTime() < bounds.grindStart.getTime()) {
     return { ok: false, error: "grind_not_started" };
   }
-  const result = await settleNightBetWindow(bounds, now, { force: true });
+  if (now < bounds.betsClose) return { ok: false, error: "bets_still_open" };
+  const win = await ensureWindow(bounds);
+  if (win.status !== "settled") {
+    await prisma.factionNightBetWindow.updateMany({
+      where: { id: bounds.id, status: "open" },
+      data: { status: "closing", endAt: now < bounds.grindEnd ? now : bounds.grindEnd },
+    });
+  }
+  const result = await settleNightBetWindow(bounds, now);
   const alreadySettled = !result.settled && result.reason === "already_settled";
+  if (result.reason === "training_data_pending" || result.reason === "training_roster_pending") {
+    return { ok: true, windowId: bounds.id, pending: true };
+  }
   if (!result.settled && !alreadySettled) {
     return { ok: false, error: result.reason || "settle_failed" };
-  }
-
-  // Последняя TR недели гонки (пт→сб) — закрываем гонку вместе с тренировкой.
-  let raceFinalized = false;
-  try {
-    const { finalizeRaceIfLastTrainingClosed } = await import(
-      "@/lib/factionRaceEngine"
-    );
-    const race = await finalizeRaceIfLastTrainingClosed(bounds.id, now);
-    raceFinalized = race.finalized;
-  } catch (e) {
-    console.error("race finalize on training close", e);
   }
 
   return {
     ok: true,
     windowId: bounds.id,
     alreadySettled: alreadySettled || undefined,
-    raceFinalized: raceFinalized || undefined,
+    raceFinalized: result.raceFinalized || undefined,
   };
 }
 
@@ -505,6 +516,7 @@ export type NightBetBoard = {
   grindStartIso: string;
   grindEndIso: string;
   status: NightBetPhase;
+  awaitingStats: boolean;
   canBet: boolean;
   /** Keech: кнопка «Закрыть тренировку» (досрочный итог ставок). */
   canCloseTraining: boolean;
@@ -589,7 +601,7 @@ function phaseAt(
   now: Date,
   settled: boolean
 ): NightBetPhase {
-  if (settled || now.getTime() >= bounds.grindEnd.getTime()) return "settled";
+  if (settled) return "settled";
   if (now.getTime() < bounds.betsOpen.getTime()) return "upcoming";
   if (now.getTime() < bounds.betsClose.getTime()) return "open";
   return "locked";
@@ -624,24 +636,15 @@ export async function nightBetBoard(opts: {
   now?: Date;
 }): Promise<NightBetBoard> {
   const now = opts.now || new Date();
-  const bounds = nightBetWindowAt(now);
-  await ensureWindow(bounds);
-
-  if (now.getTime() >= bounds.grindEnd.getTime()) {
-    await settleNightBetWindow(bounds, now).catch((e) =>
-      console.error("night bet settle", e)
-    );
-  }
-
-  const win = await prisma.factionNightBetWindow.findUnique({
-    where: { id: bounds.id },
-  });
+  const scheduled = nightBetWindowAt(now);
+  const win = await ensureWindow(scheduled);
+  const bounds = { ...scheduled, grindEnd: win.endAt };
   const grindFactions = await listGrindFactions();
   const bettors = await listBettorFactions();
   const grindIds = grindFactions.map((f) => f.id);
   const grindMap = await nightGrindSums(grindIds, bounds);
 
-  const settled = win?.status === "settled";
+  const settled = win.status === "settled";
   const phase = phaseAt(bounds, now, settled);
   const isKeech = Boolean(opts.isKeech);
   const isMember = Boolean(opts.isMember) || isKeech;
@@ -765,11 +768,11 @@ export async function nightBetBoard(opts: {
     Boolean(opts.viewerFactionId && myFaction);
   const canBet = canBetPersonal || canBetTreasury;
 
-  // Только Кич, после старта гринда (21:00), пока окно не закрыто.
+  // Только Кич, после закрытия приёма ставок.
   const canCloseTraining =
     isKeech &&
-    !settled &&
-    now.getTime() >= bounds.grindStart.getTime();
+    win.status === "open" &&
+    now >= bounds.betsClose;
 
   const betRows = activeBets.map((b) => {
     const odds = decimalOdds(pot, stakes.get(b.pickFactionId) || 0);
@@ -829,6 +832,7 @@ export async function nightBetBoard(opts: {
     betsCloseIso: bounds.betsClose.toISOString(),
     grindStartIso: bounds.grindStart.toISOString(),
     grindEndIso: bounds.grindEnd.toISOString(),
+    awaitingStats: !settled && now >= bounds.grindEnd,
     status: phase,
     canBet,
     canCloseTraining,
@@ -1133,9 +1137,6 @@ export async function placeNightBet(opts: {
     return { ok: false, error: "bets_not_open" };
   }
   if (now.getTime() >= bounds.betsClose.getTime()) {
-    if (now.getTime() >= bounds.grindEnd.getTime()) {
-      await settleNightBetWindow(bounds, now).catch(() => {});
-    }
     return { ok: false, error: "window_closed" };
   }
 
@@ -1179,6 +1180,10 @@ export async function placeNightBet(opts: {
 
   try {
     await prisma.$transaction(async (tx) => {
+      const [window] = await tx.$queryRaw<{ status: string }[]>`
+        SELECT status FROM "FactionNightBetWindow" WHERE id=${bounds.id} FOR UPDATE
+      `;
+      if (window?.status !== "open" || new Date() >= bounds.betsClose) throw new Error("window_closed");
       if (usePersonal) {
         const u = await tx.user.findUnique({
           where: { id: opts.actorUserId },
@@ -1274,6 +1279,7 @@ export async function placeNightBet(opts: {
     });
   } catch (e) {
     const msg = e instanceof Error ? e.message : "";
+    if (msg === "window_closed") return { ok: false, error: "window_closed" };
     if (msg === "insufficient") return { ok: false, error: "insufficient" };
     if (msg === "insufficient_personal") {
       return { ok: false, error: "insufficient_personal" };

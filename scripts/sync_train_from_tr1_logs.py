@@ -238,22 +238,6 @@ def _map_stem(layer: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", base.lower())
 
 
-def existing_match_starts() -> set[str]:
-    """ISO start timestamps already recorded in _auto_matches — true dedupe."""
-    out: set[str] = set()
-    if AUTO_MATCHES.is_file():
-        try:
-            auto = json.loads(AUTO_MATCHES.read_text(encoding="utf-8"))
-            if isinstance(auto, list):
-                for row in auto:
-                    s = str(row.get("start") or "").strip()
-                    if s:
-                        out.add(s)
-        except Exception:
-            pass
-    return out
-
-
 def layer_mode(layer: str) -> str:
     """Canon: CSL* → Skirmish; FCL* → FCL; else AAS/RAAS from layer name."""
     u = (layer or "").upper()
@@ -284,9 +268,11 @@ def existing_month_ids() -> set[str]:
     return ids
 
 
-def existing_start_anchors() -> list[tuple[int, str, datetime]]:
-    """(day, mapStem, start_utc) from month JSON + auto — near-duplicate guard."""
-    anchors: list[tuple[int, str, datetime]] = []
+def existing_start_anchors() -> list[tuple[str, str, datetime, str, dict]]:
+    """Calendar rows indexed by server, map and time for near-duplicate detection."""
+    import bb_log_fleet as FLEET
+
+    anchors = []
     for path in TRAIN.glob("????-??.json"):
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
@@ -301,55 +287,46 @@ def existing_start_anchors() -> list[tuple[int, str, datetime]]:
             day = int(row.get("day") or 0)
             stem = _map_stem(str(row.get("map") or ""))
             tm = str(row.get("timeMsk") or "").strip()
-            if not (day and stem and tm and ":" in tm):
+            if not (day and stem and row.get("id")):
                 continue
             try:
-                hh, mm = map(int, tm.split(":")[:2])
-                # timeMsk is Moscow wall clock → convert to UTC
-                start_utc = datetime(y, mo, day, hh, mm, tzinfo=timezone.utc) - timedelta(
-                    hours=3
-                )
-            except Exception:
+                iso = row.get("startUtc")
+                if iso:
+                    start_utc = datetime.fromisoformat(iso.replace("Z", "+00:00"))
+                else:
+                    hh, mm = map(int, tm.split(":")[:2])
+                    wall = datetime(y, mo, day, hh, mm, tzinfo=timezone.utc)
+                    start_utc = wall - timedelta(hours=3)
+                if not start_utc.tzinfo:
+                    start_utc = start_utc.replace(tzinfo=timezone.utc)
+            except (TypeError, ValueError):
                 continue
-            anchors.append((day, stem, start_utc))
-    if AUTO_MATCHES.is_file():
-        try:
-            auto = json.loads(AUTO_MATCHES.read_text(encoding="utf-8"))
-        except Exception:
-            auto = []
-        if isinstance(auto, list):
-            for row in auto:
-                s = str(row.get("start") or "").strip()
-                if not s:
-                    continue
-                try:
-                    start = datetime.fromisoformat(s.replace("Z", "+00:00"))
-                    if start.tzinfo is None:
-                        start = start.replace(tzinfo=timezone.utc)
-                except Exception:
-                    continue
-                msk = start + timedelta(hours=3)
-                stem = _map_stem(str(row.get("map") or ""))
-                if stem:
-                    anchors.append((msk.day, stem, start))
+            label = str(row.get("serverKey") or row.get("server") or "")
+            named_server = re.search(r"\bTR[1-5]\b", label, re.I)
+            numbered = re.search(r"BlackBerry\s+([1-5])\b", label, re.I)
+            server = (
+                named_server.group().upper() if named_server else f"TR{numbered.group(1)}"
+                if numbered else FLEET.infer_server_from_path(Path(label))
+            )
+            anchors.append((server, stem, start_utc, month, row))
     return anchors
 
 
-def is_near_duplicate(
-    day: int,
+def nearby_training_row(
+    server: str,
     stem: str,
     start: datetime,
-    anchors: list[tuple[int, str, datetime]],
-    *,
-    window_sec: int = 3 * 60,
-) -> bool:
-    """Same map rediscovery only (same start ±3 мин). Две одинаковые карты за вечер — обе."""
-    for d, st, t0 in anchors:
-        if d != day or st != stem:
-            continue
-        if abs((start - t0).total_seconds()) <= window_sec:
-            return True
-    return False
+    anchors: list[tuple[str, str, datetime, str, dict]],
+) -> tuple[str, dict] | None:
+    candidates = [
+        (abs((start - t0).total_seconds()), month, row)
+        for srv, st, t0, month, row in anchors
+        if srv == server and st == stem and abs((start - t0).total_seconds()) <= 180
+    ]
+    if candidates:
+        _, month, row = min(candidates, key=lambda a: a[0])
+        return month, row
+    return None
 
 
 # Distinct people — never fold via tiers.json (historical bug: trix→Trixx).
@@ -1830,14 +1807,17 @@ def main() -> int:
         print(f"healed missing player rosters: {n_heal}", flush=True)
         bump_cache_bust()
         publish_live_mirrors()
+    import bb_log_fleet as FLEET
+    import train_archive_input as ARCH
+    from siphon_slice_matches import archive_root
+
+    log_archive = archive_root(os.environ)
+    discovery, archived = ARCH.load_training_archive(log_archive)
     logs = sync_tr1_logs_via_ssh()
     if not logs:
-        if not CACHE.is_dir():
-            print(f"no cache {CACHE}", flush=True)
-            return 0
         logs = sorted(CACHE.glob("*.log"))
-    if not logs:
-        print("no TR1 logs in cache", flush=True)
+    if not logs and not discovery:
+        print("no training logs or archive discovery", flush=True)
         return 0
     # Discover only recent / live-ish logs. Старые 100–270MB «слайсы» (копии
     # всего SquadGame.log под чужим именем) убивают cron на десятки минут и
@@ -1874,13 +1854,20 @@ def main() -> int:
                 continue
         if mtime >= cutoff and p.stat().st_size <= 80_000_000:
             recent_logs.append(p)
-    if recent_logs:
-        logs = sorted(set(recent_logs), key=lambda x: x.name)
+    logs = sorted(set(recent_logs), key=lambda x: x.name)
     print(f"TR1 logs: {len(logs)} {[p.name for p in logs[:8]]}", flush=True)
 
     # 3 min, not the public 8 min floor: a full 8×8 after midnight can end
     # in 6–9 minutes. Smoke breaks still die on the roster check below.
-    discovered = R.discover_matches(logs, min_sec=3 * 60)
+    by_server: dict[str, list[Path]] = {}
+    for log in logs:
+        by_server.setdefault(FLEET.infer_server_from_path(log), []).append(log)
+    discovered = ARCH.merge_training_matches(
+        [m for server_logs in by_server.values()
+         for m in R.discover_matches(server_logs, min_sec=3 * 60, prefer_scored=True)],
+        archived,
+        FLEET.infer_server_from_path,
+    )
     auto: list[dict] = []
     if AUTO_MATCHES.is_file():
         try:
@@ -1890,16 +1877,38 @@ def main() -> int:
         except Exception:
             auto = []
     known_ids = {m.get("id") for m in auto} | existing_month_ids()
-    known_starts = existing_match_starts()
     anchors = existing_start_anchors()
-    for m in auto:
-        s = str(m.get("start") or "").strip()
-        if s:
-            known_starts.add(s)
 
     cw_windows = load_cw_slot_windows()
     added = 0
     cw_new = 0
+    excluded_from_grind = set()
+    canon_ready = {}
+
+    def confirm_archived(event_key, match, month, row):
+        if not match.get("serverKey"):
+            return
+        mid = str(row["id"])
+        try:
+            same_score = sorted((int(row["ticketsA"]), int(row["ticketsB"]))) == sorted(
+                (match["score1"], match["score2"])
+            )
+        except (KeyError, TypeError, ValueError):
+            same_score = False
+        if not same_score:
+            print(f"archive score conflicts with calendar {mid}", flush=True)
+            return
+        try:
+            import canon_match_write as CANON
+
+            if CANON.confirm_archived_training(
+                month, row, _players_path(mid),
+                server=event_key[0], start=match["start"], end=match["end"],
+            ):
+                canon_ready[event_key] = mid
+        except Exception as e:
+            print(f"archive canon pending {mid}: {e}", flush=True)
+
     for m in discovered:
         start: datetime = m["start"]
         end: datetime = m["end"]
@@ -1917,7 +1926,7 @@ def main() -> int:
         # После 00:00 длина не решает: катка доиграна, если ниже есть
         # победитель, тикеты, ≥12 игроков и ≥25 смертей.
         # До полуночи короткий раунд без победителя — не катка.
-        if dur_s <= 3 * 60:
+        if dur_s < 3 * 60:
             continue
         if (
             dur_s <= 10 * 60
@@ -1930,20 +1939,22 @@ def main() -> int:
         log_path = Path(m["logPath"]) if m.get("logPath") else CACHE / m.get("log", "")
         if not log_path.is_file():
             continue
-        import bb_log_fleet as FLEET  # noqa: WPS433
-
-        server_key = FLEET.infer_server_from_path(log_path)
-        # CW check BEFORE known_starts — иначе уже залитый КВ-слой навсегда
+        server_key = m.get("serverKey") or FLEET.infer_server_from_path(log_path)
+        if not re.fullmatch(r"TR[1-5]", server_key):
+            continue
+        event_key = (server_key, start_iso)
+        # CW check before training duplicates — иначе уже залитый КВ-слой навсегда
         # останется «тренировкой» и не попадёт под skip.
         cw_hit = layer_is_cw_slot(start, layer, server_key, cw_windows)
         if cw_hit:
-            known_starts.add(start_iso)
+            excluded_from_grind.add(event_key)
             # Drop any prior non-skip auto row for this start (CW leak cleanup).
             auto[:] = [
                 a
                 for a in auto
                 if not (
                     str(a.get("start") or "") == start_iso and not a.get("skip")
+                    and str(a.get("serverKey") or "TR1").upper() == server_key
                 )
             ]
             skip_id = f"cw-skip-{cw_hit.get('id') or 'slot'}-{start.strftime('%H%M%S')}"
@@ -1978,48 +1989,33 @@ def main() -> int:
             for a in auto
             if a.get("skip")
             and str(a.get("start") or "") == start_iso
+            and str(a.get("serverKey") or "TR1").upper() == server_key
             and "tr-train-skip-cw" in str(a.get("note") or "")
         ]
         if stale_cw:
             drop = {id(a) for a in stale_cw}
             auto[:] = [a for a in auto if id(a) not in drop]
-            known_starts.discard(start_iso)
-
-        if start_iso in known_starts:
-            # Calendar/auto already knows this start — only skip if roster is real.
-            am_hit = next(
-                (
-                    a
-                    for a in auto
-                    if str(a.get("start") or "") == start_iso and not a.get("skip")
-                ),
-                None,
-            )
-            mid_known = str((am_hit or {}).get("id") or "")
-            if mid_known and _players_file_ok(mid_known):
-                continue
-            if mid_known:
-                print(
-                    f"re-open {mid_known}: known start but missing players JSON",
-                    flush=True,
-                )
-                known_starts.discard(start_iso)
-                known_ids.discard(mid_known)
-            else:
-                continue
 
         msk = training_evening_msk(start)
         stem = _map_stem(layer)
-        # Same map rediscovery only (±3 мин). Две одинаковые карты за вечер — обе.
-        if is_near_duplicate(msk.day, stem, start, anchors):
-            continue
-
-        mid = match_id_for({**m, "start": start}, used_ids=known_ids)
-        if mid in known_ids:
+        existing = nearby_training_row(server_key, stem, start, anchors)
+        if existing:
+            month, existing_row = existing
+            mid = str(existing_row["id"])
             if _players_file_ok(mid):
+                confirm_archived(event_key, m, month, existing_row)
                 continue
             print(f"re-open {mid}: id known but missing players JSON", flush=True)
-            known_ids.discard(mid)
+        else:
+            month = f"{msk.year:04d}-{msk.month:02d}"
+            mid = match_id_for({**m, "start": start}, used_ids=known_ids)
+
+        t1 = m.get("score1")
+        t2 = m.get("score2")
+        winner_team = str(m.get("winnerTeam") or "")
+        if winner_team not in ("1", "2") or t1 is None or t2 is None or not (t1 or t2):
+            print(f"skip no-result {layer} tickets={t1}/{t2} {start_iso}", flush=True)
+            continue
 
         idx = R.index_log_combat(log_path, aliases)
         steam = dict(idx.get("steam_to_nick") or {})
@@ -2064,18 +2060,6 @@ def main() -> int:
         # Перекур / пустая катка: мало игроков или почти нет give-up (Yehorivka 06.10).
         n_players = len(team_a) + len(team_b)
         n_dies = len(dies) if isinstance(dies, list) else 0
-        t1 = m.get("score1")
-        t2 = m.get("score2")
-        winner_team = str(m.get("winnerTeam") or "")
-        # Без победителя / 0-0 — фантом (Mutaha_Skirmish A/B), не в календарь.
-        if not winner_team or (int(t1 or 0) == 0 and int(t2 or 0) == 0):
-            # Не пишем в known_starts — иначе фантом Mutaha_Skirmish блокирует
-            # реальную CSL Mutaha с тем же start (07.10 вечер).
-            print(
-                f"skip no-result {layer} tickets={t1}/{t2} {start_iso}",
-                flush=True,
-            )
-            continue
         if n_players < 12 or n_dies < 25:
             # Не пишем в known_starts: при players=0 часто виноват неполный
             # кэш лога / параллельный синк. Следующий прогон должен переоткрыть.
@@ -2083,9 +2067,10 @@ def main() -> int:
                 f"skip thin {layer} players={n_players} dies={n_dies} {start_iso}",
                 flush=True,
             )
+            if m.get("serverKey"):
+                excluded_from_grind.add(event_key)
             continue
 
-        month = f"{msk.year:04d}-{msk.month:02d}"
         dur_sec = int((end - start).total_seconds())
         h, rem = divmod(dur_sec, 3600)
         mi, s = divmod(rem, 60)
@@ -2109,9 +2094,6 @@ def main() -> int:
             team_b, idx.get("squad_opens") or [], start, end, aliases
         )
 
-        import bb_log_fleet as FLEET  # noqa: WPS433
-
-        server_key = FLEET.infer_server_from_path(log_path)
         import bb_alerts as AL  # noqa: WPS433
 
         server_label = AL.train_server_label(server_key) or "BlackBerry 1 (TR1)"
@@ -2170,6 +2152,7 @@ def main() -> int:
             "endUtc": end.isoformat(),
         }
         upsert_month({"id": mid, "month": month, "row": row})
+        confirm_archived(event_key, m, month, row)
         _invalidate_train_profile_lines(
             [str(p.get("nick") or "") for p in team_a + team_b]
         )
@@ -2182,6 +2165,7 @@ def main() -> int:
             log_path, mid, date_ymd, dest_cache=CACHE, server=server_key
         )
 
+        auto[:] = [a for a in auto if a.get("id") != mid]
         auto.append(
             {
                 "id": mid,
@@ -2195,8 +2179,7 @@ def main() -> int:
             }
         )
         known_ids.add(mid)
-        known_starts.add(start_iso)
-        anchors.append((msk.day, stem, start))
+        anchors.append((server_key, stem, start, month, row))
         added += 1
         print(f"+ train {mid} {layer} {duration}", flush=True)
         try:
@@ -2213,9 +2196,7 @@ def main() -> int:
         except Exception as e:
             print(f"alert map_ingested skip: {e}", flush=True)
 
-    AUTO_MATCHES.write_text(
-        json.dumps(auto, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    _atomic_json_write(AUTO_MATCHES, auto)
     print(f"done added={added} auto_matches={len(auto)}", flush=True)
 
     import train_rp_guard as TRG  # noqa: WPS433
@@ -2248,9 +2229,7 @@ def main() -> int:
                 am["logPinned"] = True
                 if srv:
                     am["serverKey"] = srv
-    AUTO_MATCHES.write_text(
-        json.dumps(auto, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    _atomic_json_write(AUTO_MATCHES, auto)
 
     # Always re-bind calendar pins before RP drain (closes id gaps).
     try:
@@ -2282,10 +2261,25 @@ def main() -> int:
         print(f"angel-tag sweep skip: {e}", flush=True)
 
     # Тренировочный RP выключен с 26.10. Катку публикуем, очередь RP не трогаем.
-    # Паблик считается своим путём.
     if added or n_heal or n_heal_end:
         bump_cache_bust()
         publish_live_mirrors()
+
+    # Only certify archive rounds after the public mirror and canonical roster.
+    if discovery:
+        night_rows = []
+        for r in archived:
+            k = (r["server"], r["start"])
+            row = {field: r[field] for field in ("key", "server", "start", "end")}
+            if k in excluded_from_grind:
+                row["excluded"] = True
+            elif mid := canon_ready.get(k):
+                row["legacyId"] = mid
+            night_rows.append(row)
+        _atomic_json_write(log_archive / "training-import.json", {
+            "through": discovery["through"], "since": discovery["since"], "matches": night_rows,
+        })
+
     if added or cw_new:
         _kick_growth_ladders()
     # Battle Pass S3: TR1–TR5 в тот же зачёт, что PB1/PB2.

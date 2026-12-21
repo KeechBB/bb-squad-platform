@@ -628,13 +628,13 @@ chmod 644 /var/log/bb-auction-settle.log
 # One-shot: snap open recruit lots to next 01:00 + settle overdue
 bash "$ROOT/scripts/settle_recruit_auction_cron.sh" || true
 
-echo "==> night bets settle cron (01:02 MSK)"
+echo "==> night bets settle cron (retry every 5 min)"
 chmod +x "$ROOT/scripts/settle_night_bets_cron.sh" || true
 cat >/etc/cron.d/bb-night-bets-settle <<EOF
 CRON_TZ=Europe/Moscow
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-2 1 * * * root flock -n /tmp/bb-night-bets-settle.lock bash $ROOT/scripts/settle_night_bets_cron.sh >>/var/log/bb-night-bets-settle.log 2>&1
+*/5 * * * * root flock -n /tmp/bb-night-bets-settle.lock bash $ROOT/scripts/settle_night_bets_cron.sh >>/var/log/bb-night-bets-settle.log 2>&1
 EOF
 chmod 644 /etc/cron.d/bb-night-bets-settle
 touch /var/log/bb-night-bets-settle.log
