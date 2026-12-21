@@ -11,9 +11,9 @@ if [[ -f .env ]]; then
   set +a
 fi
 
-load="$(cut -d' ' -f1 /proc/loadavg)"
-awk -v load="$load" 'BEGIN { exit !(load+0 > 8) }' && {
-  echo "skip warm: load $load"
+avg="$(cut -d' ' -f1 /proc/loadavg)"
+awk -v avg="$avg" 'BEGIN { exit !(avg+0 > 8) }' && {
+  echo "skip warm: load $avg"
   exit 0
 }
 
