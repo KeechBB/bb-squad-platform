@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { cronSecretOk, cronUnauthorized } from "@/lib/cronAuth";
 import { getPublicRatingPagePayload } from "@/lib/publicRatingPageCache";
 
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
@@ -9,7 +10,8 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
   if (!cronSecretOk(req)) return cronUnauthorized();
   const t0 = Date.now();
-  const data = await getPublicRatingPagePayload({ force: true });
+  // Только чтение готового файла. Пересчёт делает scripts/warm-public-rating.sh.
+  const data = await getPublicRatingPagePayload();
   return NextResponse.json({
     ok: true,
     rows: data.board.rows.length,

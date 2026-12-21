@@ -1,28 +1,15 @@
 import { NextResponse } from "next/server";
 import { cronSecretOk, cronUnauthorized } from "@/lib/cronAuth";
-import { warmPublicRpCaches } from "@/lib/publicRp";
-import { buildPublicRatingTable } from "@/lib/publicCombat";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * Прогрев тяжёлых JSON в RAM воркера (cron бьёт несколько раз → все PM2 workers).
- * Нужен CRON_SECRET / ATTENDANCE_CRON_SECRET.
+ * Раньше этот прогрев читал всю лестницу RP в память воркера сайта.
+ * Страницы берут готовые файлы и строки из базы, поэтому cron больше
+ * не поднимает лестницу внутри процесса сайта.
  */
 export async function GET(req: Request) {
   if (!cronSecretOk(req)) return cronUnauthorized();
-  const t0 = Date.now();
-  const [pub, table] = await Promise.all([
-    warmPublicRpCaches(),
-    buildPublicRatingTable(500)
-      .then((t) => ({ rows: t.rows.length, matches: t.matches }))
-      .catch(() => ({ rows: 0, matches: 0 })),
-  ]);
-  return NextResponse.json({
-    ok: true,
-    ms: Date.now() - t0,
-    public: pub,
-    publicRatingTable: table,
-  });
+  return NextResponse.json({ ok: true, skipped: "ready-files" });
 }

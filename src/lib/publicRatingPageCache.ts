@@ -26,9 +26,6 @@ export type PublicRatingPagePayload = {
   builtAt: string;
 };
 
-const FRESH_MS = Number(process.env.PUBLIC_RATING_CACHE_FRESH_MS || 90_000);
-const STALE_MS = Number(process.env.PUBLIC_RATING_CACHE_STALE_MS || 600_000);
-
 function cachePath(): string {
   return (
     process.env.PUBLIC_RATING_CACHE_PATH ||
@@ -60,28 +57,6 @@ async function writeDisk(data: PublicRatingPagePayload): Promise<void> {
   await fs.rename(tmp, file);
 }
 
-function generationPath(): string {
-  return path.join(process.cwd(), "data", "cache", "public-rating-generation");
-}
-
-/** Scorer writes this when a match is published. Newer than builtAt means the snapshot is stale. */
-async function publishedNewerThan(data: PublicRatingPagePayload): Promise<boolean> {
-  try {
-    const raw = await fs.readFile(generationPath(), "utf8");
-    const published = Date.parse(raw.trim());
-    const built = Date.parse(data.builtAt);
-    return Number.isFinite(published) && Number.isFinite(built) && published > built;
-  } catch {
-    return false;
-  }
-}
-
-function ageMs(data: PublicRatingPagePayload): number {
-  const t = Date.parse(data.builtAt);
-  if (!Number.isFinite(t)) return Number.POSITIVE_INFINITY;
-  return Date.now() - t;
-}
-
 async function rebuild(): Promise<PublicRatingPagePayload> {
   const { buildPublicRatingTable } = await import("@/lib/publicCombat");
   const { listPublicMatches } = await import("@/lib/publicMatches");
@@ -101,13 +76,6 @@ async function rebuild(): Promise<PublicRatingPagePayload> {
     console.warn("[publicRatingPageCache] writeDisk failed", e);
   }
   return data;
-}
-
-function kickRefresh(): void {
-  if (inflight) return;
-  inflight = rebuild().finally(() => {
-    inflight = null;
-  });
 }
 
 function nickKey(n: string): string {
@@ -193,8 +161,9 @@ async function withLiveNickPatches(
 }
 
 /**
- * Fast path for /public. Prefer fresh mem/disk; serve stale while refreshing;
- * only block on cold miss.
+ * /public читает готовый файл. Пересчёт таблицы идёт отдельным процессом,
+ * страница его не ждёт и не запускает внутри воркера сайта.
+ * force оставлен для фонового скрипта.
  */
 export async function getPublicRatingPagePayload(opts?: {
   force?: boolean;
@@ -207,25 +176,21 @@ export async function getPublicRatingPagePayload(opts?: {
     return withLiveNickPatches(await inflight);
   }
 
-  if (mem && Date.now() - mem.at < FRESH_MS && ageMs(mem.data) < FRESH_MS) {
-    if (await publishedNewerThan(mem.data)) kickRefresh();
-    return withLiveNickPatches(mem.data);
-  }
-
   const disk = await readDisk();
   if (disk) {
-    const age = ageMs(disk);
-    const published = await publishedNewerThan(disk);
-    if (age < STALE_MS || published) {
-      mem = { at: Date.now(), data: disk };
-      if (age >= FRESH_MS || published) kickRefresh();
-      return withLiveNickPatches(disk);
-    }
+    mem = { at: Date.now(), data: disk };
+    return withLiveNickPatches(disk);
   }
+  if (mem) return withLiveNickPatches(mem.data);
 
   if (inflight) return withLiveNickPatches(await inflight);
   inflight = rebuild().finally(() => {
     inflight = null;
   });
   return withLiveNickPatches(await inflight);
+}
+
+/** Фоновый пересчёт файла рейтинга. Воркер сайта этот вызов не делает. */
+export async function rebuildPublicRatingPageFile(): Promise<PublicRatingPagePayload> {
+  return rebuild();
 }
