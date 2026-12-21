@@ -27,6 +27,7 @@ import bb_log_fleet as FLEET  # noqa: E402
 import rp_log_parse as R  # noqa: E402
 from canon_match_write import make_match_key, slug_map  # noqa: E402
 
+TRAINING_SLICE_VERSION = 2
 
 def archive_root(env: dict[str, str]) -> Path:
     raw = (env.get("BB_LOG_ARCHIVE_ROOT") or "").strip()
@@ -223,7 +224,10 @@ def run_slice(env: dict[str, str] | None = None) -> dict[str, int]:
                 cached = json.loads(meta_path.read_text(encoding="utf-8"))
                 current = cached.get("start") == start.isoformat() and cached.get("end") == end.isoformat()
                 if (dest / "layer.log").stat().st_size > 0 and (
-                    not is_train or not scored or (cached.get("result") and current)
+                    not is_train or not scored or (
+                        cached.get("result") and current
+                        and cached.get("trainingSliceVersion") == TRAINING_SLICE_VERSION
+                    )
                 ):
                     seen += 1
                     continue
@@ -235,9 +239,10 @@ def run_slice(env: dict[str, str] | None = None) -> dict[str, int]:
         except ValueError:
             rel = str(log_path)
         (dest / "source.ref").write_text(rel + "\n", encoding="utf-8")
-        # WaitingPostMatch and the ticket lines may straddle a second boundary.
+        # Team assignments start in staging (the parser uses a five-minute
+        # lookback). Ticket lines can follow WaitingPostMatch by a second.
         n_lines = extract_window(
-            log_path, start - timedelta(seconds=30) if is_train else start,
+            log_path, start - timedelta(minutes=5) if is_train else start,
             end + timedelta(seconds=3) if is_train else end, dest / "layer.log",
         )
         if not n_lines:
@@ -254,6 +259,7 @@ def run_slice(env: dict[str, str] | None = None) -> dict[str, int]:
             "slicedAt": datetime.now(timezone.utc).isoformat(),
         }
         if is_train and scored:
+            meta["trainingSliceVersion"] = TRAINING_SLICE_VERSION
             meta["result"] = {k: m[k] for k in ("winnerTeam", "winnerName", "score1", "score2",
                                               "faction1", "faction2", "factionToTeam", "level")}
         tmp = meta_path.with_suffix(".tmp")

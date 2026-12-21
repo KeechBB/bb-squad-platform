@@ -33,6 +33,7 @@ class TrainingArchiveTest(unittest.TestCase):
                 + line(start, "LogGameMode: Match State Changed from WaitingToStart to InProgress")
                 + line(end, "LogGameMode: Match State Changed from InProgress to WaitingPostMatch")
             )
+            staging = line(start - timedelta(minutes=4), "test staging data")
             after = end + timedelta(seconds=1)
             winner = line(after, "LogSquadGameEvents: Display: Team 1, China (PLA) has "
                           "won the match with 39 Tickets on layer Oskil River AAS v1 (level Oskil)!")
@@ -44,7 +45,7 @@ class TrainingArchiveTest(unittest.TestCase):
                 live.write_text(events + winner, encoding="utf-8")
                 backup = live.parent.parent / f"{start:%Y-%m}" / "SquadGame-backup-01.log"
                 backup.parent.mkdir()
-                backup.write_text(events + winner + loser, encoding="utf-8")
+                backup.write_text(staging + events + winner + loser, encoding="utf-8")
 
             env = {
                 "BB_LOG_ARCHIVE_ROOT": str(root),
@@ -60,7 +61,9 @@ class TrainingArchiveTest(unittest.TestCase):
             for row in records:
                 match = row["match"]
                 self.assertEqual(match["end"], end)
-                self.assertIn("lost the match", match["logPath"].read_text(encoding="utf-8"))
+                sliced = match["logPath"].read_text(encoding="utf-8")
+                self.assertIn("test staging data", sliced)
+                self.assertIn("lost the match", sliced)
                 self.assertEqual((match["score1"], match["score2"]), (39, 0))
             log = records[0]["match"]["logPath"]
             with log.open("r+b") as output:
