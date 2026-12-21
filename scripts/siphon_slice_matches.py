@@ -40,16 +40,23 @@ def lookback_hours(env: dict[str, str]) -> int:
         return 48
 
 
-def candidate_logs(root: Path, folders: list[str]) -> list[Path]:
+def candidate_logs(root: Path, folders: list[str], *, lookback_h: int = 48) -> list[Path]:
     out: list[Path] = []
+    cutoff = datetime.now(timezone.utc).timestamp() - max(6, lookback_h) * 3600
     for folder in folders:
         base = root / folder
         live = base / "_live" / "SquadGame.log"
         if live.is_file():
             out.append(live)
-        # recent month dirs
+        # Only backups touched inside the lookback. Older multi-GB nights
+        # were re-read on every siphon loop and burned a core for days.
         for month in sorted(base.glob("????-??"), reverse=True)[:2]:
             for p in sorted(month.glob("SquadGame-backup-*.log"))[-8:]:
+                try:
+                    if p.stat().st_mtime < cutoff:
+                        continue
+                except OSError:
+                    continue
                 out.append(p)
             for p in sorted(month.glob("SquadGame-backup-*.log.gz"))[-4:]:
                 # skip gz for slice (too heavy); backups usually still .log
@@ -158,7 +165,7 @@ def run_slice(env: dict[str, str] | None = None) -> dict[str, int]:
         if (root / extra).is_dir() and extra not in folders:
             folders.append(extra)
 
-    logs = candidate_logs(root, folders)
+    logs = candidate_logs(root, folders, lookback_h=lookback_hours(env))
     if not logs:
         print("siphon slice: no logs", flush=True)
         return {"logs": 0, "new": 0}

@@ -30,6 +30,8 @@ def _is_sec26_junk(m: dict) -> bool:
 
 
 def main() -> int:
+    print("train RP removed — calendar heal skipped", flush=True)
+    return 0
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--include-sec26", action="store_true")
@@ -85,26 +87,7 @@ def main() -> int:
     drain = TRG.drain_pending(train, kv_public, kind="train")
     print(f"drain={json.dumps(drain, ensure_ascii=False)}", flush=True)
 
-    # If still gaps with logs, force incremental rebuild once
-    needing = TRG.auto_ids_needing_rp(train)
-    if needing:
-        print(f"still needing={len(needing)} → build_train_rp_ledger", flush=True)
-        env = os.environ.copy()
-        env["BB_KV_PUBLIC"] = str(kv_public)
-        rc = subprocess.call(
-            [sys.executable, str(HERE / "build_train_rp_ledger.py")],
-            cwd=str(HERE.parent),
-            env=env,
-        )
-        print(f"build_train_rp rc={rc}", flush=True)
-        TRG.clear_pending_done(train, kind="train")
-
-    try:
-        import rp_ladder_db as RPDB  # noqa: WPS433
-
-        RPDB.sync_from_path("TRAIN", train / "rp-ladder.json")
-    except Exception as e:
-        print(f"rp db sync skip: {e}", flush=True)
+    print("train RP removed — calendar heal does not rebuild a train ladder", flush=True)
 
     # re-audit
     L2 = json.loads(ladder_path.read_text(encoding="utf-8")) if ladder_path.is_file() else {}

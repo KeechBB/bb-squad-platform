@@ -373,6 +373,52 @@ def _match_id_dt(mid: str) -> datetime | None:
     return None
 
 
+def load_bp_public_view(*, with_blocks: bool) -> dict:
+    """Public matches for Battle Pass. Never json.loads the multi-GB ledger."""
+    try:
+        import public_rp_store as STORE  # noqa: WPS433
+    except Exception as e:
+        print(f"BP: rp store import failed: {e}", flush=True)
+        STORE = None  # type: ignore
+    if STORE is not None and STORE.ready():
+        slim = STORE.load_slim()
+        if not with_blocks:
+            return {"matches": list(slim.get("matches") or []), "players": {}}
+        cut = ""
+        state_cut = ""
+        try:
+            state_cut = str((load_state() or {}).get("cutoverAfterMatchId") or "")
+        except Exception:
+            state_cut = ""
+        cut = state_cut
+        matches = []
+        for row in slim.get("matches") or []:
+            if not isinstance(row, dict):
+                continue
+            mid = str(row.get("id") or "")
+            if not mid:
+                continue
+            if cut and not match_after_cutover(mid, cut):
+                matches.append(row)
+                continue
+            block = STORE.load_block(mid)
+            matches.append(block or row)
+        return {"matches": matches, "players": {}}
+    if LEDGER.is_file() and LEDGER.stat().st_size < 80_000_000:
+        try:
+            data = json.loads(LEDGER.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+        except Exception:
+            return {}
+    if LEDGER.is_file():
+        print(
+            f"BP: refuse to load {LEDGER.stat().st_size} byte ledger; split rp-store first",
+            flush=True,
+        )
+    return {"matches": [], "players": {}}
+
+
 def cutover_before_s3(ledger: dict) -> str:
     """Last ledger match strictly before Season 3 start (14.12.2026 17:00 MSK).
 
@@ -1913,12 +1959,7 @@ def finalize(state: dict, registered: dict[str, dict] | None = None) -> dict:
 
 def apply_blocks(blocks: list[dict], aliases: dict | None = None) -> dict:
     aliases = aliases if aliases is not None else load_alias_keys()
-    ledger = {}
-    if LEDGER.is_file():
-        try:
-            ledger = json.loads(LEDGER.read_text(encoding="utf-8"))
-        except Exception:
-            ledger = {}
+    ledger = load_bp_public_view(with_blocks=False)
     state = ensure_cutover(load_state(), ledger)
     registered = load_registered()
     total_adv = 0
@@ -1939,9 +1980,7 @@ def apply_blocks(blocks: list[dict], aliases: dict | None = None) -> dict:
 
 
 def sync_cutover_only() -> dict:
-    ledger = {}
-    if LEDGER.is_file():
-        ledger = json.loads(LEDGER.read_text(encoding="utf-8"))
+    ledger = load_bp_public_view(with_blocks=False)
     state = ensure_cutover(load_state(), ledger)
     registered = load_registered()
     aliases = load_alias_keys()
@@ -1976,6 +2015,61 @@ def _train_bp_match_id(row: dict) -> str:
         return f"tr-{sk.lower()}-{slug}"[:80]
     local = start.astimezone(MSK)
     return f"{local.strftime('%Y%m%d-%H%M')}-{slug}-{sk.lower()}"[:80]
+
+
+def _slice_train_log(log_path: Path, start: datetime, end: datetime, mid: str) -> Path:
+    """Parse only the match window. A pinned night log can be several GB."""
+    try:
+        size = log_path.stat().st_size
+    except OSError:
+        return log_path
+    if size <= 40_000_000:
+        return log_path
+    dest_dir = HERE / "_tmp_bp_train_slices"
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    safe = re.sub(r"[^a-zA-Z0-9._-]+", "-", mid)[:80] or "match"
+    dest = dest_dir / f"{safe}.log"
+    if dest.is_file() and dest.stat().st_size > 0 and dest.stat().st_mtime >= log_path.stat().st_mtime:
+        return dest
+    t0 = start - timedelta(minutes=2)
+    t1 = end + timedelta(minutes=2)
+    if t0.tzinfo is None:
+        t0 = t0.replace(tzinfo=timezone.utc)
+    if t1.tzinfo is None:
+        t1 = t1.replace(tzinfo=timezone.utc)
+    n = 0
+    tmp = dest.with_suffix(".log.tmp")
+    try:
+        with log_path.open("r", encoding="utf-8", errors="replace") as inf, tmp.open(
+            "w", encoding="utf-8"
+        ) as out:
+            for line in inf:
+                if len(line) < 22 or line[0] != "[":
+                    continue
+                stamp = line[1:20]
+                try:
+                    ts = R.parse_ts(stamp)
+                except Exception:
+                    continue
+                if ts.tzinfo is None:
+                    ts = ts.replace(tzinfo=timezone.utc)
+                if ts < t0:
+                    continue
+                if ts > t1:
+                    if n > 50:
+                        break
+                    continue
+                out.write(line)
+                n += 1
+        if n:
+            os.replace(tmp, dest)
+            print(f"BP: sliced train log {log_path.name} → {dest.name} lines={n}", flush=True)
+            return dest
+        tmp.unlink(missing_ok=True)
+    except Exception as e:
+        print(f"BP: train slice failed {mid}: {type(e).__name__}: {e}", flush=True)
+        tmp.unlink(missing_ok=True)
+    return log_path
 
 
 def _resolve_train_log(row: dict) -> Path | None:
@@ -2062,7 +2156,7 @@ def collect_train_bp_blocks(
             "start": start,
             "end": end,
             "log": log_path.name,
-            "logPath": log_path,
+            "logPath": _slice_train_log(log_path, start, end, mid),
             "serverKey": sk,
             "score1": row.get("score1"),
             "score2": row.get("score2"),
@@ -2116,12 +2210,7 @@ def rebuild_from_ledger() -> dict:
     Use after nick-key matching fixes so already-scored matches are re-applied
     without double-counting (progress is reset first).
     """
-    ledger: dict = {}
-    if LEDGER.is_file():
-        try:
-            ledger = json.loads(LEDGER.read_text(encoding="utf-8"))
-        except Exception:
-            ledger = {}
+    ledger = load_bp_public_view(with_blocks=True)
     state = ensure_cutover(load_state(), ledger)
     cut = str(state.get("cutoverAfterMatchId") or "")
     registered = load_registered()
@@ -2215,12 +2304,7 @@ def audit_bp_vs_ledger(*, last: int = 40) -> dict:
     ``last`` — сколько хвоста проверять (0 / отрицательное = все после cutover).
     Кейс Diray 22.10: матч уже в rp-ledger, но не в scoredMatchIds → 1/2 вместо 2/2.
     """
-    ledger: dict = {}
-    if LEDGER.is_file():
-        try:
-            ledger = json.loads(LEDGER.read_text(encoding="utf-8"))
-        except Exception:
-            ledger = {}
+    ledger = load_bp_public_view(with_blocks=True)
     state = load_state()
     cut = str(state.get("cutoverAfterMatchId") or "")
     scored = {str(x) for x in (state.get("scoredMatchIds") or [])}
@@ -2291,7 +2375,7 @@ def audit_today_players(*, day: str | None = None, fix: bool = False) -> dict:
     """
     day = str(day or _msk_ymd_now()).strip()
     # День целиком после конца S2 (YYYYMMDD > 20261130) — подсчёт не ведём.
-    if day.isdigit() and int(day) > 20261130:
+    if day.isdigit() and int(day) > int(S3_END.strftime("%Y%m%d")):
         return {
             "ok": True,
             "day": day,
@@ -2306,12 +2390,7 @@ def audit_today_players(*, day: str | None = None, fix: bool = False) -> dict:
             "healAction": "season_frozen",
             "scoredCount": len(load_state().get("scoredMatchIds") or []),
         }
-    ledger: dict = {}
-    if LEDGER.is_file():
-        try:
-            ledger = json.loads(LEDGER.read_text(encoding="utf-8"))
-        except Exception:
-            ledger = {}
+    ledger = load_bp_public_view(with_blocks=True)
     state = load_state()
     cut = str(state.get("cutoverAfterMatchId") or "")
     scored = {str(x) for x in (state.get("scoredMatchIds") or [])}
@@ -2464,12 +2543,7 @@ def heal_bp_vs_ledger(
     - После S2_END: матчи 01.12+ не «дыры»; но дыры *внутри* окна S2
       (ledger есть, в BP нет) всё ещё чиним — иначе финальный топ залипает.
     """
-    ledger: dict = {}
-    if LEDGER.is_file():
-        try:
-            ledger = json.loads(LEDGER.read_text(encoding="utf-8"))
-        except Exception:
-            ledger = {}
+    ledger = load_bp_public_view(with_blocks=True)
     rep = audit_bp_vs_ledger(last=last)
     missing = list(rep.get("missingAllIds") or rep.get("missingIds") or [])
     if rep.get("ok") and not missing:

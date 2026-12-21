@@ -596,6 +596,9 @@ def alert_stale_pending(data_dir: Path, *, kind: str = "train") -> list[str]:
 
 
 def run_rp_rebuild(kv_public: Path, *, kind: str = "train") -> int:
+    if kind == "train":
+        print("train RP removed — rebuild skipped", flush=True)
+        return 0
     env = {**os.environ, "BB_KV_PUBLIC": str(kv_public)}
     script = (
         HERE / "build_train_rp_ledger.py"

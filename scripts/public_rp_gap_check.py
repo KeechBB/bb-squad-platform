@@ -3,6 +3,7 @@
 
 The collector already scores on its own tick. This is the backstop when that
 tick was skipped or the database write failed after the file was saved.
+Watches PB1 and PB2. While the pause file is present, do not start the scorer.
 """
 
 from __future__ import annotations
@@ -15,8 +16,10 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 LOCK = HERE / "_tmp_public_rp.lock"
+PAUSE = HERE / "_tmp_public_rp_pause"
 LOCK_TTL = 600
 LAG = timedelta(minutes=3)
+PUBLIC_SERVERS = ("TPUB1", "TPUB2", "PB1", "PB2", "PUB")
 
 
 def _busy() -> bool:
@@ -52,8 +55,9 @@ def _ended_ahead() -> bool:
             cur.execute(
                 """
                 SELECT MAX("endedAt") FROM "PublicMatch"
-                WHERE "serverKey" IN ('TPUB1', 'PB1', 'PUB')
-                """
+                WHERE "serverKey" = ANY(%s)
+                """,
+                (list(PUBLIC_SERVERS),),
             )
             ended = cur.fetchone()
     if not ended or ended[0] is None:
@@ -90,6 +94,9 @@ def main() -> int:
         _heal_profile_holes()
     except Exception as e:
         print(f"gap check: profile hole fill failed: {type(e).__name__}: {e}", flush=True)
+    if PAUSE.is_file():
+        print("gap check: public RP paused", flush=True)
+        return 0
     try:
         ahead = _ended_ahead()
     except Exception as e:

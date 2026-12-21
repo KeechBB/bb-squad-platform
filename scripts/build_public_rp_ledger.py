@@ -41,7 +41,7 @@ TIERS = PLATFORM.parent / "KV" / "public" / "data" / "tiers.json"
 # Rating starts from this date (MSK calendar day). Older log matches are ignored.
 PUBLIC_RP_EPOCH = (os.environ.get("PUBLIC_RP_EPOCH") or "2026-10-03").strip()
 # Keep rebuilds tractable on large daily logs (rolling window).
-MATCH_LOOKBACK_DAYS = int(os.environ.get("PUBLIC_RP_LOOKBACK_DAYS") or "14")
+MATCH_LOOKBACK_DAYS = int(os.environ.get("PUBLIC_RP_LOOKBACK_DAYS") or "21")
 
 
 def load_dotenv(path: Path) -> None:
@@ -268,6 +268,10 @@ def resolve_log_paths(local_only: bool) -> list[Path]:
 
 
 def write_empty(note: str) -> None:
+    # A missing log window must never replace the live multi-GB ledger.
+    if OUT_PRIMARY.is_file() and OUT_PRIMARY.stat().st_size > 1_000_000:
+        print(f"refuse empty overwrite of live ledger: {note}", flush=True)
+        return
     payload = {
         "version": 1,
         "updatedAt": datetime.now(timezone.utc).isoformat(),
@@ -1087,6 +1091,311 @@ def _match_hist_row(
     }
 
 
+def _slim_row_from_player(p: dict) -> dict:
+    slim_ms = []
+    for m in p.get("matches") or []:
+        ev = m.get("kills") or []
+        if m.get("giveupKills"):
+            kill_n = len(ev)
+            veh_n = int(m.get("vehicleKills") or 0)
+        elif ev and isinstance(ev[0], dict):
+            kill_n = sum(1 for e in ev if e.get("kind") == "die")
+            veh_n = sum(1 for e in ev if e.get("kind") == "vehicle_kill")
+        else:
+            veh_n = int(m.get("vehicleKills") or 0)
+            kill_n = max(0, len(ev) - veh_n)
+        nok_ev = m.get("noks") or []
+        if nok_ev and isinstance(nok_ev[0], dict):
+            nok_n = sum(1 for e in nok_ev if e.get("kind") == "nok")
+        else:
+            nok_n = len(nok_ev)
+        nok_n = max(int(nok_n), int(kill_n))
+        slim_ms.append(
+            {
+                "id": m.get("id"),
+                "kills": kill_n,
+                "giveupKills": True,
+                "deaths": len(m.get("deaths") or []),
+                "noks": nok_n,
+                "revives": len(m.get("revives") or []),
+                "vehicleKills": veh_n,
+                "dmg": int(round(float(m.get("dmg") or 0))),
+                "net": round(float(m.get("net") or 0), 1),
+                "won": m.get("won"),
+            }
+        )
+    row = {
+        "nick": p.get("nick"),
+        "rp": p.get("rp"),
+        "rankLabel": p.get("rankLabel"),
+        "rankKey": p.get("rankKey"),
+        "roman": p.get("roman"),
+        "predator": p.get("predator"),
+        "predatorPlace": p.get("predatorPlace"),
+        "matches": slim_ms,
+    }
+    if p.get("steamId"):
+        row["steamId"] = p.get("steamId")
+    return row
+
+
+def _publish_slim(slim: dict, new_ids: set[str]) -> None:
+    slim_text = json.dumps(slim, ensure_ascii=False, separators=(",", ":")) + "\n"
+    OUT_LADDER_PRIMARY.parent.mkdir(parents=True, exist_ok=True)
+    tmp = OUT_LADDER_PRIMARY.with_suffix(".json.tmp")
+    tmp.write_text(slim_text, encoding="utf-8")
+    os.replace(tmp, OUT_LADDER_PRIMARY)
+    print(f"Wrote slim {OUT_LADDER_PRIMARY} ({OUT_LADDER_PRIMARY.stat().st_size} bytes)")
+    try:
+        gen = PLATFORM / "data" / "cache" / "public-rating-generation"
+        gen.parent.mkdir(parents=True, exist_ok=True)
+        gen.write_text(
+            datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
+            encoding="utf-8",
+        )
+    except Exception as e:
+        print(f"clan-stats gen bump failed: {e}", flush=True)
+    import publish_public_surfaces as PUBLISH  # noqa: WPS433
+    import rp_ladder_db as RPDB  # noqa: WPS433
+
+    RPDB.sync_required("PUBLIC", slim)
+    PUBLISH.publish_match_rows(slim, new_ids)
+    try:
+        PUBLISH.fill_profile_holes(slim)
+    except Exception as e:
+        print(f"warn: profile hole fill skipped: {type(e).__name__}: {e}", flush=True)
+    PUBLISH.drop_rating_cache()
+
+
+def _bp_after_public(match_blocks: list[dict], aliases: dict) -> None:
+    try:
+        import build_battle_pass as BP  # noqa: WPS433
+
+        if match_blocks:
+            BP.apply_blocks(match_blocks, aliases=aliases)
+        else:
+            BP.sync_cutover_only()
+        heal = BP.heal_bp_vs_ledger(last=40, fix=True)
+        if heal.get("healed"):
+            print(
+                f"BP heal: action={heal.get('action')} before={heal.get('beforeMissing')}",
+                flush=True,
+            )
+    except Exception as e:
+        print(f"warn: Battle Pass sync skipped: {type(e).__name__}: {e}", flush=True)
+
+
+def append_via_store(
+    matches: list[dict],
+    aliases: dict,
+    *,
+    rescore_ids: set[str] | None = None,
+) -> None:
+    """Append unscored public matches without loading rp-ledger.json."""
+    import public_rp_store as STORE  # noqa: WPS433
+
+    STORE.ensure_split(OUT_PRIMARY, OUT_LADDER_PRIMARY)
+    slim = STORE.load_slim()
+    if not slim.get("players"):
+        raise SystemExit("rp-store: slim ladder missing, refuse append")
+
+    rescore_ids = set(rescore_ids or [])
+    if rescore_ids:
+        print(f"rp-store rewind {sorted(rescore_ids)}", flush=True)
+        touched_rewind: set[str] = set()
+        for mid in sorted(rescore_ids):
+            block = STORE.load_block(mid) or {}
+            for key in (block.get("netByKey") or {}):
+                touched_rewind.add(str(key))
+        for key in touched_rewind:
+            player = STORE.load_player(key)
+            if not player:
+                continue
+            kept = [
+                m
+                for m in (player.get("matches") or [])
+                if str(m.get("id") or "") not in rescore_ids
+            ]
+            player["matches"] = kept
+            player["rp"] = _implied_rp_from_nets(kept)
+            info = R.rp_rank(float(player["rp"]))
+            player["rankLabel"] = info["label"]
+            player["rankKey"] = info["rankKey"]
+            player["roman"] = info["roman"]
+            player["predator"] = info["predator"]
+            STORE.save_player(key, player)
+            slim_players = slim.setdefault("players", {})
+            if key in slim_players:
+                slim_players[key] = _slim_row_from_player(player)
+        slim["matches"] = [
+            m
+            for m in (slim.get("matches") or [])
+            if str((m or {}).get("id") or "") not in rescore_ids
+        ]
+
+    done_ids = {
+        str(m.get("id"))
+        for m in (slim.get("matches") or [])
+        if isinstance(m, dict) and m.get("id")
+    }
+    pending = [m for m in matches if m["id"] not in done_ids or m["id"] in rescore_ids]
+    pending.sort(key=lambda m: m["start"])
+    if not pending:
+        print(
+            f"public RP up to date ({len(done_ids)} matches) — nothing to append",
+            flush=True,
+        )
+        try:
+            import publish_public_surfaces as PUBLISH  # noqa: WPS433
+
+            PUBLISH.catch_up(OUT_LADDER_PRIMARY)
+        except Exception as e:
+            print(f"warn: public surface catch-up skipped: {e}", flush=True)
+        _bp_after_public([], aliases)
+        return
+
+    print(f"rp-store pending={len(pending)} existing={len(done_ids)}", flush=True)
+    steam_to_nick: dict[str, str] = {}
+    rp: dict[str, float] = {}
+    disp: dict[str, str] = {}
+    for key, player in (slim.get("players") or {}).items():
+        if not isinstance(player, dict):
+            continue
+        try:
+            rp[str(key)] = float(player.get("rp") or R.START_RP)
+        except (TypeError, ValueError):
+            rp[str(key)] = float(R.START_RP)
+        disp[str(key)] = str(player.get("nick") or key)
+
+    log_index_cache: dict[str, dict] = {}
+    match_blocks: list[dict] = []
+    for m in pending:
+        block = process_match(m, steam_to_nick, aliases, rp, disp, log_index_cache)
+        if block:
+            match_blocks.append(block)
+    if not match_blocks:
+        print("pending matches had no combat — leaving shards unchanged", flush=True)
+        return
+
+    touched: dict[str, dict] = {}
+    for block in match_blocks:
+        STORE.save_block(
+            {
+                kk: vv
+                for kk, vv in block.items()
+                if kk not in ("netByKey", "dmgByKey", "combatants")
+            }
+        )
+        for key in block.get("netByKey") or {}:
+            key = str(key)
+            player = touched.get(key) or STORE.load_player(key) or {
+                "nick": disp.get(key, key),
+                "rp": R.START_RP,
+                "matches": [],
+            }
+            seen = {
+                str(row.get("id") or "")
+                for row in (player.get("matches") or [])
+                if isinstance(row, dict)
+            }
+            mid = str(block.get("id") or "")
+            if mid and mid not in seen:
+                player.setdefault("matches", []).append(
+                    _match_hist_row(
+                        block,
+                        key,
+                        aliases,
+                        nick_hint=str(disp.get(key) or player.get("nick") or "") or None,
+                    )
+                )
+            if key.startswith("s#") and key[2:].startswith("7656"):
+                player["steamId"] = key[2:]
+            player["nick"] = disp.get(key) or player.get("nick") or key
+            touched[key] = player
+
+    for key, player in touched.items():
+        player["rp"] = _implied_rp_from_nets(player.get("matches"))
+        info = R.rp_rank(float(player["rp"]))
+        player["rankLabel"] = info["label"]
+        player["rankKey"] = info["rankKey"]
+        player["roman"] = info["roman"]
+        player["predator"] = info["predator"]
+        STORE.save_player(key, player)
+        slim.setdefault("players", {})[key] = _slim_row_from_player(player)
+
+    ranked = sorted(
+        (slim.get("players") or {}).items(),
+        key=lambda item: -float((item[1] or {}).get("rp") or R.START_RP),
+    )
+    place = 0
+    leaderboard = []
+    for key, player in ranked:
+        if not isinstance(player, dict):
+            continue
+        info = R.rp_rank(float(player.get("rp") or R.START_RP))
+        player["rankLabel"] = info["label"]
+        player["rankKey"] = info["rankKey"]
+        player["roman"] = info["roman"]
+        player["predator"] = info["predator"]
+        if info["predator"]:
+            place += 1
+            player["predatorPlace"] = place
+        else:
+            player["predatorPlace"] = None
+        leaderboard.append(
+            {
+                "nick": player.get("nick"),
+                "rp": player.get("rp"),
+                "rankLabel": player.get("rankLabel"),
+                "rankKey": player.get("rankKey"),
+                "predatorPlace": player.get("predatorPlace"),
+            }
+        )
+    known = {
+        str(m.get("id"))
+        for m in (slim.get("matches") or [])
+        if isinstance(m, dict) and m.get("id")
+    }
+    for block in match_blocks:
+        mid = str(block.get("id") or "")
+        if mid and mid not in known:
+            slim.setdefault("matches", []).append(
+                {
+                    "id": mid,
+                    "date": block.get("date"),
+                    "map": block.get("map"),
+                    "score1": block.get("score1"),
+                    "score2": block.get("score2"),
+                    "winnerTeam": block.get("winnerTeam"),
+                }
+            )
+            known.add(mid)
+    slim["updatedAt"] = datetime.now(timezone.utc).isoformat()
+    slim["leaderboard"] = leaderboard
+    slim["pMax"] = max(
+        (float(p.get("rp") or R.START_RP) for p in (slim.get("players") or {}).values()),
+        default=R.START_RP,
+    )
+    new_ids = {str(b.get("id")) for b in match_blocks if b.get("id")}
+    _publish_slim(slim, new_ids)
+    print("TOP 10:")
+    for i, row in enumerate(leaderboard[:10], 1):
+        print(f"  {i}. {row['nick']:20} RP {float(row['rp']):7.1f}  {row['rankLabel']}")
+
+    try:
+        import rp_post_ingest_audit as AUD  # noqa: WPS433
+
+        fix = (os.environ.get("RP_AUDIT_FIX") or "1").strip().lower() not in (
+            "0",
+            "false",
+            "no",
+        ) and (os.environ.get("RP_AUDIT_REPAIR_PASS") or "").strip() != "1"
+        AUD.run_audit_on_blocks("public", match_blocks, fix=fix, players=touched)
+    except Exception as e:
+        print(f"warn: RP audit skipped: {type(e).__name__}: {e}", flush=True)
+    _bp_after_public(match_blocks, aliases)
+
+
 def main() -> None:
     try:
         sys.stdout.reconfigure(encoding="utf-8")
@@ -1248,6 +1557,38 @@ def main() -> None:
                 flush=True,
             )
             return
+
+    ledger_bytes = OUT_PRIMARY.stat().st_size if OUT_PRIMARY.is_file() else 0
+    use_store = ledger_bytes > 80_000_000
+    try:
+        import public_rp_store as STORE  # noqa: WPS433
+
+        use_store = use_store or STORE.ready()
+    except Exception:
+        pass
+    if use_store:
+        if force_full:
+            print(
+                "ABORT --full: public ledger is sharded. Incremental append only.",
+                flush=True,
+            )
+            return
+        if args.rescore_last:
+            slim_ids = sorted(_ledger_match_ids())
+            for mid in slim_ids[-max(0, int(args.rescore_last)) :]:
+                rescore_ids.add(mid)
+        rescore_from = str(args.rescore_from or "").strip()
+        if rescore_from:
+            universe = sorted(_ledger_match_ids() | {m["id"] for m in matches})
+            if rescore_from not in universe:
+                hit = next((x for x in universe if rescore_from in x), None)
+                if hit:
+                    rescore_from = hit
+            for mid in universe:
+                if mid >= rescore_from:
+                    rescore_ids.add(mid)
+        append_via_store(matches, aliases, rescore_ids=rescore_ids)
+        return
 
     if not force_full and not rescore_ids and not args.rescore_last and not str(args.rescore_from or "").strip():
         done_fast = _ledger_match_ids()

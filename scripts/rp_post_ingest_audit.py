@@ -412,7 +412,10 @@ def run_audit_on_blocks(
 
 
 def _fix_train_run(ids: list[str]) -> int:
-    """Rebuild train RP ledger when audit finds desyncs."""
+    """Train RP is permanently off. Training matches stay; the ladder does not."""
+    if ids:
+        print("train RP removed — rebuild skipped", flush=True)
+    return 0
     if not ids:
         return 0
     if (os.environ.get("RP_AUDIT_REPAIR_PASS") or "").strip() == "1":

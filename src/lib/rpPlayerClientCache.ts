@@ -54,6 +54,7 @@ export function loadRpPlayer(
 ): Promise<RpPlayer | null> {
   const clean = String(nick || "").trim();
   if (!clean) return Promise.resolve(null);
+  if (kind === "train") return Promise.resolve(null);
   const k = key(kind, clean);
   const now = Date.now();
   const hit = store.get(k);

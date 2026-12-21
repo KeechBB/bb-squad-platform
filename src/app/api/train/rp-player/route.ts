@@ -14,7 +14,7 @@ export async function GET(req: Request) {
   }
   void nick;
   return NextResponse.json(
-    { player: null },
+    { player: null, removed: true },
     {
       headers: {
         "Cache-Control": "private, max-age=60, stale-while-revalidate=120",

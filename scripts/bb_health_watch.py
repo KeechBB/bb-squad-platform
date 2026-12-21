@@ -47,7 +47,6 @@ HEAVY_WORKER_NEEDLES = (
     "sync_train_from_tr1_logs.py",
     "sync_kv_cw_from_tr_logs.py",
     "sync_tournament_from_tr_logs.py",
-    "build_train_rp_ledger.py",
 )
 
 
@@ -534,6 +533,10 @@ def check_bp_sync(st: dict, *, autofix: bool = True) -> None:
     now = time.time()
     last = float(st.get("bp_sync_at") or 0)
     if now - last < 900:
+        return
+    # Full BP rebuild reads multi-GB training log caches and stalls the site.
+    if (HERE / "_tmp_bp_sync_pause").is_file():
+        print("bp sync paused", flush=True)
         return
     st["bp_sync_at"] = now
     try:

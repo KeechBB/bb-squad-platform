@@ -125,13 +125,50 @@ export async function loadPublicRpLedger(): Promise<RpLedger | null> {
   return loadCanonicalPublicJson("rp-ledger.json");
 }
 
-/** One player from the public ledger. Never JSON.parse the whole file. */
+async function publicRpStoreReady(): Promise<boolean> {
+  try {
+    const { readFile } = await import("fs/promises");
+    const { join } = await import("path");
+    const raw = await readFile(
+      join(process.cwd(), "data", "public", "rp-store", "index.json"),
+      "utf8"
+    );
+    const doc = JSON.parse(raw) as { ready?: boolean };
+    return Boolean(doc?.ready);
+  } catch {
+    return false;
+  }
+}
+
+/** One player from the sharded store. Never JSON.parse the whole ledger. */
 async function extractPublicRpPlayerFromLedger(
   key: string
 ): Promise<RpPlayer | null> {
-  const want = nickKey(key);
-  if (!want) return null;
+  const rawKey = String(key || "").trim();
+  if (!rawKey) return null;
   const { join } = await import("path");
+  const { readFile } = await import("fs/promises");
+  if (await publicRpStoreReady()) {
+    const hex = Buffer.from(rawKey, "utf8").toString("hex");
+    try {
+      const raw = await readFile(
+        join(
+          process.cwd(),
+          "data",
+          "public",
+          "rp-store",
+          "players",
+          `${hex}.json`
+        ),
+        "utf8"
+      );
+      return JSON.parse(raw) as RpPlayer;
+    } catch {
+      return null;
+    }
+  }
+  const want = nickKey(rawKey);
+  if (!want) return null;
   const { extractRpPlayerAt } = await import("@/lib/rpPlayerExtract");
   return extractRpPlayerAt(
     join(process.cwd(), "data", "public", "rp-ledger.json"),
