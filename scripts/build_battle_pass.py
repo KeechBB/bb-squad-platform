@@ -2017,6 +2017,28 @@ def _train_bp_match_id(row: dict) -> str:
     return f"{local.strftime('%Y%m%d-%H%M')}-{slug}-{sk.lower()}"[:80]
 
 
+def _train_result_from_log(log_path: Path, start: datetime) -> dict:
+    """Winner and faction map live in the match result lines, not in auto-match rows."""
+    try:
+        found = R.discover_matches([log_path], min_sec=180)
+    except Exception as e:
+        print(f"BP: train discover failed {log_path.name}: {type(e).__name__}: {e}", flush=True)
+        return {}
+    best = None
+    best_delta = None
+    for item in found:
+        st = item.get("start")
+        if not isinstance(st, datetime):
+            continue
+        if st.tzinfo is None:
+            st = st.replace(tzinfo=timezone.utc)
+        delta = abs((st - start).total_seconds())
+        if delta <= 180 and (best_delta is None or delta < best_delta):
+            best = item
+            best_delta = delta
+    return best or {}
+
+
 def _slice_train_log(log_path: Path, start: datetime, end: datetime, mid: str) -> Path:
     """Parse only the match window. A pinned night log can be several GB."""
     try:
@@ -2148,6 +2170,13 @@ def collect_train_bp_blocks(
             print(f"BP: train skip {mid} — log missing ({row.get('log')})", flush=True)
             continue
         sk = str(row.get("serverKey") or "TR1").strip().upper() or "TR1"
+        sliced = _slice_train_log(log_path, start, end, mid)
+        meta = _train_result_from_log(sliced, start)
+        if not (meta.get("factionToTeam") or {}):
+            meta = _train_result_from_log(log_path, start) or meta
+        winner = meta.get("winnerTeam")
+        if winner is None:
+            winner = row.get("winnerTeam")
         m = {
             "id": mid,
             "map": layer,
@@ -2155,13 +2184,13 @@ def collect_train_bp_blocks(
             # Keep tz-aware — process_match compares with aware log stamps.
             "start": start,
             "end": end,
-            "log": log_path.name,
-            "logPath": _slice_train_log(log_path, start, end, mid),
+            "log": sliced.name,
+            "logPath": sliced,
             "serverKey": sk,
-            "score1": row.get("score1"),
-            "score2": row.get("score2"),
-            "winnerTeam": row.get("winnerTeam"),
-            "factionToTeam": row.get("factionToTeam") or {},
+            "score1": meta.get("score1") if meta.get("score1") is not None else row.get("score1"),
+            "score2": meta.get("score2") if meta.get("score2") is not None else row.get("score2"),
+            "winnerTeam": winner,
+            "factionToTeam": meta.get("factionToTeam") or row.get("factionToTeam") or {},
         }
         try:
             block = PUB.process_match(
