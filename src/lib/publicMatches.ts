@@ -100,12 +100,21 @@ async function listPublicMatchesUncached(limit = 500): Promise<PublicMatchRow[]>
 }
 
 export async function listPublicMatches(limit = 500): Promise<PublicMatchRow[]> {
-  const cached = unstable_cache(
-    () => listPublicMatchesUncached(limit),
-    ["public-matches-list-v2", String(limit)],
-    { revalidate: 90 }
-  );
-  return cached();
+  try {
+    const cached = unstable_cache(
+      () => listPublicMatchesUncached(limit),
+      ["public-matches-list-v2", String(limit)],
+      { revalidate: 90 }
+    );
+    return await cached();
+  } catch (err) {
+    // Фоновый tsx вне Next: кэш Next недоступен, читаем матчи напрямую.
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/incrementalCache missing/i.test(msg)) {
+      return listPublicMatchesUncached(limit);
+    }
+    throw err;
+  }
 }
 
 export function normalizePublicMatchServerKey(
