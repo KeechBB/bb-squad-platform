@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { cronSecretOk, cronUnauthorized } from "@/lib/cronAuth";
 import { prisma } from "@/lib/prisma";
-import { warmClanPublicStats } from "@/lib/clanPublicStatsCache";
+import { getClanPublicStatsCached } from "@/lib/clanPublicStatsCache";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,7 +32,7 @@ export async function GET(req: Request) {
 
   for (const c of clans) {
     const t1 = Date.now();
-    const snap = await warmClanPublicStats(c.id, c.tag);
+    const snap = await getClanPublicStatsCached(c.id, c.tag);
     results.push({
       tag: c.tag,
       playersWithCombat: snap.public.playersWithCombat,

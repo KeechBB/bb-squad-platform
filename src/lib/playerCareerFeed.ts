@@ -841,6 +841,40 @@ export async function buildPlayerCareerFeed(nick: string): Promise<PlayerCareerF
   };
 }
 
+function careerFile(nick: string): string {
+  const key = nick
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9а-яё_-]+/gi, "_")
+    .slice(0, 80);
+  return `profiles/career/${key || "unknown"}.json`;
+}
+
+/** Профиль читает уже собранную карьеру. Лестницу RP страница не открывает. */
+export async function readStoredCareerFeed(
+  nick: string
+): Promise<PlayerCareerFeed> {
+  const name = String(nick || "").trim();
+  if (!name) return emptyPlayerCareerFeed();
+  const { readSnapshot } = await import("@/lib/diskSnapshot");
+  const hit = await readSnapshot<PlayerCareerFeed>(careerFile(name));
+  if (hit?.data && Array.isArray(hit.data.events)) return hit.data;
+  void import("@/lib/profileViewQueue")
+    .then((m) => m.markProfileViewStale(name))
+    .catch(() => undefined);
+  return emptyPlayerCareerFeed(name);
+}
+
+/** Фоновая сборка карьеры. Воркер сайта этот пересчёт не делает. */
+export async function rebuildCareerFeedFile(
+  nick: string
+): Promise<PlayerCareerFeed> {
+  const feed = await buildPlayerCareerFeed(nick);
+  const { writeSnapshot } = await import("@/lib/diskSnapshot");
+  await writeSnapshot(careerFile(nick), feed);
+  return feed;
+}
+
 export function emptyPlayerCareerFeed(nick = ""): PlayerCareerFeed {
   return {
     nick,

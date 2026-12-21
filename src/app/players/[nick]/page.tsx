@@ -5,6 +5,7 @@ import { notFound, permanentRedirect, redirect } from "next/navigation";
 import Link from "next/link";
 import { ProfilePageClient } from "@/components/ProfilePageClient";
 import { readStoredProfileView } from "@/lib/profileViewSnapshot";
+import { readStoredCareerFeed } from "@/lib/playerCareerFeed";
 import { buildProfileShell, type ProfileShellUser } from "@/lib/profileShell";
 import { TrainingSessionsCard } from "@/components/TrainingSessionsCard";
 import { ProfileHitmapCard } from "@/components/ProfileHitmapCard";
@@ -291,9 +292,10 @@ export default async function PlayerProfilePage({ params }: Props) {
   const initialShell = await buildProfileShell(user as ProfileShellUser, {
     isSelf: false,
   }).catch(() => null);
-  const initialView = await readStoredProfileView(shown, { live: false }).catch(
-    () => null
-  );
+  const [initialView, initialCareer] = await Promise.all([
+    readStoredProfileView(shown, { live: false }).catch(() => null),
+    readStoredCareerFeed(shown).catch(() => null),
+  ]);
   return (
     <ProfilePageClient
       subjectNick={shown}
@@ -301,6 +303,7 @@ export default async function PlayerProfilePage({ params }: Props) {
       initialNick={shown}
       initialView={initialView}
       initialShell={initialShell}
+      initialCareer={initialCareer}
     />
   );
 }

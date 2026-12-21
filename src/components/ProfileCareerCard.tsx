@@ -135,13 +135,11 @@ export function ProfileCareerCard({
       ? initial
       : emptyFeed(seedNick)
   );
-  const [loading, setLoading] = useState(
-    !(initial && (initial.events?.length || 0) > 0) && Boolean(seedNick)
-  );
+  const [loading, setLoading] = useState(!initial && Boolean(seedNick));
 
   useEffect(() => {
     if (!seedNick) return;
-    if (initial && (initial.events?.length || 0) > 0) return;
+    if (initial) return;
     let cancelled = false;
     setLoading(true);
     void (async () => {

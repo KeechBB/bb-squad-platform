@@ -122,17 +122,42 @@ export async function getClanPublicStatsCached(
   const hit = mem.get(clanId)?.data || (await readDisk(clanId));
   if (hit) {
     mem.set(clanId, { at: Date.now(), data: hit });
-    const age = ageMs(hit);
-    const genNewer = await publicNewerThan(hit);
-    if (age > FRESH_MS || genNewer) {
-      kickRebuild(clanId, tag);
-    }
     return hit;
   }
 
-  const waiting = inflight.get(clanId);
-  if (waiting) return waiting;
-  return rebuildOne(clanId, tag);
+  // Нет файла — не считаем паблик клана внутри сайта.
+  void tag;
+  void ageMs;
+  void publicNewerThan;
+  void kickRebuild;
+  return {
+    clanId,
+    tag,
+    builtAt: new Date(0).toISOString(),
+    public: {
+      windowDays: 0,
+      from: "",
+      to: "",
+      playersWithCombat: 0,
+      membersTotal: 0,
+      averages: {
+        avgKills: 0,
+        avgNok: 0,
+        avgRes: 0,
+        avgDeaths: 0,
+        avgKd: 0,
+        avgWinrate: null,
+        avgSessionLabel: "—",
+        avgVehicleKills: 0,
+        mvpMedicTotal: 0,
+        mvpKillerTotal: 0,
+        mvpArmorTotal: 0,
+      },
+      roles: [],
+      players: [],
+      maps: [],
+    },
+  };
 }
 
 /** After clan roster change — rebuild this clan in background. */
@@ -141,7 +166,7 @@ export function invalidateClanPublicStats(
   tag?: string
 ): void {
   mem.delete(clanId);
-  kickRebuild(clanId, tag);
+  void tag;
 }
 
 /** After PB1 match / ladder publish — refresh all real clans (background). */
@@ -152,14 +177,7 @@ export async function invalidateAllClanPublicStats(): Promise<void> {
   } catch {
     /* ignore */
   }
-  const clans = await prisma.clan.findMany({
-    where: { isExternal: false },
-    select: { id: true, tag: true },
-  });
-  for (const c of clans) {
-    mem.delete(c.id);
-    kickRebuild(c.id, c.tag);
-  }
+  // Пересборку делает фоновый скрипт, не воркер сайта.
 }
 
 /** Warm cache for one clan (await). Used by warm script / first deploy. */

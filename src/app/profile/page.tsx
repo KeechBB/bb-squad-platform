@@ -2,6 +2,7 @@ import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { ProfilePageClient } from "@/components/ProfilePageClient";
 import { readStoredProfileView } from "@/lib/profileViewSnapshot";
+import { readStoredCareerFeed } from "@/lib/playerCareerFeed";
 import { buildProfileShell, type ProfileShellUser } from "@/lib/profileShell";
 
 /**
@@ -39,7 +40,7 @@ export default async function ProfilePage() {
       })
     : null;
 
-  const [initialView, initialShell] = await Promise.all([
+  const [initialView, initialShell, initialCareer] = await Promise.all([
     nick
       ? readStoredProfileView(nick, { live: false }).catch(() => null)
       : Promise.resolve(null),
@@ -50,6 +51,7 @@ export default async function ProfilePage() {
           steamAvatar: session?.user?.steamAvatar,
         }).catch(() => null)
       : Promise.resolve(null),
+    nick ? readStoredCareerFeed(nick).catch(() => null) : Promise.resolve(null),
   ]);
 
   return (
@@ -57,6 +59,7 @@ export default async function ProfilePage() {
       initialNick={nick || undefined}
       initialView={initialView}
       initialShell={initialShell}
+      initialCareer={initialCareer}
     />
   );
 }

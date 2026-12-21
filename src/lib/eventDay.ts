@@ -252,10 +252,8 @@ export async function loadEventDayPublicStats(
   const sid = await resolveEventDaySteamId({ steamId, nick });
   if (!sid) return { day, kills: 0, res: 0 };
 
-  const fromLadder = await sumEventDayFromLadder(sid, day);
-  if (fromLadder) return { day, ...fromLadder };
-
-  // Запас: только Steam-ключ ProfileMatchLine (nick-ключ травил медиков res=0).
+  // Главная не открывает лестницу RP. Киллы и ресы уже лежат в строках истории.
+  // Только Steam-ключ ProfileMatchLine (nick-ключ травил медиков res=0).
   void nick;
   const steamKey = profileHistoryKey(sid, sid);
   if (!steamKey || steamKey === "angel#unresolved" || !steamKey.startsWith("s#")) {

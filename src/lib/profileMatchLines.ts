@@ -527,7 +527,6 @@ export async function loadReadyHistories(
     readProfileLines(nick, "public", 1, READY_TAKE, steamId),
     readProfileLines(nick, "cw", 1, READY_TAKE, steamId),
   ]);
-  refreshProfileLinesBackground(nick, steamId);
   return {
     trainHistory: train.rows,
     publicHistory: pub.rows,
@@ -612,7 +611,6 @@ export async function pageProfileLines(
     kind,
     await readProfileLines(nick, kind, page, pageSize, steamId)
   );
-  void ensureProfileLines(nick, kind, steamId).catch(() => {});
   if (kind === "public" && ready.page === 1 && ready.rows.length) {
     const { loadPublicRpOneFromDb: loadRpOne } = await import("@/lib/rpDbRead");
     const hit = await resolveCollision(nick, steamId);

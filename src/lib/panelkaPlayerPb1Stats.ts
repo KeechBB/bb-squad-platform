@@ -6,7 +6,7 @@ import fs from "fs";
 import path from "path";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { buildPlayerPublicCombatStats } from "@/lib/publicCombat";
+import type { PlayerPublicCombatStats } from "@/lib/publicCombat";
 import { rollingMainRoleWindow } from "@/lib/mainRoleWindow";
 import { mskRangeBoundsUtc } from "@/lib/squadRoles";
 import { canonKitName } from "@/lib/squadKits";
@@ -583,9 +583,16 @@ export async function buildPanelkaPlayerPb1Stats(opts: {
     buildVisitBars(opts.steamId, 90),
     favoriteKitBySteam(opts.steamId).catch(() => null),
     nick
-      ? buildPlayerPublicCombatStats(nick, { steamId: opts.steamId }).catch(
-          () => null
-        )
+      ? import("@/lib/profileViewSnapshot")
+          .then((m) => m.readStoredProfileView(nick, { live: false }))
+          .then((view) => {
+            const stats =
+              view.stats && typeof view.stats === "object"
+                ? (view.stats as { publicCombat?: PlayerPublicCombatStats | null })
+                : null;
+            return stats?.publicCombat ?? null;
+          })
+          .catch(() => null)
       : Promise.resolve(null),
     locationPromise,
     fetchSteamSquadPlaytime(opts.steamId),

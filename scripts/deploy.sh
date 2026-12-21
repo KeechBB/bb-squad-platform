@@ -438,21 +438,14 @@ else
   echo "==> WARN: no CRON_SECRET in .env — warm curls will 401" >&2
 fi
 
-echo "==> warm public rating snapshot (disk cache for /public)"
-curl -sk --max-time 120 -H 'Host: bb-squad.ru' \
-  --resolve bb-squad.ru:443:127.0.0.1 \
-  "${WARM_HDR[@]}" \
-  "https://127.0.0.1/api/warm/public-rating" || true
+echo "==> warm public rating snapshot (outside Next)"
+chmod +x "$ROOT/scripts/warm-public-rating.sh" 2>/dev/null || true
+nohup bash "$ROOT/scripts/warm-public-rating.sh" --all \
+  >>/var/log/bb-warm-public.log 2>&1 &
 
-echo "==> warm clan public stats cache (BB first, then all in background)"
-curl -sk --max-time 180 -H 'Host: bb-squad.ru' \
-  --resolve bb-squad.ru:443:127.0.0.1 \
-  "${WARM_HDR[@]}" \
-  "https://127.0.0.1/api/warm/clan-public-stats?tag=BB" || true
-nohup curl -sk --max-time 600 -H 'Host: bb-squad.ru' \
-  --resolve bb-squad.ru:443:127.0.0.1 \
-  "${WARM_HDR[@]}" \
-  "https://127.0.0.1/api/warm/clan-public-stats" \
+echo "==> warm clan public stats files (outside Next)"
+chmod +x "$ROOT/scripts/warm-clan-public-stats.sh" 2>/dev/null || true
+nohup bash "$ROOT/scripts/warm-clan-public-stats.sh" \
   >/var/log/bb-warm-clan-public-stats.log 2>&1 &
 
 # Keep /public hot every 5 min (shared disk snapshot across cluster workers).
@@ -460,7 +453,8 @@ nohup curl -sk --max-time 600 -H 'Host: bb-squad.ru' \
 if [[ -n "${WARM_SECRET}" ]]; then
   cat >/etc/cron.d/bb-squad-warm-public <<EOF
 CRON_TZ=Europe/Moscow
-*/5 * * * * root curl -sk --max-time 60 -o /dev/null -H 'Host: bb-squad.ru' -H 'x-cron-secret: ${WARM_SECRET}' --resolve bb-squad.ru:443:127.0.0.1 https://127.0.0.1/api/warm/public-rating >/dev/null 2>&1
+*/5 * * * * root flock -n /tmp/bb-warm-public.lock env BB_PLATFORM_ROOT=$ROOT bash $ROOT/scripts/warm-public-rating.sh >>/var/log/bb-warm-public.log 2>&1
+*/15 * * * * root flock -n /tmp/bb-warm-clan.lock env BB_PLATFORM_ROOT=$ROOT bash $ROOT/scripts/warm-clan-public-stats.sh >>/var/log/bb-warm-clan-public-stats.log 2>&1
 EOF
   chmod 644 /etc/cron.d/bb-squad-warm-public
 fi

@@ -1,7 +1,11 @@
 import { ProfileKvMatchHistory } from "@/components/ProfileKvStats";
 import { ProfileStatsTabs } from "@/components/ProfileStatsTabs";
 import { ProfileMatchHistoryTabs } from "@/components/ProfileMatchHistoryTabs";
-import { loadPlayerProfileHeavy } from "@/lib/playerProfileHeavy";
+import { readStoredProfileView } from "@/lib/profileViewSnapshot";
+import type {
+  PlayerProfileHistories,
+  PlayerProfileStats,
+} from "@/lib/playerProfileHeavy";
 
 type Props = {
   nick: string;
@@ -15,14 +19,16 @@ export async function ProfileHeavySection({
   mode = "full",
   defaultHistTab = "train",
 }: Props) {
-  const heavy = await loadPlayerProfileHeavy(nick);
+  const view = await readStoredProfileView(nick, { live: false });
+  const statsView = (view.stats || {}) as PlayerProfileStats;
+  const histView = (view.histories || {}) as PlayerProfileHistories;
 
   const stats = (
     <ProfileStatsTabs
-      kvStats={heavy.kvStats}
-      kvError={heavy.kvError}
-      trainStats={heavy.trainCombat}
-      publicStats={heavy.publicCombat}
+      kvStats={statsView.kvStats}
+      kvError={statsView.kvError}
+      trainStats={statsView.trainCombat}
+      publicStats={statsView.publicCombat}
     />
   );
 
@@ -30,17 +36,17 @@ export async function ProfileHeavySection({
     <>
       <div className="profile-area-kv-hist">
         <ProfileKvMatchHistory
-          matchHistory={heavy.cwHistory}
-          historyTotal={heavy.cwTotal}
+          matchHistory={histView.cwHistory || []}
+          historyTotal={histView.cwTotal}
           highlightNick={nick}
         />
       </div>
       <div className="profile-area-train-hist">
         <ProfileMatchHistoryTabs
-          trainHistory={heavy.trainHistory}
-          publicHistory={heavy.publicHistory}
-          trainTotal={heavy.trainTotal}
-          publicTotal={heavy.publicTotal}
+          trainHistory={histView.trainHistory || []}
+          publicHistory={histView.publicHistory || []}
+          trainTotal={histView.trainTotal}
+          publicTotal={histView.publicTotal}
           highlightNick={nick}
           defaultTab={defaultHistTab}
         />

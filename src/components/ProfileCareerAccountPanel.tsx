@@ -33,11 +33,17 @@ type Props = {
   account: AccountInitial;
   /** Чужой профиль — только просмотр анкеты, без «Изменить». */
   readOnly?: boolean;
+  career?: Parameters<typeof ProfileCareerCard>[0]["feed"];
 };
 
 type Panel = "career" | "account" | "bp";
 
-export function ProfileCareerAccountPanel({ nick, account, readOnly = false }: Props) {
+export function ProfileCareerAccountPanel({
+  nick,
+  account,
+  readOnly = false,
+  career = null,
+}: Props) {
   const [panel, setPanel] = useState<Panel>("career");
   const [bp, setBp] = useState<ProfileBpView | null>(null);
 
@@ -91,7 +97,12 @@ export function ProfileCareerAccountPanel({ nick, account, readOnly = false }: P
       </div>
       <div className="profile-career-account-body">
         {panel === "career" ? (
-          <ProfileCareerCard nick={nick} self={!readOnly} embedded />
+          <ProfileCareerCard
+            nick={nick}
+            self={!readOnly}
+            embedded
+            feed={career}
+          />
         ) : panel === "account" ? (
           readOnly ? (
             <ProfileAccountCard

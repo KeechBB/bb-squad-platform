@@ -383,3 +383,34 @@ export async function buildPublicMatchStats(
     deltas,
   };
 }
+
+function matchStatsRel(id: string): string {
+  const safe = String(id || "").replace(/[^a-zA-Z0-9_-]/g, "");
+  return `public/match-stats/${safe || "unknown"}.json`;
+}
+
+/** Модалка матча читает готовый файл. Лестницу RP запрос не открывает. */
+export async function readStoredPublicMatchStats(
+  matchId: string
+): Promise<PublicMatchStatsPayload | { ok: false; error: string }> {
+  const id = String(matchId || "").trim();
+  if (!id) return { ok: false, error: "matchId required" };
+  const { readSnapshot } = await import("@/lib/diskSnapshot");
+  const hit = await readSnapshot<PublicMatchStatsPayload>(matchStatsRel(id));
+  if (hit?.data?.ok) return hit.data;
+  return {
+    ok: false,
+    error: "Статистика игроков ещё считается — открой катку через пару минут",
+  };
+}
+
+/** Фоновая запись статистики матча. */
+export async function rebuildPublicMatchStatsFile(
+  matchId: string
+): Promise<boolean> {
+  const payload = await buildPublicMatchStats(matchId);
+  if (!payload.ok) return false;
+  const { writeSnapshot } = await import("@/lib/diskSnapshot");
+  await writeSnapshot(matchStatsRel(matchId), payload);
+  return true;
+}

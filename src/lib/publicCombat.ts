@@ -8,7 +8,7 @@ import { buildPublicAttendanceLeaderboard } from "@/lib/publicAttendance";
 import { buildPublicRpLeaderboard, lookupPlayerPublicRp } from "@/lib/publicRp";
 import { rpRankFromScore } from "@/lib/trainRp";
 import { prisma } from "@/lib/prisma";
-import { snapshotOrBuild, writeSnapshot } from "@/lib/diskSnapshot";
+import { writeSnapshot } from "@/lib/diskSnapshot";
 
 function nickKey(n: string) {
   return String(n || "")
@@ -416,7 +416,10 @@ async function buildPublicMvpIndex(): Promise<Record<string, PublicMvpCounts>> {
 
 /** Disk shared across PM2 workers — no per-worker unstable_cache stampede. */
 async function loadPublicMvpIndex(): Promise<Record<string, PublicMvpCounts>> {
-  return snapshotOrBuild(MVP_INDEX_REL, MVP_INDEX_FRESH_MS, buildPublicMvpIndex);
+  // Страница читает готовый индекс. Пересборку лестницы запрос не запускает.
+  const { readSnapshot } = await import("@/lib/diskSnapshot");
+  const hit = await readSnapshot<Record<string, PublicMvpCounts>>(MVP_INDEX_REL);
+  return hit?.data && typeof hit.data === "object" ? hit.data : {};
 }
 
 async function persistMvpIndexFromCombat(

@@ -708,11 +708,21 @@ export async function rebuildProfileViewFile(
   userId: string,
   nick: string
 ): Promise<ProfileViewPayload> {
+  const { ensureProfileLines } = await import("@/lib/profileMatchLines");
+  await Promise.all([
+    ensureProfileLines(nick, "train").catch(() => undefined),
+    ensureProfileLines(nick, "public").catch(() => undefined),
+    ensureProfileLines(nick, "cw").catch(() => undefined),
+  ]);
   const raw = await buildProfileViewPayload(userId, nick);
   // Иначе в файл уходит пустая publicHistory (heavy успел прочитать
   // до createMany), а «Открываю профиль…» потом ждёт живой догруз.
   const data = await enrichProfileLive(nick, raw);
   await writeSnapshot(fileFor(nick), data);
+  const { rebuildCareerFeedFile } = await import("@/lib/playerCareerFeed");
+  await rebuildCareerFeedFile(nick).catch((err) => {
+    console.warn("[profile] career file", nick, err);
+  });
   return data;
 }
 

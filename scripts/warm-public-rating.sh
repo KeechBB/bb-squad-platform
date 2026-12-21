@@ -36,4 +36,4 @@ fi
 export BB_PRISMA_CONNECTION_LIMIT=1
 export BB_PRISMA_POOL_TIMEOUT=8
 export BB_PRISMA_APP_NAME=bb-warm-public
-npx --yes tsx scripts/warm-public-rating.ts
+npx --yes tsx scripts/warm-public-rating.ts "$@"

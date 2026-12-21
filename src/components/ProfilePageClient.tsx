@@ -149,12 +149,16 @@ export function ProfilePageClient({
   initialNick,
   initialView = null,
   initialShell = null,
+  initialCareer = null,
 }: {
   subjectNick?: string;
   subjectSteamId?: string;
   initialNick?: string;
   initialView?: ProfileViewBundle | null;
   initialShell?: Shell | null;
+  initialCareer?: Parameters<
+    typeof ProfileCareerAccountPanel
+  >[0]["career"];
 } = {}) {
   if (initialNick && initialView) seedProfileView(initialNick, initialView);
   const { data: session, status } = useSession();
@@ -447,6 +451,7 @@ export function ProfilePageClient({
           <ProfileCareerAccountPanel
             nick={nickForKv}
             readOnly={readOnly}
+            career={initialCareer}
             account={{
               nick: shell.nick || "",
               discordTag: shell.discordTag,

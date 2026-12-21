@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import {
-  buildPlayerCareerFeed,
+  readStoredCareerFeed,
   emptyPlayerCareerFeed,
 } from "@/lib/playerCareerFeed";
 
@@ -18,7 +18,7 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "nick required" }, { status: 400 });
   }
   try {
-    const feed = await buildPlayerCareerFeed(nick);
+    const feed = await readStoredCareerFeed(nick);
     return NextResponse.json(feed, {
       headers: { "Cache-Control": "private, max-age=30" },
     });
