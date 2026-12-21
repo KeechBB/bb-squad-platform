@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import siphon_slice_matches as siphon
-from canon_match_write import server_key_from_label
+from canon_match_write import _utc_db_time, server_key_from_label
 from train_archive_input import load_training_archive, merge_training_matches
 
 
@@ -13,6 +13,10 @@ class TrainingArchiveTest(unittest.TestCase):
     def test_canonical_server_keys_cover_the_whole_training_fleet(self):
         for n in range(1, 6):
             self.assertEqual(server_key_from_label(f"BlackBerry {n} (TR{n})"), f"tr{n}")
+
+    def test_canonical_times_are_stored_as_utc_not_session_time(self):
+        moment = datetime.fromisoformat("2026-12-22T00:54:58+03:00")
+        self.assertEqual(_utc_db_time(moment), datetime(2026, 12, 21, 21, 54, 58))
 
     def test_scored_backup_slice_across_servers_and_live_size_limit(self):
         with tempfile.TemporaryDirectory() as tmp:

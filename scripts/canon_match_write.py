@@ -41,6 +41,12 @@ def _new_id() -> str:
     return "c" + secrets.token_hex(12)
 
 
+def _utc_db_time(value: datetime) -> datetime:
+    # Prisma DateTime is timestamp without time zone in Postgres. Passing a
+    # tz-aware parameter would otherwise convert it to the session timezone.
+    return value.astimezone(timezone.utc).replace(tzinfo=None)
+
+
 def slug_map(name: str) -> str:
     s = re.sub(r"[^a-z0-9]+", "", (name or "").lower())
     return s[:32] or "map"
@@ -396,7 +402,8 @@ def _upsert(
                     if started.tzinfo and ended.tzinfo and ended > started:
                         cur.execute(
                             'UPDATE "CanonMatch" SET "startedAt"=%s, "endedAt"=%s, "durationSec"=%s WHERE id=%s',
-                            (started, ended, int((ended-started).total_seconds()), match_id),
+                            (_utc_db_time(started), _utc_db_time(ended),
+                             int((ended - started).total_seconds()), match_id),
                         )
                 except (KeyError, ValueError):
                     pass
@@ -489,6 +496,7 @@ def confirm_archived_training(
     import psycopg2
 
     y, m = map(int, month.split("-"))
+    start_db, end_db = _utc_db_time(start), _utc_db_time(end)
     conn = psycopg2.connect(dsn)
     try:
         with conn, conn.cursor() as cur:
@@ -501,7 +509,8 @@ def confirm_archived_training(
                   AND EXISTS (SELECT 1 FROM "CanonMatchPlayer" p WHERE p."matchId"=c.id)
                   AND ("startedAt" IS DISTINCT FROM %s OR "endedAt" IS DISTINCT FROM %s)
                 """,
-                (start, end, int((end - start).total_seconds()), y, m, row["id"], server, start, end),
+                (start_db, end_db, int((end - start).total_seconds()), y, m, row["id"], server,
+                 start_db, end_db),
             )
             cur.execute(
                 """
@@ -511,7 +520,7 @@ def confirm_archived_training(
                   AND "startedAt"=%s AND "endedAt"=%s
                   AND EXISTS (SELECT 1 FROM "CanonMatchPlayer" p WHERE p."matchId"=c.id)
                 """,
-                (y, m, row["id"], server, start, end),
+                (y, m, row["id"], server, start_db, end_db),
             )
             if cur.fetchone():
                 return True
