@@ -1336,11 +1336,13 @@ export async function leagueBetBoard(opts: {
       const pot = m.bets
         .filter((b) => (m.status === "settled" ? b.status !== "refunded" : b.status === "pending"))
         .reduce((s, b) => s + b.amount, 0);
+      const counted = (b: { status: string }) =>
+        m.status === "settled" ? b.status !== "refunded" : b.status === "pending";
       const homeStake = m.bets
-        .filter((b) => b.pickFactionId === m.homeFactionId && b.status === "pending")
+        .filter((b) => b.pickFactionId === m.homeFactionId && counted(b))
         .reduce((s, b) => s + b.amount, 0);
       const awayStake = m.bets
-        .filter((b) => b.pickFactionId === m.awayFactionId && b.status === "pending")
+        .filter((b) => b.pickFactionId === m.awayFactionId && counted(b))
         .reduce((s, b) => s + b.amount, 0);
       const myBets = m.bets.filter((b) => {
         if (opts.viewerUserId && b.isPersonal && b.placedByUserId === opts.viewerUserId) {
@@ -1349,6 +1351,11 @@ export async function leagueBetBoard(opts: {
         if (!b.isPersonal && b.fromFactionId === opts.viewerFactionId) return true;
         return false;
       });
+      const liveBets = m.bets.filter((b) =>
+        m.status === "settled" ? b.status !== "refunded" : b.status === "pending"
+      );
+      const oddsOf = (stake: number) =>
+        pot > 0 && stake > 0 ? Math.round((pot / stake) * 100) / 100 : null;
       return {
         id: m.id,
         day: m.day,
@@ -1364,12 +1371,24 @@ export async function leagueBetBoard(opts: {
         pot,
         homeStake,
         awayStake,
+        homeOdds: oddsOf(homeStake),
+        awayOdds: oddsOf(awayStake),
         winnerId: m.winnerFactionId,
         myBets: myBets.map((b) => ({
           id: b.id,
           pickFactionId: b.pickFactionId,
           amount: b.amount,
           isPersonal: b.isPersonal,
+          status: b.status,
+          payout: b.payout,
+        })),
+        bets: liveBets.map((b) => ({
+          id: b.id,
+          nick: b.placedBy.nick || b.placedBy.name || b.placedBy.steamName || "игрок",
+          from: b.isPersonal ? "личный" : b.fromFaction?.name || "казна",
+          pickFactionId: b.pickFactionId,
+          pick: b.pickFaction.name,
+          amount: b.amount,
           status: b.status,
           payout: b.payout,
         })),

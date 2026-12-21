@@ -38443,7 +38443,7 @@ body:has(.faction-page--nora) .shell {
 .faction-league-row { cursor: pointer; }
 .faction-league-cal {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(248px, 1fr));
   gap: 8px;
 }
 .faction-league-card {
@@ -38451,12 +38451,14 @@ body:has(.faction-page--nora) .shell {
   flex-direction: column;
   align-items: flex-start;
   gap: 4px;
+  width: 100%;
   text-align: left;
   padding: 10px 12px;
   border-radius: 10px;
   border: 1px solid rgba(148, 163, 184, 0.28);
   background: rgba(15, 23, 42, 0.55);
   color: inherit;
+  font: inherit;
   cursor: pointer;
 }
 .faction-league-card.is-on {
@@ -38465,6 +38467,150 @@ body:has(.faction-page--nora) .shell {
 .faction-league-card-day {
   font-size: 0.82rem;
   color: #94a3b8;
+}
+.faction-league-card-meta {
+  display: block;
+  max-width: 100%;
+  white-space: nowrap;
+  color: #e2e8f0;
+  font-weight: 650;
+  font-size: 0.92rem;
+}
+.league-bet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: rgba(2, 6, 23, 0.72);
+}
+.league-bet-modal {
+  width: min(1120px, 96vw);
+  max-height: 92vh;
+  overflow: auto;
+  padding: 18px 18px 16px;
+  border-radius: 18px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: #0b1220;
+  color: #f8fafc;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.45);
+}
+.league-bet-modal-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+}
+.league-bet-modal-head h2 { margin: 4px 0 0; }
+.league-bet-live { margin: 8px 0 0; }
+.league-bet-radial {
+  position: relative;
+  min-height: 500px;
+  margin-top: 12px;
+}
+.league-bet-radial::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 36%;
+  width: 280px;
+  height: 280px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 1px dashed rgba(52, 211, 153, 0.28);
+  pointer-events: none;
+}
+.league-bet-hub,
+.league-bet-node {
+  border-radius: 18px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.92);
+  color: inherit;
+  text-align: left;
+}
+.league-bet-hub {
+  position: absolute;
+  left: 50%;
+  top: 36%;
+  transform: translate(-50%, -50%);
+  width: 188px;
+  min-height: 188px;
+  border-radius: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-align: center;
+  border-color: rgba(52, 211, 153, 0.55);
+  box-shadow: 0 0 0 10px rgba(52, 211, 153, 0.06);
+}
+.league-bet-hub strong { font-size: 1.45rem; }
+.league-bet-node {
+  position: absolute;
+  width: min(280px, 32%);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+}
+.league-bet-node--home { left: 0; top: 18px; }
+.league-bet-node--away { right: 0; top: 18px; }
+.league-bet-node--mine { left: 0; bottom: 8px; max-height: 190px; overflow: auto; }
+.league-bet-node--form { right: 0; bottom: 8px; width: min(360px, 40%); max-height: 250px; overflow: auto; }
+.league-bet-mine-line {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.league-bet-mine-line span { color: #cbd5e1; font-size: 0.92rem; }
+.league-bet-node.is-on {
+  border-color: rgba(52, 211, 153, 0.8);
+}
+.league-bet-node-kicker {
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #94a3b8;
+}
+.league-bet-feed { margin-top: 8px; }
+.league-bet-feed h3 { margin: 0 0 8px; font-size: 1rem; }
+.league-bet-feed ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  max-height: 220px;
+  overflow: auto;
+}
+.league-bet-feed li {
+  display: grid;
+  grid-template-columns: 1.4fr 0.8fr 0.8fr auto;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.7);
+}
+@media (max-width: 860px) {
+  .league-bet-radial {
+    min-height: 0;
+    display: grid;
+    gap: 10px;
+  }
+  .league-bet-radial::before { display: none; }
+  .league-bet-hub,
+  .league-bet-node,
+  .league-bet-node--form {
+    position: static;
+    width: auto;
+    transform: none;
+    min-height: 0;
+    border-radius: 14px;
+  }
+  .league-bet-feed li { grid-template-columns: 1fr 1fr; }
 }
 .faction-league-detail {
   margin-top: 8px;
