@@ -15,6 +15,7 @@ function isPublicAsset(pathname: string): boolean {
 /** Гость: главная, паблик, BP, лендинги фракций, документы ПДн. */
 function guestAllowed(pathname: string): boolean {
   if (pathname === "/") return true;
+  if (pathname === "/sitemap" || pathname.startsWith("/sitemap/")) return true;
   if (pathname === "/privacy" || pathname.startsWith("/privacy/")) return true;
   if (pathname === "/consent" || pathname.startsWith("/consent/")) return true;
   if (pathname === "/offer" || pathname.startsWith("/offer/")) return true;

@@ -1,0 +1,85 @@
+.sitemap-page {
+  max-width: 860px;
+  margin: 0 auto;
+  padding-bottom: 48px;
+}
+
+.sitemap-xml-line {
+  margin: 12px 0 0;
+  color: var(--muted, #b7a8d4);
+}
+
+.sitemap-xml-line a,
+.sitemap-list a {
+  color: #c4b5fd;
+}
+
+.sitemap-card {
+  margin-top: 16px;
+  padding: 18px 20px 8px;
+}
+
+.sitemap-card h2 {
+  margin: 0 0 6px;
+  font-size: 1.15rem;
+}
+
+.sitemap-lead {
+  margin: 0 0 12px;
+  color: var(--muted, #b7a8d4);
+}
+
+.sitemap-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.sitemap-list li {
+  padding: 10px 0 12px;
+  border-top: 1px solid rgba(196, 181, 253, 0.16);
+}
+
+.sitemap-list a {
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.sitemap-list a:hover {
+  text-decoration: underline;
+}
+
+.sitemap-list p {
+  margin: 4px 0 0;
+  color: var(--ink, #efe8ff);
+  font-size: 0.92rem;
+}
+
+.sitemap-access {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  vertical-align: middle;
+  border: 1px solid rgba(196, 181, 253, 0.35);
+  color: #ddd6fe;
+}
+
+.sitemap-access.is-steam,
+.sitemap-access.is-clan {
+  border-color: rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+}
+
+.sitemap-access.is-staff {
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #fecaca;
+}
+
+@media (max-width: 640px) {
+  .sitemap-access {
+    display: inline-block;
+    margin: 6px 0 0;
+  }
+}
