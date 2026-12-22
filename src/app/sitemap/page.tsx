@@ -2,10 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import {
   SITE_MAP_ACCESS_LABEL,
-  SITE_MAP_SECTIONS,
-  loadClanLinks,
-  loadFactionInnerLinks,
-  loadPublicFactionLinks,
+  loadHumanSiteMap,
   type SiteMapItem,
 } from "@/lib/siteMap";
 import "./sitemap.css";
@@ -34,11 +31,7 @@ function MapList({ items }: { items: SiteMapItem[] }) {
 }
 
 export default async function SitemapPage() {
-  const [factions, factionInner, clans] = await Promise.all([
-    loadPublicFactionLinks(),
-    loadFactionInnerLinks(),
-    loadClanLinks(),
-  ]);
+  const sections = await loadHumanSiteMap();
 
   return (
     <main className="sitemap-page">
@@ -47,7 +40,7 @@ export default async function SitemapPage() {
         <h1>Карта сайта</h1>
         <p className="lead">
           Все основные разделы BlackBerry Squad. У каждой ссылки указано, открыта
-          она всем или нужен вход.
+          она всем или нужен вход. Карта собирается заново при каждом открытии.
         </p>
         <p className="sitemap-xml-line">
           Для поисковых роботов:{" "}
@@ -55,41 +48,13 @@ export default async function SitemapPage() {
         </p>
       </section>
 
-      {SITE_MAP_SECTIONS.map((section) => (
+      {sections.map((section) => (
         <section key={section.id} className="sitemap-card card">
           <h2>{section.title}</h2>
           <p className="sitemap-lead">{section.lead}</p>
           <MapList items={section.items} />
         </section>
       ))}
-
-      {factions.length > 0 ? (
-        <section className="sitemap-card card">
-          <h2>Фракции</h2>
-          <p className="sitemap-lead">Страницы фракций открыты всем.</p>
-          <MapList items={factions} />
-        </section>
-      ) : null}
-
-      {factionInner.length > 0 ? (
-        <section className="sitemap-card card">
-          <h2>База и менеджмент фракций</h2>
-          <p className="sitemap-lead">
-            Эти экраны открываются участникам фракции после входа.
-          </p>
-          <MapList items={factionInner} />
-        </section>
-      ) : null}
-
-      {clans.length > 0 ? (
-        <section className="sitemap-card card">
-          <h2>Карточки кланов</h2>
-          <p className="sitemap-lead">
-            Список кланов на сайте. Сама карточка открывается после входа через Steam.
-          </p>
-          <MapList items={clans} />
-        </section>
-      ) : null}
     </main>
   );
 }
