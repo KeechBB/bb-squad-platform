@@ -55,6 +55,7 @@ type Payload = {
   presetFactions?: string[];
   weeklyBuyLimit?: number;
   weeklyBuy?: WeeklyBuy | null;
+  bidCooldownUntil?: string | null;
   lots: Lot[];
   error?: string;
 };
@@ -65,6 +66,8 @@ function fmtRemain(ms: number) {
   if (ms <= 0) return "завершён";
   const h = Math.floor(ms / 3_600_000);
   const m = Math.floor((ms % 3_600_000) / 60_000);
+  const s = Math.floor((ms % 60_000) / 1000);
+  if (ms < 10 * 60_000) return `${m}м ${s}с`;
   return `${h}ч ${m}м`;
 }
 
@@ -95,6 +98,7 @@ export function FactionAuctionPanel({
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [bidDraft, setBidDraft] = useState<Record<string, string>>({});
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const load = useCallback(async () => {
     setErr("");
@@ -121,6 +125,25 @@ export function FactionAuctionPanel({
     const id = window.setInterval(() => void load(), 30_000);
     return () => window.clearInterval(id);
   }, [load]);
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const closingSoon = Boolean(
+    data?.lots.some(
+      (l) =>
+        l.status === "OPEN" &&
+        new Date(l.endsAt).getTime() - nowMs < 10 * 60_000,
+    ),
+  );
+
+  useEffect(() => {
+    if (!closingSoon) return;
+    const id = window.setInterval(() => void load(), 5_000);
+    return () => window.clearInterval(id);
+  }, [closingSoon, load]);
 
   const season = useMemo(() => getCurrentSeason(), []);
 
@@ -179,8 +202,10 @@ export function FactionAuctionPanel({
         <h3 className="xfer-title">Аукцион</h3>
         <p className="muted xfer-sub">
           СРИ на паузе. Новичок после бота — торги до{" "}
-          <strong>01:00 МСК</strong>; в 01:00 рекрут уже во фракции с
-          наибольшей ставкой. Проигравшие получают B$ обратно.{" "}
+          <strong>01:00 МСК</strong>. Если ставка пришла в последние 5 минут,
+          окно сдвигается на 5 минут от этой ставки; тихие 5 минут закрывают
+          торги, и игрок уходит фракции с наибольшей ставкой. После ставки
+          фракция 30 минут не ставит снова. Проигравшие получают B$ обратно.{" "}
           {Math.round(data.recruitCutRatio * 100)}% победной ставки — рекруту,
           остальное в банк Аукциона. Лимит покупок фракции —{" "}
           <strong>{data.weeklyBuyLimit ?? 5}</strong> игроков в неделю
@@ -241,7 +266,7 @@ export function FactionAuctionPanel({
                   ) : null}
                 </div>
                 <span className="xfer-pill is-buy">
-                  ещё {fmtRemain(l.remainingMs)}
+                  ещё {fmtRemain(new Date(l.endsAt).getTime() - nowMs)}
                 </span>
               </header>
 
@@ -271,6 +296,12 @@ export function FactionAuctionPanel({
                         Лимит покупок на неделю исчерпан (
                         {data.weeklyBuy?.used}/{data.weeklyBuy?.limit}). Сброс
                         в понедельник 00:00 МСК.
+                      </p>
+                    ) : data.bidCooldownUntil &&
+                      new Date(data.bidCooldownUntil).getTime() > nowMs ? (
+                      <p className="muted">
+                        После ставки фракция ждёт 30 минут. Снова можно с{" "}
+                        {fmtWhen(data.bidCooldownUntil)} МСК.
                       </p>
                     ) : (
                       <div className="faction-auction-bidform">

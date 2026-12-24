@@ -613,14 +613,13 @@ chmod 644 /etc/cron.d/bb-base-vault
 touch /var/log/bb-base-vault.log
 chmod 644 /var/log/bb-base-vault.log
 
-echo "==> recruit auction settle cron (01:00 + 01:01 MSK)"
+echo "==> recruit auction settle cron (every minute: 01:00 and anti-snipe extensions)"
 chmod +x "$ROOT/scripts/settle_recruit_auction_cron.sh" || true
 cat >/etc/cron.d/bb-auction-settle <<EOF
 CRON_TZ=Europe/Moscow
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-0 1 * * * root flock -n /tmp/bb-auction-settle.lock bash $ROOT/scripts/settle_recruit_auction_cron.sh >>/var/log/bb-auction-settle.log 2>&1
-1 1 * * * root flock -n /tmp/bb-auction-settle.lock bash $ROOT/scripts/settle_recruit_auction_cron.sh >>/var/log/bb-auction-settle.log 2>&1
+* * * * * root flock -n /tmp/bb-auction-settle.lock bash $ROOT/scripts/settle_recruit_auction_cron.sh >>/var/log/bb-auction-settle.log 2>&1
 EOF
 chmod 644 /etc/cron.d/bb-auction-settle
 touch /var/log/bb-auction-settle.log

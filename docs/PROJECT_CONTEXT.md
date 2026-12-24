@@ -33,6 +33,7 @@ RP is the rating subsystem; PWR is another displayed performance measure.
 | `prisma/schema.prisma` | Main schema; migrations also exist, but deploy uses `db push` |
 | `scripts/` | Deployment, collectors, canon/RP builds, audits, repairs, backup, QA |
 | `recruit-bot/` | Separate Python Telegram recruitment service; writes platform PostgreSQL directly. Reform survey answers live in sqlite `reform_send`; a point counts when a line starts with 1–10, with or without `.` `)` `:` `-`. |
+| Player auction | `src/lib/factionAuction.ts`. After a faction bid, that faction waits 30 minutes. A bid inside the last 5 minutes moves `endsAt` to 5 minutes after the bid. Recruit base close stays 01:00 MSK; anti-snipe extension must not be snapped back. Settle cron runs every minute. |
 | `data/` | Tracked layout/replay configuration plus mostly ignored runtime datasets and caches |
 | `public/` | Static UI assets; large replay minimaps are excluded from Git |
 | `storage/` | Runtime uploaded avatars/logos; mostly excluded from Git |
