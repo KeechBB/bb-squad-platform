@@ -2767,7 +2767,9 @@ def main() -> None:
     if app.job_queue is None:
         raise SystemExit("Нужен пакет python-telegram-bot[job-queue]")
     app.job_queue.run_repeating(poll, interval=max(60, poll_sec), first=20)
-    app.job_queue.run_repeating(reform_hourly_alert, interval=3600, first=25)
+    # Проверка чаще часа: после перезапуска бота часовой отчёт не должен пропасть.
+    # Сама отправка по-прежнему не чаще раза в час (метка reform-alert-last.txt).
+    app.job_queue.run_repeating(reform_hourly_alert, interval=300, first=25)
     logging.info("recruit bot polling, db=%s", data)
 
     delay = 5
