@@ -1,6 +1,6 @@
 # Project working context
 
-Last reviewed: 2026-11-08. Initial source baseline: `61b3a04`.
+Last reviewed: 2026-12-24. Initial source baseline: `61b3a04`.
 Purpose: persistent English context for future development sessions. Update this
 file as implementation and understanding change; keep history in the existing
 journal/changelog rather than accumulating a transcript here.
@@ -32,7 +32,7 @@ RP is the rating subsystem; PWR is another displayed performance measure.
 | `src/hooks/` | Auto refresh, live subscriptions, paging, viewport fitting |
 | `prisma/schema.prisma` | Main schema; migrations also exist, but deploy uses `db push` |
 | `scripts/` | Deployment, collectors, canon/RP builds, audits, repairs, backup, QA |
-| `recruit-bot/` | Separate Python Telegram recruitment service; writes platform PostgreSQL directly |
+| `recruit-bot/` | Separate Python Telegram recruitment service; writes platform PostgreSQL directly. Reform survey answers live in sqlite `reform_send`; a point counts when a line starts with 1–10, with or without `.` `)` `:` `-`. |
 | `data/` | Tracked layout/replay configuration plus mostly ignored runtime datasets and caches |
 | `public/` | Static UI assets; large replay minimaps are excluded from Git |
 | `storage/` | Runtime uploaded avatars/logos; mostly excluded from Git |

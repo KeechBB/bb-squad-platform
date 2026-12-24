@@ -26,6 +26,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import re
@@ -35,6 +36,7 @@ from pathlib import Path
 import db
 import clan_site as site
 import org_exemptions
+import reform_survey
 
 HERE = Path(__file__).resolve().parent
 PAGE = 6
@@ -1277,6 +1279,53 @@ async def checklist(bot, row, db_deleted: bool, note: str = "") -> str:
     return "\n".join(lines)
 
 
+REFORM_ALERT_STAMP = HERE / "data" / "reform-alert-last.txt"
+
+
+def reform_alert_due(cooldown: int = 3600) -> bool:
+    try:
+        last = float(REFORM_ALERT_STAMP.read_text(encoding="utf-8").strip() or "0")
+    except Exception:
+        last = 0.0
+    return (time.time() - last) >= cooldown
+
+
+def mark_reform_alert_sent() -> None:
+    REFORM_ALERT_STAMP.parent.mkdir(parents=True, exist_ok=True)
+    REFORM_ALERT_STAMP.write_text(str(int(time.time())), encoding="utf-8")
+
+
+async def reform_hourly_alert(context) -> None:
+    """Раз в час в чат набора: сколько прошли опрос №1."""
+    if not reform_alert_due(3600):
+        return
+    stats = db.reform_progress()
+    delivered = stats.get("delivered") or 0
+    answered = stats.get("answered") or 0
+    partial = stats.get("partial") or 0
+    waiting = stats.get("sent") or 0
+    failed = stats.get("failed") or 0
+    no_tg = 0
+    cards = reform_survey.CARD_DIR / "cards"
+    if cards.is_dir():
+        for path in cards.glob("*.json"):
+            try:
+                card = json.loads(path.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            if (card.get("survey") or {}).get("status") == "no_telegram":
+                no_tg += 1
+    text = (
+        "Опрос №1 от 24.12.2026\n"
+        f"Прошли: {answered} из {delivered}\n"
+        f"Начали, но ответ ещё короткий: {partial}\n"
+        f"Не ответили: {waiting}\n"
+        f"Не доставлено: {failed + no_tg}"
+    )
+    await send_alert(context.bot, text)
+    mark_reform_alert_sent()
+
+
 async def poll(context) -> None:
     """Активная регистрация — часто; accepted (done) — раз в час, с паузами.
 
@@ -1385,6 +1434,48 @@ async def cmd_start(update, context) -> None:
     await message.reply_text(ASK_NICK)
 
 
+async def maybe_reform_answer(update, context, text: str) -> bool:
+    """Если человеку уже ушёл опрос реформы — любое ЛС считаем ответом."""
+    user = update.effective_user
+    message = update.message
+    if user is None or message is None:
+        return False
+    row = db.get_reform_send(int(user.id))
+    if row is None or row["status"] not in ("sent", "partial", "answered"):
+        return False
+    full, status = db.save_reform_answer(int(user.id), text)
+    if not full:
+        return False
+    steam = (row["steam_id"] or "").strip()
+    saved = db.get_reform_send(int(user.id))
+    answered_at = (saved["answered_at"] if saved else "") or ""
+    if steam:
+        try:
+            reform_survey.patch_card_answer(steam, full, answered_at, status)
+        except Exception:
+            logging.exception("reform card update failed")
+    if status == "answered":
+        await message.reply_text("Опрос пройден, спасибо.")
+    else:
+        missing = db.reform_missing_points(full)
+        if len((text or "").strip()) < 40 and len(db.reform_answer_points(full)) == 0:
+            await message.reply_text(
+                "Это сообщение сохранил, но ответ ещё короткий — похоже на случайную отправку.\n"
+                "Можно отвечать по пунктам, несколькими сообщениями. Просто продолжай писать ответ сюда."
+            )
+        elif missing:
+            nums = ", ".join(str(n) for n in missing)
+            await message.reply_text(
+                "Записал. Ещё не хватает пунктов: " + nums + ".\n"
+                "Можно дописать следующим сообщением."
+            )
+        else:
+            await message.reply_text(
+                "Записал. Можно отвечать по пунктам, несколькими сообщениями."
+            )
+    return True
+
+
 async def cmd_menu(update, context) -> None:
     user = update.effective_user
     message = update.message
@@ -1452,6 +1543,9 @@ async def on_text(update, context) -> None:
         return
     if db.is_hr(user.id) and mode in ("appoint", "revoke"):
         await hr_capture(update, context, mode, text)
+        return
+    # Ответ на опрос реформы — раньше анкеты, иначе текст съест смена ника
+    if await maybe_reform_answer(update, context, text):
         return
     # Ответы на опрос ПК — раньше обычной анкеты набора
     pc_flow = db.get_pc_flow(user.id)
@@ -2673,6 +2767,7 @@ def main() -> None:
     if app.job_queue is None:
         raise SystemExit("Нужен пакет python-telegram-bot[job-queue]")
     app.job_queue.run_repeating(poll, interval=max(60, poll_sec), first=20)
+    app.job_queue.run_repeating(reform_hourly_alert, interval=3600, first=25)
     logging.info("recruit bot polling, db=%s", data)
 
     delay = 5
