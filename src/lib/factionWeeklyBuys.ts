@@ -1,7 +1,8 @@
 /**
  * Недельный лимит покупок игроков на фракцию.
  * Окно: пн 00:00 МСК → следующий пн 00:00 МСК. Лимит 5.
- * Считаем: победы на аукционе (не выкуп своего лота) + принятые трансфер-оферы (покупатель).
+ * Считаем: победы на аукционе уже состоящих игроков (не рекрут и не выкуп своего лота)
+ * + принятые трансфер-оферы (покупатель). Рекруты в лимит не входят.
  */
 import { prisma } from "@/lib/prisma";
 import { formatMskYmd, mskDayBoundsUtc } from "@/lib/squadHits";
@@ -45,8 +46,8 @@ export async function countFactionPlayerBuysThisWeek(
         status: "SETTLED",
         winnerFactionId: factionId,
         updatedAt: { gte: weekStart },
-        // Выкуп своего лота (source = winner) не считаем. NULL source (рекрут) — считаем.
-        // В SQL `NOT (source = id)` отбрасывает NULL → явный OR.
+        // Рекруты без лимита. Выкуп своего лота тоже не считаем.
+        lotKind: { in: ["race_penalty", "self_list", "faction_list"] },
         OR: [
           { sourceFactionId: null },
           { sourceFactionId: { not: factionId } },

@@ -387,12 +387,14 @@ export async function placeAuctionBid(opts: {
     return { ok: false, error: "faction_not_allowed" };
   }
 
-  // Выкуп своего лота (штаб выставил) не жрёт недельный лимит покупок.
+  // Рекрут и выкуп своего лота недельный лимит не жрут.
+  const lotKindNow = lot.lotKind || "recruit";
+  const isRecruitLot = lotKindNow === "recruit";
   const isOwnListBuyback =
     Boolean(lot.sourceFactionId) &&
     lot.sourceFactionId === opts.factionId &&
-    lotKeepsFactionSeat(lot.lotKind || "recruit");
-  if (!isOwnListBuyback) {
+    lotKeepsFactionSeat(lotKindNow);
+  if (!isRecruitLot && !isOwnListBuyback) {
     const can = await factionCanBuyPlayerThisWeek(opts.factionId);
     if (!can.ok) return { ok: false, error: "weekly_buy_limit" };
   }
@@ -602,10 +604,13 @@ export async function settleAuctionLot(lotId: string): Promise<{
       winner = bid;
       break;
     }
-    const used = await countFactionPlayerBuysThisWeek(bid.factionId);
-    if (used >= FACTION_WEEKLY_PLAYER_BUY_LIMIT) {
-      overLimitBids.push(bid);
-      continue;
+    // Рекрутов фракция может взять сколько угодно.
+    if (lotKind !== "recruit") {
+      const used = await countFactionPlayerBuysThisWeek(bid.factionId);
+      if (used >= FACTION_WEEKLY_PLAYER_BUY_LIMIT) {
+        overLimitBids.push(bid);
+        continue;
+      }
     }
     winner = bid;
     break;

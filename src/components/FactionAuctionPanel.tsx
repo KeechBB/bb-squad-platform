@@ -207,9 +207,9 @@ export function FactionAuctionPanel({
           торги, и игрок уходит фракции с наибольшей ставкой. После ставки
           фракция 30 минут не ставит снова. Проигравшие получают B$ обратно.{" "}
           {Math.round(data.recruitCutRatio * 100)}% победной ставки — рекруту,
-          остальное в банк Аукциона. Лимит покупок фракции —{" "}
-          <strong>{data.weeklyBuyLimit ?? 5}</strong> игроков в неделю
-          (аукцион + трансферы), сброс в{" "}
+          остальное в банк Аукциона. Рекрутов фракция может взять сколько
+          угодно. Лимит — <strong>{data.weeklyBuyLimit ?? 5}</strong> покупок
+          уже состоящих игроков в неделю (трансферы и их аукцион), сброс в{" "}
           <strong>понедельник 00:00 МСК</strong>.
         </p>
         <p className="faction-auction-meta">
@@ -291,7 +291,7 @@ export function FactionAuctionPanel({
                     ) : null}
                   </p>
                   {manage ? (
-                    buyLimitHit ? (
+                    buyLimitHit && (l.lotKind || "recruit") !== "recruit" ? (
                       <p className="xfer-err">
                         Лимит покупок на неделю исчерпан (
                         {data.weeklyBuy?.used}/{data.weeklyBuy?.limit}). Сброс
