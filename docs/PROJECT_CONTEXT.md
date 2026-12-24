@@ -1,6 +1,6 @@
 # Project working context
 
-Last reviewed: 2026-12-24. Initial source baseline: `61b3a04`.
+Last reviewed: 2026-11-08. Initial source baseline: `61b3a04`.
 Purpose: persistent English context for future development sessions. Update this
 file as implementation and understanding change; keep history in the existing
 journal/changelog rather than accumulating a transcript here.
@@ -231,10 +231,6 @@ plaza (`bb-plaza`, `178.72.181.111`), Nginx + PM2 + local PostgreSQL `bb_squad`;
 site `https://bb-squad.ru`. These are documented settings, not live-verified state.
 PM2 config runs four cluster workers under `/var/www/bb-squad-platform`.
 Staging is documented as a separate directory/database and port 3001.
-On 2026-12-24 the staging homepage (`portalPreview` in `src/app/page.tsx`) renders
-`HomePortal` instead of the production hex hub. The preview uses a seasonal canvas
-background, edge vines, live server/event cards, and short destination links.
-Production `bb-squad.ru` still serves the old hub. This preview is staging-only.
 
 - Follow the Git deployment flow: commit/push code before server deployment.
   `scripts/deploy.sh` handles maintenance, runtime-data preservation, dependency
