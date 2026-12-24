@@ -18,10 +18,10 @@ type Palette = {
 
 const PALETTES: Record<HomeSeason, Palette> = {
   winter: {
-    skyTop: "#10182a",
-    skyMid: "#1a1438",
-    skyBot: "#0c1018",
-    glow: "rgba(167, 139, 250, 0.28)",
+    skyTop: "#18243c",
+    skyMid: "#241848",
+    skyBot: "#121826",
+    glow: "rgba(167, 139, 250, 0.4)",
     vine: "#2a3b4c",
     vineHi: "#9ad7f2",
     leaf: "#7dd3fc",
@@ -108,7 +108,7 @@ function makeGarden(w: number, h: number) {
       berries.push({
         side,
         t: 0.1 + i * 0.14,
-        r: 13,
+        r: 16,
         pop: 1,
         born: 0,
       });
@@ -210,7 +210,7 @@ export function HomePortalScene({ season }: { season: HomeSeason }) {
         ctx.moveTo(c.p0.x, c.p0.y);
         ctx.bezierCurveTo(c.p1.x, c.p1.y, c.p2.x, c.p2.y, c.p3.x, c.p3.y);
         ctx.strokeStyle = pal.vine;
-        ctx.lineWidth = 8;
+        ctx.lineWidth = 11;
         ctx.lineCap = "round";
         ctx.stroke();
         ctx.beginPath();

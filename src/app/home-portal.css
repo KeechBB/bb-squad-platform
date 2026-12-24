@@ -219,7 +219,7 @@ body:has(.hp-portal),
 .hp-live .home-fruit-online-legend,
 .hp-live .home-fruit-online-kicker,
 .hp-live .home-fruit-online-head h2,
-.hp-live .home-fruit-stat.is-online {
+.hp-live .home-fruit-ring {
   display: none;
 }
 
@@ -231,14 +231,29 @@ body:has(.hp-portal),
 }
 
 .hp-live .home-fruit-online-body {
-  grid-template-columns: 92px minmax(0, 1fr);
-  gap: 10px;
+  display: block;
 }
 
-.hp-live .home-fruit-ring,
-.hp-live .home-fruit-ring svg {
-  width: 92px;
-  height: 92px;
+.hp-live .home-fruit-online-stats {
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 16px;
+}
+
+.hp-live .home-fruit-stat.is-online {
+  grid-column: 1 / -1;
+}
+
+.hp-live .home-fruit-stat.is-online strong {
+  font-size: 42px;
+  line-height: 1;
+}
+
+.hp-event ul {
+  grid-template-rows: 1fr 1fr;
+}
+
+.hp-event li {
+  min-height: 0;
 }
 
 .hp-season-preview {
