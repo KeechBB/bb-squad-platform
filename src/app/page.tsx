@@ -5,8 +5,6 @@ import { getHomeDashboardData } from "@/lib/homePageData";
 import { HomePanels } from "@/components/HomePanels";
 import { HomeFit } from "@/components/HomeFit";
 import { HomeHub } from "@/components/HomeHub";
-import { HomePortal } from "@/components/HomePortal";
-import { homeSeasonForDate } from "@/lib/homeSeason";
 import { HomeLoginPrompt } from "@/components/HomeLoginPrompt";
 import { HomeBattlePassTeaser } from "@/components/HomeBattlePassTeaser";
 import { HomeTournamentAnnounce } from "@/components/HomeTournamentAnnounce";
@@ -124,35 +122,6 @@ export default async function HomePage() {
     steamId: eventDayLoggedIn ? eventSteamId : null,
     unlockedNickPatches: eventUnlocks,
   });
-
-  const portalPreview = true;
-
-  if (portalPreview) {
-    return (
-      <main className="home-page is-portal">
-        <Suspense fallback={null}>
-          <HomeLoginPrompt />
-        </Suspense>
-        <HomePortal
-          season={homeSeasonForDate()}
-          showCw={showCw}
-          cwCards={cwCards}
-          leagueCard={leagueCard}
-          eventDay={eventDay}
-          clanHref={homeClanId ? `/clans/${homeClanId}` : "/clans"}
-          factionHref={
-            homeFactionSlug
-              ? `/factions/${encodeURIComponent(homeFactionSlug)}`
-              : "/factions/me"
-          }
-          fruit={{
-            PB1: fruitPb1 || undefined,
-            PB2: fruitPb2 || undefined,
-          }}
-        />
-      </main>
-    );
-  }
 
   return (
     <main className={`home-page${HOME_HUB_REBRAND ? " is-hub" : ""}`}>
