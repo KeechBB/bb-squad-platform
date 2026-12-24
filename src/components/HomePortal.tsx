@@ -8,7 +8,6 @@ import type { HomeLeagueCard } from "@/lib/factionLeagueNames";
 import type { EventDayProgress } from "@/lib/eventDay";
 import type { FruitGardenStatus } from "@/lib/fruitGardenStatus";
 import "@/app/home-portal.css";
-import { HomePortalScene } from "@/components/HomePortalScene";
 import {
   HOME_SEASON_LABEL,
   homeSeasonForDate,
@@ -55,7 +54,9 @@ export function HomePortal({
 
   return (
     <div className={`hp-portal is-${preview}`} data-season={preview}>
-      <HomePortalScene season={preview} />
+      <div className="hp-bg" aria-hidden="true" />
+      <div className="hp-vine hp-vine-left" aria-hidden="true" />
+      <div className="hp-vine hp-vine-right" aria-hidden="true" />
 
       <div className="hp-shell">
         <header className="hp-hero">

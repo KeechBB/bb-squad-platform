@@ -2,23 +2,18 @@
 
 body:has(.hp-portal),
 .shell:has(.hp-portal) {
-  background: #05030a;
+  background: #07040f;
 }
 
 .shell:has(.hp-portal) {
   width: 100%;
   max-width: none;
   padding: 0;
-  height: auto !important;
-  max-height: none !important;
-  overflow: visible !important;
 }
 
 .home-page.is-portal {
-  min-height: calc(100dvh - var(--site-top-h, 64px));
-  height: auto;
-  overflow: visible;
-  background: #05030a;
+  min-height: calc(100dvh - 84px);
+  background: #07040f;
 }
 
 .hp-portal {
@@ -27,45 +22,57 @@ body:has(.hp-portal),
   --hp-c: #f0abfc;
   position: relative;
   isolation: isolate;
-  min-height: calc(100dvh - var(--site-top-h, 64px));
+  min-height: calc(100dvh - 84px);
   color: #f6f0ff;
-  overflow: visible;
-  pointer-events: none;
-}
-
-.hp-scene {
-  position: fixed;
-  top: var(--site-top-h, 64px);
-  left: 0;
-  width: 100vw;
-  height: calc(100dvh - var(--site-top-h, 64px));
-  z-index: 0;
-  display: block;
-  pointer-events: auto;
-  touch-action: pan-y;
+  overflow: hidden;
 }
 
 .hp-portal.is-spring { --hp-a: #e9b6ff; --hp-b: #a855f7; --hp-c: #fbcfe8; }
 .hp-portal.is-summer { --hp-a: #86efac; --hp-b: #7c3aed; --hp-c: #c4b5fd; }
 .hp-portal.is-autumn { --hp-a: #fdba74; --hp-b: #a21caf; --hp-c: #f0abfc; }
 
+.hp-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background:
+    linear-gradient(180deg, rgba(8, 4, 16, 0.28), rgba(8, 4, 16, 0.72)),
+    url("/home-portal/winter.jpg") center / cover no-repeat;
+}
+
+.hp-portal.is-spring .hp-bg { background-image: linear-gradient(180deg, rgba(18, 6, 28, 0.22), rgba(8, 4, 16, 0.7)), url("/home-portal/spring.jpg"); }
+.hp-portal.is-summer .hp-bg { background-image: linear-gradient(180deg, rgba(6, 16, 14, 0.22), rgba(8, 4, 16, 0.7)), url("/home-portal/summer.jpg"); }
+.hp-portal.is-autumn .hp-bg { background-image: linear-gradient(180deg, rgba(22, 8, 10, 0.22), rgba(8, 4, 16, 0.7)), url("/home-portal/autumn.jpg"); }
+
+.hp-vine {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: min(18vw, 220px);
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0.9;
+  background:
+    radial-gradient(circle at 30% 18%, color-mix(in srgb, var(--hp-c) 55%, transparent), transparent 28%),
+    radial-gradient(circle at 70% 62%, color-mix(in srgb, var(--hp-a) 40%, transparent), transparent 26%),
+    linear-gradient(180deg, transparent, color-mix(in srgb, var(--hp-b) 28%, transparent), transparent);
+  mask-image: linear-gradient(90deg, #000, transparent);
+}
+
+.hp-vine-left { left: 0; }
+.hp-vine-right {
+  right: 0;
+  transform: scaleX(-1);
+}
+
 .hp-shell {
   position: relative;
   z-index: 2;
-  width: min(1280px, calc(100% - 48px));
+  width: min(1280px, calc(100% - 32px));
   margin: 0 auto;
   padding: 22px 0 36px;
   display: grid;
   gap: 16px;
-}
-
-.hp-shell a,
-.hp-shell button,
-.hp-shell .hp-card,
-.hp-shell .hp-ad,
-.hp-shell .hp-door,
-.hp-shell .hp-season-preview {
-  pointer-events: auto;
 }
 
 .hp-hero {
@@ -97,13 +104,6 @@ body:has(.hp-portal),
   margin: 4px 0;
   font-family: var(--font-display), Oxanium, sans-serif;
   letter-spacing: 0.02em;
-  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.72);
-}
-
-.hp-hero p,
-.hp-kicker,
-.hp-section-head .hp-card-kicker {
-  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.7);
 }
 
 .hp-hero p,
@@ -164,7 +164,7 @@ body:has(.hp-portal),
 
 .hp-grid {
   display: grid;
-  grid-template-columns: minmax(340px, 1.05fr) minmax(320px, 1.2fr) minmax(240px, 0.8fr);
+  grid-template-columns: minmax(280px, 0.9fr) minmax(320px, 1.3fr) minmax(240px, 0.8fr);
   gap: 14px;
 }
 
@@ -174,11 +174,11 @@ body:has(.hp-portal),
   border-radius: 20px;
   border: 1px solid color-mix(in srgb, var(--hp-a) 38%, transparent);
   background:
-    linear-gradient(165deg, rgba(28, 12, 48, 0.72), rgba(8, 4, 16, 0.78));
+    linear-gradient(165deg, rgba(42, 18, 68, 0.78), rgba(10, 6, 18, 0.82));
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.08),
     0 18px 40px rgba(0, 0, 0, 0.28);
-  backdrop-filter: blur(14px);
+  backdrop-filter: blur(12px);
 }
 
 .hp-card { padding: 16px; }
@@ -194,14 +194,6 @@ body:has(.hp-portal),
   box-shadow: none;
   padding: 0;
   backdrop-filter: none;
-}
-
-.hp-live .home-fruit-online-body {
-  grid-template-columns: 108px minmax(0, 1fr);
-}
-
-.hp-live .home-fruit-online h2 {
-  font-size: 1.05rem;
 }
 
 .hp-live .home-fruit-online-garland { display: none; }
@@ -292,5 +284,5 @@ body:has(.hp-portal),
   }
 
   .hp-hero { align-items: flex-start; }
-  .hp-shell { width: min(1280px, calc(100% - 20px)); }
+  .hp-vine { width: 72px; opacity: 0.55; }
 }
