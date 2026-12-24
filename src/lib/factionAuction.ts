@@ -1,9 +1,10 @@
 /**
  * Аукцион рекрутов (СРИ на паузе).
  * После приёма новичка — торги до ближайших 01:00 МСК; победитель забирает игрока.
- * В 01:00 МСК settleDueAuctions переводит рекрута во фракцию с наибольшей ставкой.
+ * Ставка в последние 5 минут сдвигает конец на 5 минут от этой ставки.
+ * Фракция после своей ставки 30 минут не ставит снова.
  * Выигрыш → банк Аукциона; 10% → личный B$ рекрута.
- * Перебитая ставка сразу возвращается в казну (можно ставить снова до конца торгов).
+ * Перебитая ставка сразу возвращается в казну.
  */
 import { prisma } from "@/lib/prisma";
 import { isBuiltinSuperAdmin } from "@/lib/admin";
@@ -73,6 +74,17 @@ export function nextMsk0100After(from = new Date()): Date {
 /** Рекрут: торги до ближайших 01:00 МСК. */
 export function recruitAuctionEndsAt(from = new Date()): Date {
   return nextMsk0100After(from);
+}
+
+/** После ставки фракция ждёт 30 минут. */
+export const AUCTION_BID_COOLDOWN_MS = 30 * 60 * 1000;
+/** Ставка в этом окне до конца сдвигает закрытие на 5 минут от ставки. */
+export const AUCTION_ANTI_SNIPE_MS = 5 * 60 * 1000;
+
+export function auctionAntiSnipeEndsAt(endsAt: Date, bidAt = new Date()): Date {
+  if (endsAt.getTime() - bidAt.getTime() > AUCTION_ANTI_SNIPE_MS) return endsAt;
+  const extended = new Date(bidAt.getTime() + AUCTION_ANTI_SNIPE_MS);
+  return extended.getTime() > endsAt.getTime() ? extended : endsAt;
 }
 
 /** Не-рекрут (сам / штраф / банк): +16ч от старта. */
@@ -308,8 +320,8 @@ export async function openRecruitAuction(opts: {
       `Новичок ${nick} (${tgLabel}) выставлен на аукцион.`,
       "",
       `Торги до ${mskDateTimeLabel(endsAt)} МСК (дедлайн 01:00).`,
-      `В 01:00 рекрут переходит во фракцию с наибольшей ставкой.`,
-      `Перебитая ставка сразу возвращается в казну — можно ставить снова.`,
+      `Если ставка пришла в последние 5 минут, окно сдвигается на 5 минут от этой ставки. Тихие 5 минут — торги закрыты, игрок у победителя.`,
+      `После ставки фракция 30 минут не ставит снова. Перебитая ставка сразу возвращается в казну.`,
       `10% от победной ставки — рекруту на личный баланс; остальное в банк Аукциона.`,
       "",
       formatDossierBlock(dossier, nick),
@@ -354,6 +366,18 @@ export async function placeAuctionBid(opts: {
     return { ok: false, error: "lot_ended" };
   }
 
+  const lastBid = await prisma.factionLedgerEntry.findFirst({
+    where: { factionId: opts.factionId, kind: "auction_bid" },
+    orderBy: { createdAt: "desc" },
+    select: { createdAt: true },
+  });
+  if (
+    lastBid &&
+    Date.now() - lastBid.createdAt.getTime() < AUCTION_BID_COOLDOWN_MS
+  ) {
+    return { ok: false, error: "bid_cooldown" };
+  }
+
   const faction = await prisma.faction.findUnique({
     where: { id: opts.factionId },
     select: { id: true, name: true, blueberryBalance: true },
@@ -363,12 +387,14 @@ export async function placeAuctionBid(opts: {
     return { ok: false, error: "faction_not_allowed" };
   }
 
-  // Выкуп своего лота (штаб выставил) не жрёт недельный лимит покупок.
+  // Рекрут и выкуп своего лота недельный лимит не жрут.
+  const lotKindNow = lot.lotKind || "recruit";
+  const isRecruitLot = lotKindNow === "recruit";
   const isOwnListBuyback =
     Boolean(lot.sourceFactionId) &&
     lot.sourceFactionId === opts.factionId &&
-    lotKeepsFactionSeat(lot.lotKind || "recruit");
-  if (!isOwnListBuyback) {
+    lotKeepsFactionSeat(lotKindNow);
+  if (!isRecruitLot && !isOwnListBuyback) {
     const can = await factionCanBuyPlayerThisWeek(opts.factionId);
     if (!can.ok) return { ok: false, error: "weekly_buy_limit" };
   }
@@ -406,6 +432,26 @@ export async function placeAuctionBid(opts: {
         select: { blueberryBalance: true },
       });
       if (!fresh || fresh.blueberryBalance < delta) throw new Error("treasury_low");
+
+      const lastInTx = await tx.factionLedgerEntry.findFirst({
+        where: { factionId: opts.factionId, kind: "auction_bid" },
+        orderBy: { createdAt: "desc" },
+        select: { createdAt: true },
+      });
+      if (
+        lastInTx &&
+        Date.now() - lastInTx.createdAt.getTime() < AUCTION_BID_COOLDOWN_MS
+      ) {
+        throw new Error("bid_cooldown");
+      }
+
+      const liveLot = await tx.factionAuctionLot.findUnique({
+        where: { id: opts.lotId },
+        select: { status: true, endsAt: true },
+      });
+      if (!liveLot || liveLot.status !== "OPEN") throw new Error("lot_closed");
+      const bidAt = new Date();
+      if (liveLot.endsAt.getTime() <= bidAt.getTime()) throw new Error("lot_ended");
 
       await tx.faction.update({
         where: { id: opts.factionId },
@@ -477,10 +523,28 @@ export async function placeAuctionBid(opts: {
           data: { status: "REFUNDED" },
         });
       }
+
+      const nextEnd = auctionAntiSnipeEndsAt(liveLot.endsAt, bidAt);
+      if (nextEnd.getTime() !== liveLot.endsAt.getTime()) {
+        await tx.factionAuctionLot.update({
+          where: { id: opts.lotId },
+          data: { endsAt: nextEnd },
+        });
+      }
     });
   } catch (e) {
     if (e instanceof Error && e.message === "treasury_low") {
       return { ok: false, error: "treasury_low" };
+    }
+    if (e instanceof Error && e.message === "bid_cooldown") {
+      return { ok: false, error: "bid_cooldown" };
+    }
+    if (e instanceof Error && e.message === "lot_closed") {
+      return { ok: false, error: "lot_closed" };
+    }
+    if (e instanceof Error && e.message === "lot_ended") {
+      await settleAuctionLot(opts.lotId);
+      return { ok: false, error: "lot_ended" };
     }
     console.error("placeAuctionBid", e);
     return { ok: false, error: "failed" };
@@ -540,10 +604,13 @@ export async function settleAuctionLot(lotId: string): Promise<{
       winner = bid;
       break;
     }
-    const used = await countFactionPlayerBuysThisWeek(bid.factionId);
-    if (used >= FACTION_WEEKLY_PLAYER_BUY_LIMIT) {
-      overLimitBids.push(bid);
-      continue;
+    // Рекрутов фракция может взять сколько угодно.
+    if (lotKind !== "recruit") {
+      const used = await countFactionPlayerBuysThisWeek(bid.factionId);
+      if (used >= FACTION_WEEKLY_PLAYER_BUY_LIMIT) {
+        overLimitBids.push(bid);
+        continue;
+      }
     }
     winner = bid;
     break;
@@ -1060,27 +1127,32 @@ async function releaseOutbidAuctionHolds(): Promise<number> {
 }
 
 /**
- * Открытые лоты рекрутов → endsAt = ближайшие 01:00 МСК
- * (если сейчас раньше дедлайна; уже просроченные не трогаем — их settle).
+ * Открытые лоты рекрутов → базовый конец = 01:00 МСК после старта.
+ * Продление антиснайпа (конец позже 01:00) не откатываем.
+ * Уже просроченные не трогаем — их settle.
  */
 export async function retargetOpenRecruitLotsTo0100(): Promise<number> {
   const now = new Date();
-  const next = recruitAuctionEndsAt(now);
   const open = await prisma.factionAuctionLot.findMany({
     where: {
       status: "OPEN",
       lotKind: "recruit",
       endsAt: { gt: now },
     },
-    select: { id: true, endsAt: true },
+    select: { id: true, endsAt: true, startsAt: true },
     take: 80,
   });
   let n = 0;
   for (const row of open) {
-    if (Math.abs(row.endsAt.getTime() - next.getTime()) < 30_000) continue;
+    const base = recruitAuctionEndsAt(row.startsAt);
+    // Конец уже позже базовых 01:00 — это продление после ставки.
+    if (row.endsAt.getTime() > base.getTime() + 30_000) continue;
+    // Базовый дедлайн уже прошёл: не переносим лот на следующие сутки.
+    if (base.getTime() <= now.getTime()) continue;
+    if (Math.abs(row.endsAt.getTime() - base.getTime()) < 30_000) continue;
     await prisma.factionAuctionLot.update({
       where: { id: row.id },
-      data: { endsAt: next },
+      data: { endsAt: base },
     });
     n += 1;
   }
@@ -1124,8 +1196,24 @@ export async function listAuctionBoard(opts?: { factionId?: string }) {
     },
   });
 
+  let bidCooldownUntil: string | null = null;
+  if (opts?.factionId) {
+    const lastBid = await prisma.factionLedgerEntry.findFirst({
+      where: { factionId: opts.factionId, kind: "auction_bid" },
+      orderBy: { createdAt: "desc" },
+      select: { createdAt: true },
+    });
+    if (lastBid) {
+      const until = lastBid.createdAt.getTime() + AUCTION_BID_COOLDOWN_MS;
+      if (until > Date.now()) bidCooldownUntil = new Date(until).toISOString();
+    }
+  }
+
   return {
     bankBalance: bank?.blueberryBalance ?? 0,
+    bidCooldownUntil,
+    bidCooldownMin: AUCTION_BID_COOLDOWN_MS / 60_000,
+    antiSnipeMin: AUCTION_ANTI_SNIPE_MS / 60_000,
     /** UI: рекруты до 01:00 МСК (не фиксированные N часов). */
     hours: AUCTION_HOURS,
     recruitEndsAtHourMsk: 1,

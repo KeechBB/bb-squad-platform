@@ -203,6 +203,8 @@ export async function POST(req: Request, ctx: Ctx) {
         bad_amount: "Некорректная сумма",
         weekly_buy_limit:
           "Лимит покупок на неделю исчерпан (5 игроков). Сброс в понедельник 00:00 МСК",
+        bid_cooldown:
+          "После ставки фракция 30 минут не может ставить снова",
       };
       return NextResponse.json(
         { error: map[res.error] || res.error },

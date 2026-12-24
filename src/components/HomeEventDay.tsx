@@ -1,10 +1,11 @@
+"use client";
+
+import { useState } from "react";
 import Link from "next/link";
-import {
-  EVENT_DAY_WINDOW_LABEL,
-  type EventDayProgress,
-  type EventDaySlot,
-} from "@/lib/eventDay";
+import type { EventDayProgress, EventDaySlot } from "@/lib/eventDay";
 import { profilePatchUrl } from "@/lib/profilePatches";
+
+const EVENT_DAY_WINDOW_LABEL = "00:00–23:59";
 
 type Props = {
   progress: EventDayProgress;
@@ -63,10 +64,14 @@ function SlotCard({ slot }: { slot: EventDaySlot }) {
 }
 
 export function HomeEventDay({ progress, loggedIn }: Props) {
+  const [open, setOpen] = useState(false);
   if (!progress.live) return null;
 
   return (
-    <section className="home-event-day is-ny" aria-label="Ивент дня">
+    <section
+      className={`home-event-day is-ny${open ? " is-open" : " is-collapsed"}`}
+      aria-label="Ивент дня"
+    >
       <div className="home-event-day-garland" aria-hidden="true">
         {Array.from({ length: 11 }, (_, i) => (
           <span
@@ -94,34 +99,48 @@ export function HomeEventDay({ progress, loggedIn }: Props) {
         ))}
       </div>
 
-      <div className="home-event-day-head">
-        <p className="home-event-day-eyebrow">
-          Ивент дня · Зимний сад · New Year
-        </p>
-        <h2 className="home-event-day-title">Ежедневные нашивки</h2>
-        <p className="home-event-day-until">
-          Действует <strong>{progress.untilLabel}</strong>
-        </p>
-      </div>
+      <button
+        type="button"
+        className="home-event-day-toggle"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span className="home-event-day-head">
+          <span className="home-event-day-eyebrow">
+            Ивент дня · Зимний сад · New Year
+          </span>
+          <span className="home-event-day-title">Ежедневные нашивки</span>
+          <span className="home-event-day-until">
+            Действует <strong>{progress.untilLabel}</strong>
+          </span>
+        </span>
+        <span className="home-event-day-toggle-hint">
+          {open ? "Свернуть" : "Раскрыть"}
+        </span>
+      </button>
 
-      {!loggedIn ? (
-        <p className="home-event-day-stub">
-          Зарегистрируйтесь на сайте для участия в ивенте.{" "}
-          <Link href="/register">Регистрация →</Link>
-        </p>
-      ) : (
-        <div className="home-event-day-grid">
-          {progress.slots.map((slot) => (
-            <SlotCard key={`${slot.kind}-${slot.patchId}`} slot={slot} />
-          ))}
+      {open ? (
+        <div className="home-event-day-body">
+          {!loggedIn ? (
+            <p className="home-event-day-stub">
+              Зарегистрируйтесь на сайте для участия в ивенте.{" "}
+              <Link href="/register">Регистрация →</Link>
+            </p>
+          ) : (
+            <div className="home-event-day-grid">
+              {progress.slots.map((slot) => (
+                <SlotCard key={`${slot.kind}-${slot.patchId}`} slot={slot} />
+              ))}
+            </div>
+          )}
+
+          {loggedIn ? (
+            <p className="home-event-day-foot">
+              Награда остаётся в кастомизации навсегда. Пара нашивок меняется
+              каждый день. <Link href="/profile">Открыть профиль →</Link>
+            </p>
+          ) : null}
         </div>
-      )}
-
-      {loggedIn ? (
-        <p className="home-event-day-foot">
-          Награда остаётся в кастомизации навсегда. Пара нашивок меняется каждый
-          день. <Link href="/profile">Открыть профиль →</Link>
-        </p>
       ) : null}
     </section>
   );

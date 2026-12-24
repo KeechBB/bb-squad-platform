@@ -26,6 +26,7 @@ import { getUserHomeClanId } from "@/lib/clanAccess";
 import { factionSlugForSteam } from "@/lib/factions";
 import { homeLeaguePreview } from "@/lib/factionLeague";
 import { buildEventDayProgress } from "@/lib/eventDay";
+import { listHomeBirthdays } from "@/lib/homeBirthdays";
 import { ensureEventDayNickPatches } from "@/lib/profileBgUnlocks";
 import { prisma } from "@/lib/prisma";
 import { getFruitGardenStatus } from "@/lib/fruitGardenStatus";
@@ -62,6 +63,7 @@ export default async function HomePage() {
     fruitPb1,
     fruitPb2,
     leagueCard,
+    birthdays,
   ] = await Promise.all([
     getHomeDashboardData(),
     viewerIsBlackberry(userId),
@@ -74,6 +76,7 @@ export default async function HomePage() {
       userId: userId || null,
       steamId: session?.user?.steamId || null,
     }).catch(() => []),
+    listHomeBirthdays().catch(() => []),
   ]);
   const hubTiles = withViewerHubHrefs(HOME_HUB_TILES, {
     clanId: homeClanId,
@@ -187,6 +190,7 @@ export default async function HomePage() {
             tiles={hubTiles}
             eventDay={eventDay}
             eventDayLoggedIn={eventDayLoggedIn}
+            birthdays={showCw ? birthdays : []}
             fruit={{
               PB1: fruitPb1 || undefined,
               PB2: fruitPb2 || undefined,

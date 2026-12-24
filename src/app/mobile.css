@@ -118,6 +118,9 @@ button.training-cal-cell-attend { font: inherit; color: inherit; text-align: inh
   .home-hub-cw-item { position: static !important; width: 100% !important; }
   .home-hub-cw-stubs, .home-hub-cw-edit-hint, .home-hub-edit-hint { display: none; }
   .home-hub-lessons-btn { position: static !important; width: 100%; max-width: none; order: 2; left: auto; top: auto; }
+  .home-hub-right-stack { position: static !important; order: 1; width: 100%; max-height: none; }
+  .home-hub-poly { order: 4; }
+  .home-fruit-online { position: static !important; order: 5; width: 100% !important; left: auto; bottom: auto; }
   .home-layout.is-hub .home-cw-card { padding: 16px; gap: 10px; font-size: 14px; }
   .home-layout.is-hub .home-cw-card :is(p, span, button) { font-size: 13px; }
   .home-layout.is-hub .home-cw-card button { padding: 8px 10px; }

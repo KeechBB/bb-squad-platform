@@ -122,6 +122,19 @@ def connect(path: Path) -> sqlite3.Connection:
           squad_hours TEXT,
           updated_at TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS reform_send (
+          campaign TEXT NOT NULL,
+          tg_id INTEGER NOT NULL,
+          steam_id TEXT,
+          nick TEXT,
+          status TEXT NOT NULL,
+          message_id INTEGER,
+          error TEXT,
+          sent_at TEXT,
+          answered_at TEXT,
+          answer_text TEXT,
+          PRIMARY KEY (campaign, tg_id)
+        );
         """
     )
     cols = {r[1] for r in conn.execute("PRAGMA table_info(applicants)")}
@@ -1110,6 +1123,92 @@ def set_pc_field(tg_id: int, field: str, value: str, next_step: str | None) -> N
             )
         _c().commit()
     event(tg_id, "pc-field", f"{field}:{value[:80]}")
+
+
+REFORM_CAMPAIGN = "reform-2026-12"
+
+
+def reform_progress(campaign: str = REFORM_CAMPAIGN) -> dict[str, int]:
+    rows = _c().execute(
+        "SELECT status, count(*) AS n FROM reform_send WHERE campaign=? GROUP BY status",
+        (campaign,),
+    ).fetchall()
+    out = {"sent": 0, "partial": 0, "answered": 0, "failed": 0, "sending": 0}
+    for row in rows:
+        out[str(row["status"])] = int(row["n"])
+    delivered = out["sent"] + out["partial"] + out["answered"]
+    out["delivered"] = delivered
+    out["waiting"] = out["sent"] + out["partial"]
+    return out
+
+
+def get_reform_send(tg_id: int, campaign: str = REFORM_CAMPAIGN) -> sqlite3.Row | None:
+    return _c().execute(
+        "SELECT * FROM reform_send WHERE campaign=? AND tg_id=?",
+        (campaign, int(tg_id)),
+    ).fetchone()
+
+
+def reform_answer_points(text: str) -> set[int]:
+    """Номера пунктов 1–10 в начале строки. Точка после номера не обязательна."""
+    found: set[int] = set()
+    # «1.», «1)», «1», «4 раньше», «10 сейчас». «120» и «15.03» пунктом не считаются.
+    for match in re.finditer(
+        r"(?m)^\s*(10|[1-9])(?:\s*[.\)\:\-]+)?(?!\d)",
+        text or "",
+    ):
+        found.add(int(match.group(1)))
+    return found
+
+
+def reform_missing_points(text: str) -> list[int]:
+    have = reform_answer_points(text)
+    return [n for n in range(1, 11) if n not in have]
+
+
+def reform_answer_complete(text: str) -> bool:
+    """Опрос пройден, только когда в ответе есть все 10 пунктов."""
+    return not reform_missing_points(text)
+
+
+def save_reform_answer(tg_id: int, text: str, campaign: str = REFORM_CAMPAIGN) -> tuple[str, str]:
+    """Дописывает сообщение. Возвращает (полный текст, статус partial|answered)."""
+    clean = (text or "").strip()
+    with _lock:
+        row = _c().execute(
+            "SELECT status, answer_text FROM reform_send WHERE campaign=? AND tg_id=?",
+            (campaign, int(tg_id)),
+        ).fetchone()
+        if row is None or row["status"] not in ("sent", "partial", "answered"):
+            return "", ""
+        prev = (row["answer_text"] or "").strip()
+        full = clean if not prev else prev + "\n\n---\n" + clean
+        if len(full) > 20000:
+            full = full[:20000]
+        done = reform_answer_complete(full)
+        status = "answered" if done else "partial"
+        ts = now()
+        if done:
+            _c().execute(
+                """
+                UPDATE reform_send
+                SET status='answered', answer_text=?, answered_at=COALESCE(answered_at, ?)
+                WHERE campaign=? AND tg_id=?
+                """,
+                (full, ts, campaign, int(tg_id)),
+            )
+        else:
+            _c().execute(
+                """
+                UPDATE reform_send
+                SET status='partial', answer_text=?
+                WHERE campaign=? AND tg_id=?
+                """,
+                (full, campaign, int(tg_id)),
+            )
+        _c().commit()
+    event(int(tg_id), "reform-answer", f"{status} chars:{len(clean)}")
+    return full, status
 
 
 def list_pc_broadcast_targets() -> list[sqlite3.Row]:
