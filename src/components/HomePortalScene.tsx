@@ -21,63 +21,63 @@ type Palette = {
 
 const PALETTES: Record<HomeSeason, Palette> = {
   winter: {
-    skyTop: "#05030c",
-    skyMid: "#140a28",
-    skyBot: "#071018",
-    bloom: "rgba(167, 139, 250, 0.28)",
-    beam: "rgba(196, 181, 253, 0.16)",
-    floor: "rgba(8, 10, 22, 0.92)",
-    grid: "rgba(186, 230, 253, 0.16)",
-    vine: "#1b2430",
+    skyTop: "#0a1220",
+    skyMid: "#1a1440",
+    skyBot: "#0b1824",
+    bloom: "rgba(186, 230, 253, 0.34)",
+    beam: "rgba(196, 181, 253, 0.32)",
+    floor: "rgba(10, 16, 32, 0.88)",
+    grid: "rgba(186, 230, 253, 0.38)",
+    vine: "#243140",
     leaf: "#7dd3fc",
-    berry: "#2e1065",
-    berryHi: "#ddd6fe",
-    particle: "rgba(226, 232, 240, 0.85)",
+    berry: "#4c1d95",
+    berryHi: "#ede9fe",
+    particle: "rgba(241, 245, 249, 0.95)",
     accent: "#c4b5fd",
   },
   spring: {
-    skyTop: "#07040f",
-    skyMid: "#241038",
-    skyBot: "#101820",
-    bloom: "rgba(232, 121, 249, 0.26)",
-    beam: "rgba(244, 114, 182, 0.14)",
-    floor: "rgba(12, 8, 20, 0.92)",
-    grid: "rgba(216, 180, 254, 0.16)",
-    vine: "#1d3324",
+    skyTop: "#14081c",
+    skyMid: "#3b1460",
+    skyBot: "#142018",
+    bloom: "rgba(244, 114, 182, 0.34)",
+    beam: "rgba(251, 207, 232, 0.28)",
+    floor: "rgba(18, 10, 28, 0.86)",
+    grid: "rgba(216, 180, 254, 0.36)",
+    vine: "#245033",
     leaf: "#86efac",
-    berry: "#6b21a8",
+    berry: "#7e22ce",
     berryHi: "#f5d0fe",
-    particle: "rgba(251, 207, 232, 0.9)",
+    particle: "rgba(251, 207, 232, 0.95)",
     accent: "#f0abfc",
   },
   summer: {
-    skyTop: "#06030e",
-    skyMid: "#1c0b3a",
-    skyBot: "#120814",
-    bloom: "rgba(168, 85, 247, 0.34)",
-    beam: "rgba(192, 132, 252, 0.2)",
-    floor: "rgba(10, 6, 18, 0.94)",
-    grid: "rgba(196, 181, 253, 0.18)",
-    vine: "#16301c",
+    skyTop: "#12061f",
+    skyMid: "#3b1570",
+    skyBot: "#1a0a22",
+    bloom: "rgba(192, 132, 252, 0.42)",
+    beam: "rgba(216, 180, 254, 0.34)",
+    floor: "rgba(16, 8, 28, 0.86)",
+    grid: "rgba(196, 181, 253, 0.4)",
+    vine: "#1f4d2a",
     leaf: "#4ade80",
-    berry: "#3b0764",
-    berryHi: "#e9d5ff",
-    particle: "rgba(250, 204, 21, 0.8)",
+    berry: "#581c87",
+    berryHi: "#f3e8ff",
+    particle: "rgba(253, 224, 71, 0.92)",
     accent: "#c084fc",
   },
   autumn: {
-    skyTop: "#0a050c",
-    skyMid: "#2a1020",
-    skyBot: "#14080c",
-    bloom: "rgba(251, 146, 60, 0.22)",
-    beam: "rgba(244, 114, 182, 0.14)",
-    floor: "rgba(16, 8, 12, 0.94)",
-    grid: "rgba(253, 186, 116, 0.16)",
-    vine: "#2a1a14",
+    skyTop: "#1a0a12",
+    skyMid: "#4a1830",
+    skyBot: "#1c0c10",
+    bloom: "rgba(251, 146, 60, 0.32)",
+    beam: "rgba(253, 186, 116, 0.28)",
+    floor: "rgba(24, 10, 14, 0.86)",
+    grid: "rgba(253, 186, 116, 0.36)",
+    vine: "#4a2a1c",
     leaf: "#fb923c",
-    berry: "#4a044e",
+    berry: "#701a75",
     berryHi: "#fbcfe8",
-    particle: "rgba(251, 146, 60, 0.88)",
+    particle: "rgba(251, 146, 60, 0.95)",
     accent: "#fdba74",
   },
 };
@@ -116,7 +116,7 @@ function makeGarden(season: HomeSeason, w: number, h: number) {
   const vines: Vine[] = [];
   const berries: Berry[] = [];
   const particles: Particle[] = [];
-  const berryCount = season === "summer" ? 18 : season === "spring" ? 12 : 15;
+  const berryCount = season === "summer" ? 24 : season === "spring" ? 18 : 20;
   for (let i = 0; i < 5; i++) {
     vines.push({ side: -1, phase: i * 0.9, amp: 10 + i * 2 });
     vines.push({ side: 1, phase: i * 1.1 + 0.4, amp: 10 + i * 2 });
@@ -128,12 +128,12 @@ function makeGarden(season: HomeSeason, w: number, h: number) {
       along: 0.08 + rand(i + 3) * 0.84,
       ox: (rand(i + 11) - 0.5) * 36,
       oy: (rand(i + 19) - 0.5) * 18,
-      r: 7 + rand(i + 27) * 7,
+      r: 11 + rand(i + 27) * 8,
       pop: 1,
       born: 0,
     });
   }
-  const pCount = season === "winter" ? 70 : 46;
+  const pCount = season === "winter" ? 90 : 64;
   for (let i = 0; i < pCount; i++) {
     particles.push({
       x: rand(i + 40) * w,
@@ -358,7 +358,7 @@ export function HomePortalScene({ season }: { season: HomeSeason }) {
         };
         trace();
         ctx.strokeStyle = pal.vine;
-        ctx.lineWidth = 5.5;
+        ctx.lineWidth = 7.5;
         ctx.stroke();
         trace();
         ctx.strokeStyle = pal.leaf;
@@ -373,7 +373,7 @@ export function HomePortalScene({ season }: { season: HomeSeason }) {
           ctx.translate(p.x, p.y);
           ctx.rotate(vine.side * (0.8 + Math.sin(t * 0.002 + s) * 0.18));
           ctx.fillStyle = pal.leaf;
-          ctx.globalAlpha = 0.72;
+          ctx.globalAlpha = 0.9;
           ctx.beginPath();
           ctx.ellipse(vine.side * -12, 0, 13, 5, 0, 0, Math.PI * 2);
           ctx.fill();
@@ -440,9 +440,9 @@ export function HomePortalScene({ season }: { season: HomeSeason }) {
         ctx.globalAlpha = 1;
       }
 
-      const veil = ctx.createRadialGradient(w * 0.5, h * 0.42, w * 0.12, w * 0.5, h * 0.5, w * 0.62);
-      veil.addColorStop(0, "rgba(5, 3, 10, 0.18)");
-      veil.addColorStop(1, "rgba(5, 3, 10, 0.42)");
+      const veil = ctx.createRadialGradient(w * 0.5, h * 0.42, w * 0.16, w * 0.5, h * 0.5, w * 0.7);
+      veil.addColorStop(0, "rgba(5, 3, 10, 0.08)");
+      veil.addColorStop(1, "rgba(5, 3, 10, 0.22)");
       ctx.fillStyle = veil;
       ctx.fillRect(0, 0, w, h);
 
