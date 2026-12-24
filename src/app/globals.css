@@ -38752,3 +38752,193 @@ body:has(.faction-page--nora) .shell {
   margin: 0 14px 14px;
   color: #fda4af;
 }
+
+/* Правая колонка хаба: дни рождения под профилем, ивент дня свёрнут */
+.home-page.is-hub .home-hub-right-stack {
+  position: absolute;
+  z-index: 28;
+  top: max(10px, calc(var(--hub-safe-top, 48px) - 34px));
+  right: max(14px, var(--hub-safe-right, 14px));
+  width: min(280px, 24vw);
+  max-height: calc(100% - 22px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.home-page.is-hub .home-hub-right-stack > * {
+  pointer-events: auto;
+}
+
+.home-page.is-hub .home-hub-right-stack .home-event-day {
+  position: relative;
+  top: auto;
+  right: auto;
+  transform: none;
+  width: 100%;
+  max-height: none;
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.home-birthdays {
+  position: relative;
+  flex: 0 0 auto;
+  max-height: 220px;
+  overflow: hidden;
+  border-radius: 16px;
+  border: 1px solid rgba(251, 191, 36, 0.42);
+  background:
+    linear-gradient(180deg, rgba(18, 28, 22, 0.92), rgba(8, 12, 16, 0.94));
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+  padding: 18px 12px 10px;
+  color: #f8fafc;
+}
+
+.home-birthdays-garland {
+  position: absolute;
+  top: 7px;
+  left: 12px;
+  right: 12px;
+  display: flex;
+  justify-content: space-between;
+}
+
+.home-birthdays-bulb {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  animation: home-event-bulb-twinkle 1.6s ease-in-out infinite;
+}
+
+.home-birthdays-bulb.is-c1,
+.home-birthdays-list li.is-c1 { color: #fb7185; }
+.home-birthdays-bulb.is-c2,
+.home-birthdays-list li.is-c2 { color: #fbbf24; }
+.home-birthdays-bulb.is-c3,
+.home-birthdays-list li.is-c3 { color: #4ade80; }
+.home-birthdays-bulb.is-c4,
+.home-birthdays-list li.is-c4 { color: #38bdf8; }
+.home-birthdays-bulb.is-c5,
+.home-birthdays-list li.is-c5 { color: #e879f9; }
+
+.home-birthdays-bulb.is-c1 { background: #fb7185; box-shadow: 0 0 8px #fb7185; }
+.home-birthdays-bulb.is-c2 { background: #fbbf24; box-shadow: 0 0 8px #fbbf24; }
+.home-birthdays-bulb.is-c3 { background: #4ade80; box-shadow: 0 0 8px #4ade80; }
+.home-birthdays-bulb.is-c4 { background: #38bdf8; box-shadow: 0 0 8px #38bdf8; }
+.home-birthdays-bulb.is-c5 { background: #e879f9; box-shadow: 0 0 8px #e879f9; }
+
+.home-birthdays-kicker {
+  margin: 8px 0 0;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #fde68a;
+}
+
+.home-birthdays-title {
+  margin: 2px 0 0;
+  font-size: 16px;
+  line-height: 1.15;
+}
+
+.home-birthdays-sub,
+.home-birthdays-empty {
+  margin: 2px 0 6px;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.home-birthdays-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 132px;
+  overflow: auto;
+}
+
+.home-birthdays-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  font-size: 13px;
+}
+
+.home-birthdays-nick {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 650;
+}
+
+.home-birthdays-when {
+  flex: 0 0 auto;
+  font-weight: 700;
+}
+
+.home-event-day-toggle {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.home-event-day-toggle .home-event-day-head,
+.home-event-day-toggle .home-event-day-title,
+.home-event-day-toggle .home-event-day-eyebrow,
+.home-event-day-toggle .home-event-day-until {
+  display: flex;
+}
+
+.home-event-day-toggle .home-event-day-title,
+.home-event-day-toggle .home-event-day-eyebrow,
+.home-event-day-toggle .home-event-day-until {
+  display: block;
+}
+
+.home-event-day-toggle-hint {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #fbbf24;
+}
+
+.home-event-day.is-collapsed .home-event-day-art,
+.home-event-day.is-collapsed .home-event-day-grid,
+.home-event-day.is-collapsed .home-event-day-foot,
+.home-event-day.is-collapsed .home-event-day-stub {
+  display: none;
+}
+
+.home-page.is-hub .home-event-day.is-open .home-event-day-body {
+  max-height: min(46dvh, 420px);
+  overflow: auto;
+  margin-top: 8px;
+}
+
+@media (max-width: 900px) {
+  .home-page.is-hub .home-hub-right-stack {
+    top: auto;
+    bottom: 12px;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-height: min(52dvh, 420px);
+  }
+
+  .home-birthdays {
+    max-height: 160px;
+  }
+}

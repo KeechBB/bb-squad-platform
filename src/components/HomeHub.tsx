@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { type HomeCwCard } from "@/components/HomeCwAnnounce";
 import { HomeEventDay } from "@/components/HomeEventDay";
+import { HomeBirthdays } from "@/components/HomeBirthdays";
+import type { HomeBirthday } from "@/lib/homeBirthdays";
 import { HomeFruitGardenOnline } from "@/components/HomeFruitGardenOnline";
 import { HomeHubCwDock } from "@/components/HomeHubCwDock";
 import type { HomeLeagueCard } from "@/lib/factionLeagueNames";
@@ -18,6 +20,7 @@ type Props = {
   tiles: HomeHubTile[];
   eventDay: EventDayProgress;
   eventDayLoggedIn: boolean;
+  birthdays: HomeBirthday[];
   fruit?: { PB1?: FruitGardenStatus; PB2?: FruitGardenStatus };
 };
 
@@ -31,6 +34,7 @@ export function HomeHub({
   tiles,
   eventDay,
   eventDayLoggedIn,
+  birthdays,
   fruit,
 }: Props) {
   return (
@@ -78,7 +82,10 @@ export function HomeHub({
         </Link>
       ) : null}
 
-      <HomeEventDay progress={eventDay} loggedIn={eventDayLoggedIn} />
+      <div className="home-hub-right-stack">
+        <HomeBirthdays items={birthdays} />
+        <HomeEventDay progress={eventDay} loggedIn={eventDayLoggedIn} />
+      </div>
 
       <HomeFruitGardenOnline initial={fruit} />
 
