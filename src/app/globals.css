@@ -38928,17 +38928,24 @@ body:has(.faction-page--nora) .shell {
   margin-top: 8px;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1023px) {
   .home-page.is-hub .home-hub-right-stack {
+    position: static;
     top: auto;
-    bottom: 12px;
-    left: 12px;
-    right: 12px;
-    width: auto;
-    max-height: min(52dvh, 420px);
+    right: auto;
+    bottom: auto;
+    left: auto;
+    width: 100%;
+    max-height: none;
+    order: 1;
+    overflow: visible;
   }
 
   .home-birthdays {
-    max-height: 160px;
+    max-height: none;
+  }
+
+  .home-birthdays-list {
+    max-height: none;
   }
 }
