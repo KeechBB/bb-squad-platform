@@ -4,7 +4,7 @@ const BULBS = Array.from({ length: 9 }, (_, i) => i);
 
 export function HomeBirthdays({ items }: { items: HomeBirthday[] }) {
   return (
-    <section className="home-birthdays is-ny" aria-label="Ближайшие дни рождения">
+    <section className="home-birthdays is-ny" aria-label="Дни рождения BlackBerry">
       <div className="home-birthdays-garland" aria-hidden="true">
         {BULBS.map((i) => (
           <span
@@ -15,7 +15,7 @@ export function HomeBirthdays({ items }: { items: HomeBirthday[] }) {
         ))}
       </div>
       <p className="home-birthdays-kicker">Зимний сад · New Year</p>
-      <h2 className="home-birthdays-title">Дни рождения</h2>
+      <h2 className="home-birthdays-title">Дни рождения BlackBerry</h2>
       <p className="home-birthdays-sub">Ближайшая неделя</p>
       {items.length === 0 ? (
         <p className="home-birthdays-empty">На этой неделе дней рождения нет</p>

@@ -83,7 +83,7 @@ export function HomeHub({
       ) : null}
 
       <div className="home-hub-right-stack">
-        <HomeBirthdays items={birthdays} />
+        {showCw ? <HomeBirthdays items={birthdays} /> : null}
         <HomeEventDay progress={eventDay} loggedIn={eventDayLoggedIn} />
       </div>
 

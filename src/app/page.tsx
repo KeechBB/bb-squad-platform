@@ -190,7 +190,7 @@ export default async function HomePage() {
             tiles={hubTiles}
             eventDay={eventDay}
             eventDayLoggedIn={eventDayLoggedIn}
-            birthdays={birthdays}
+            birthdays={showCw ? birthdays : []}
             fruit={{
               PB1: fruitPb1 || undefined,
               PB2: fruitPb2 || undefined,
