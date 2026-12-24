@@ -31,6 +31,7 @@ import logging
 import os
 import re
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import db
@@ -1280,24 +1281,41 @@ async def checklist(bot, row, db_deleted: bool, note: str = "") -> str:
 
 
 REFORM_ALERT_STAMP = HERE / "data" / "reform-alert-last.txt"
+MSK = timezone(timedelta(hours=3))
 
 
-def reform_alert_due(cooldown: int = 3600) -> bool:
+def reform_alert_hour_key(now: datetime | None = None) -> str:
+    dt = now or datetime.now(MSK)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=MSK)
+    return dt.astimezone(MSK).strftime("%Y-%m-%dT%H")
+
+
+def reform_alert_due() -> bool:
+    """Один отчёт на каждый календарный час по Москве."""
+    key = reform_alert_hour_key()
     try:
-        last = float(REFORM_ALERT_STAMP.read_text(encoding="utf-8").strip() or "0")
+        raw = REFORM_ALERT_STAMP.read_text(encoding="utf-8").strip()
     except Exception:
-        last = 0.0
-    return (time.time() - last) >= cooldown
+        return True
+    if not raw or raw == key:
+        return not raw
+    # Старая метка — unix-время. Если она уже из этого часа, второй раз не шлём.
+    try:
+        last = datetime.fromtimestamp(float(raw), MSK)
+    except Exception:
+        return True
+    return reform_alert_hour_key(last) != key
 
 
 def mark_reform_alert_sent() -> None:
     REFORM_ALERT_STAMP.parent.mkdir(parents=True, exist_ok=True)
-    REFORM_ALERT_STAMP.write_text(str(int(time.time())), encoding="utf-8")
+    REFORM_ALERT_STAMP.write_text(reform_alert_hour_key(), encoding="utf-8")
 
 
 async def reform_hourly_alert(context) -> None:
-    """Раз в час в чат набора: сколько прошли опрос №1."""
-    if not reform_alert_due(3600):
+    """Раз в календарный час по Москве: сколько прошли опрос №1."""
+    if not reform_alert_due():
         return
     stats = db.reform_progress()
     delivered = stats.get("delivered") or 0
@@ -2767,9 +2785,8 @@ def main() -> None:
     if app.job_queue is None:
         raise SystemExit("Нужен пакет python-telegram-bot[job-queue]")
     app.job_queue.run_repeating(poll, interval=max(60, poll_sec), first=20)
-    # Проверка чаще часа: после перезапуска бота часовой отчёт не должен пропасть.
-    # Сама отправка по-прежнему не чаще раза в час (метка reform-alert-last.txt).
-    app.job_queue.run_repeating(reform_hourly_alert, interval=300, first=25)
+    # Каждый календарный час по Москве. Проверка раз в минуту, чтобы час не съехал.
+    app.job_queue.run_repeating(reform_hourly_alert, interval=60, first=15)
     logging.info("recruit bot polling, db=%s", data)
 
     delay = 5
